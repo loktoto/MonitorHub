@@ -30,23 +30,37 @@ fn overview_reading(
     label: &str,
     value: &str,
     color: egui::Color32,
+    fraction: Option<f32>,
 ) -> egui::Response {
     let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), egui::Sense::click());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{label} {value}"))
     });
     let painter = ui.painter_at(rect);
     if response.hovered() || response.has_focus() {
-        painter.rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        painter.rect_filled(rect, 5.0, ui.visuals().widgets.hovered.weak_bg_fill);
     }
-    let offset = 86.0;
-    let name = elided(ui, label, 11.5, TEXT_DIM, offset - 8.0);
-    let reading = elided(ui, value, 12.0, color, rect.width() - offset - 4.0);
+    // Subtle left color accent dot
+    painter.circle_filled(egui::pos2(rect.left() + 8.0, rect.center().y), 2.5, color);
+    let offset = 78.0;
+    let bar_w = if fraction.is_some() && rect.width() >= 290.0 {
+        56.0
+    } else {
+        0.0
+    };
+    let name = elided(ui, label, 11.0, MUTED, offset - 16.0);
+    let reading = elided(
+        ui,
+        value,
+        11.5,
+        TEXT,
+        (rect.width() - offset - bar_w - 10.0).max(40.0),
+    );
     painter.galley(
-        egui::pos2(rect.left() + 4.0, rect.center().y - name.size().y / 2.0),
+        egui::pos2(rect.left() + 16.0, rect.center().y - name.size().y / 2.0),
         name,
-        TEXT_DIM,
+        MUTED,
     );
     painter.galley(
         egui::pos2(
@@ -54,9 +68,88 @@ fn overview_reading(
             rect.center().y - reading.size().y / 2.0,
         ),
         reading,
-        color,
+        TEXT,
     );
-    response.on_hover_text(value)
+    if let Some(frac) = fraction {
+        if bar_w > 0.0 {
+            let br = egui::Rect::from_min_size(
+                egui::pos2(rect.right() - bar_w - 4.0, rect.center().y - 2.5),
+                Vec2::new(bar_w, 5.0),
+            );
+            painter.rect_filled(br, 2.5, TRACK);
+            let fill_w = (br.width() * frac.clamp(0.0, 1.0)).max(3.0);
+            painter.rect_filled(
+                egui::Rect::from_min_size(br.min, Vec2::new(fill_w, br.height())),
+                2.5,
+                color,
+            );
+        }
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(value)
+}
+
+fn pro_vital_tile(
+    ui: &mut egui::Ui,
+    label: &str,
+    primary: &str,
+    secondary: &str,
+    accent: egui::Color32,
+    fraction: Option<f32>,
+) -> egui::Response {
+    let frame = egui::Frame::NONE
+        .fill(CARD)
+        .stroke(egui::Stroke::new(1.0_f32, BORDER))
+        .corner_radius(egui::CornerRadius::same(9))
+        .inner_margin(egui::Margin {
+            left: 8,
+            right: 8,
+            top: 5,
+            bottom: 5,
+        });
+    let inner = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(label).size(9.0).strong().color(MUTED));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    RichText::new(primary)
+                        .monospace()
+                        .size(13.0)
+                        .strong()
+                        .color(accent),
+                );
+            });
+        });
+        ui.add(egui::Label::new(RichText::new(secondary).size(9.5).color(TEXT_DIM)).truncate());
+        if let Some(frac) = fraction {
+            ui.add_space(2.0);
+            let (r, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 3.0), egui::Sense::hover());
+            if ui.is_rect_visible(r) {
+                let p = ui.painter();
+                p.rect_filled(r, 1.5, TRACK);
+                let w = (r.width() * frac.clamp(0.0, 1.0)).max(3.0);
+                p.rect_filled(
+                    egui::Rect::from_min_size(r.min, Vec2::new(w, r.height())),
+                    1.5,
+                    accent,
+                );
+            }
+        }
+    });
+    // Crisp top accent hairline
+    let rect = inner.response.rect;
+    ui.painter().hline(
+        egui::Rangef::new(rect.left() + 10.0, rect.right() - 10.0),
+        rect.top() + 1.0,
+        egui::Stroke::new(1.5_f32, tint_alpha(accent, 150)),
+    );
+    inner
+        .response
+        .interact(egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 impl App {
@@ -180,37 +273,88 @@ impl App {
     }
 
     fn dense_overview(&mut self, ui: &mut egui::Ui, s: &Snapshot, specs: Option<&SystemSpecs>) {
+        let avail_w = ui.available_width();
+        let wide_pro = !self.compact_mode && avail_w >= 860.0;
         let unavailable = || "—".to_owned();
-        let cpu = if !s.cores.is_empty() && s.cpu_usage.is_finite() {
-            format!("{:.0}% · {} threads", s.cpu_usage, s.cores.len())
+
+        let cpu_frac = (!s.cores.is_empty() && s.cpu_usage.is_finite())
+            .then(|| (s.cpu_usage / 100.0).clamp(0.0, 1.0));
+        let cpu_pct = cpu_frac
+            .map(|f| format!("{:.0}%", f * 100.0))
+            .unwrap_or_else(unavailable);
+        let avg_mhz = if s.core_mhz.is_empty() {
+            None
+        } else {
+            let sum: u64 = s.core_mhz.iter().copied().filter(|m| *m > 0).sum();
+            let cnt = s.core_mhz.iter().filter(|m| **m > 0).count();
+            (cnt > 0).then(|| sum / cnt as u64)
+        };
+        let cpu_sub = match avg_mhz {
+            Some(mhz) => format!(
+                "{} · {}T · {}",
+                truncate(&short_cpu_name(&s.cpu_name), 16),
+                s.cores.len(),
+                clock_text(mhz)
+            ),
+            None => format!(
+                "{} · {}T",
+                truncate(&short_cpu_name(&s.cpu_name), 18),
+                s.cores.len()
+            ),
+        };
+
+        let mem_frac = (s.memory_total > 0)
+            .then(|| (s.memory_used as f32 / s.memory_total as f32).clamp(0.0, 1.0));
+        let mem_pct = mem_frac
+            .map(|f| format!("{:.0}%", f * 100.0))
+            .unwrap_or_else(unavailable);
+        let mem_speed = specs
+            .and_then(|sp| sp.memory.modules.first())
+            .and_then(|m| m.configured_mhz.or(m.speed_mhz))
+            .map(|spd| format!(" · {spd} MT/s"))
+            .unwrap_or_default();
+        let mem_sub = if s.memory_total > 0 {
+            format!(
+                "{:.1}/{:.1} GiB{mem_speed}",
+                gib(s.memory_used),
+                gib(s.memory_total)
+            )
         } else {
             unavailable()
         };
-        let ram = if s.memory_total > 0 {
-            format!("{:.1} / {:.1} GiB", gib(s.memory_used), gib(s.memory_total))
-        } else {
-            unavailable()
-        };
-        let gpu = s
+
+        let gpu_name = s
             .adapters
             .iter()
             .find(|a| !a.software)
             .map(|gpu| gpu.name.clone())
             .unwrap_or_else(unavailable);
-        let disk = s
+        let gpu_vram = specs
+            .and_then(|sp| sp.graphics.first())
+            .and_then(|g| g.vram_bytes)
+            .map(|v| format!(" · {}", decimal_bytes(v)))
+            .unwrap_or_default();
+
+        let busiest_disk = s
             .disks
             .iter()
             .filter(|disk| disk.total > 0)
-            .max_by(|a, b| volume_fraction(a).total_cmp(&volume_fraction(b)))
-            .map(|disk| {
+            .max_by(|a, b| volume_fraction(a).total_cmp(&volume_fraction(b)));
+        let disk_frac = busiest_disk.map(volume_fraction);
+        let disk_str = busiest_disk
+            .map(|d| {
                 format!(
-                    "{:.0}% used · {} free",
-                    volume_fraction(disk) * 100.0,
-                    bytes(disk.available)
+                    "{} {:.0}% · {} free · R {} W {}",
+                    d.mount,
+                    volume_fraction(d) * 100.0,
+                    bytes(d.available),
+                    bytes(d.read),
+                    bytes(d.written)
                 )
             })
             .unwrap_or_else(unavailable);
-        let network = s
+
+        let net_str = s
             .network_interval_seconds
             .filter(|interval| interval.is_finite() && *interval > 0.0)
             .zip(
@@ -220,120 +364,328 @@ impl App {
             )
             .map(|(interval, link)| {
                 format!(
-                    "{} RX · {} TX",
+                    "{} · {} RX / {} TX",
+                    truncate(&link.name, 12),
                     transfer_rate(link.received, interval),
                     transfer_rate(link.transmitted, interval)
                 )
             })
             .unwrap_or_else(unavailable);
+
         let hottest = s
             .temperatures
             .iter()
             .filter_map(|sensor| sensor.celsius)
             .filter(|value| value.is_finite())
             .max_by(f32::total_cmp);
-        let temp = hottest
-            .map(|value| format!("{value:.0} °C peak"))
+        let temp_str = hottest
+            .map(|value| format!("{value:.0} °C"))
             .unwrap_or_else(unavailable);
-        let fan = s
+        let fan_max = s
             .fans
             .iter()
             .filter_map(|sensor| sensor.rpm)
             .filter(|value| value.is_finite())
-            .max_by(f32::total_cmp)
-            .map(|value| format!("{value:.0} RPM max"))
-            .unwrap_or_else(unavailable);
+            .max_by(f32::total_cmp);
+        let smart = specs
+            .and_then(|known| {
+                known
+                    .volumes
+                    .iter()
+                    .map(|v| v.smart.as_str())
+                    .find(|v| !v.is_empty())
+                    .or_else(|| {
+                        known
+                            .drives
+                            .iter()
+                            .map(|d| d.smart.as_str())
+                            .find(|v| !v.is_empty())
+                    })
+            })
+            .unwrap_or("");
+        let thermal_sub = match (fan_max, smart.is_empty()) {
+            (Some(rpm), false) => format!(
+                "{rpm:.0} RPM · {}",
+                smart.split('·').next().unwrap_or(smart).trim()
+            ),
+            (Some(rpm), true) => format!("{rpm:.0} RPM · {} sensors", s.temperatures.len()),
+            (None, false) => format!(
+                "{} · {} sensors",
+                smart.split('·').next().unwrap_or(smart).trim(),
+                s.temperatures.len()
+            ),
+            (None, true) => format!(
+                "{} sensors · Up {}",
+                s.temperatures.len(),
+                uptime_text(sysinfo::System::uptime())
+            ),
+        };
 
-        compact_card_frame().show(ui, |ui| {
-            for (label, value, page, color) in [
-                ("CPU", cpu, Page::Cpu, ACCENT),
-                ("RAM", ram, Page::Memory, VIOLET),
-                ("GPU", gpu, Page::Gpu, TEXT_DIM),
-                ("Storage", disk, Page::Storage, TEXT_DIM),
-                ("Network", network, Page::Network, TEXT_DIM),
-                (
-                    "Temperature",
-                    temp,
-                    Page::Thermal,
-                    hottest.map(temperature_color).unwrap_or(MUTED),
-                ),
-                ("Fans", fan, Page::Thermal, TEXT_DIM),
-            ] {
-                if overview_reading(ui, label, &value, color).clicked() {
-                    self.page = page;
-                }
-            }
-        });
-
-        ui.add_space(6.0);
-        let mut temperatures: Vec<_> = s.temperatures.iter().collect();
-        temperatures.sort_by(|a, b| {
-            let priority = |sensor: &hardware_hub::telemetry::Temperature| {
-                (
-                    self.pinned_sensors.iter().any(|key| key == &sensor.key),
-                    sensor.cpu_core,
+        // -------------------------------------------------------- 1. Vital Telemetry Strip
+        if wide_pro {
+            ui.columns(4, |cols| {
+                if pro_vital_tile(
+                    &mut cols[0],
+                    "CPU",
+                    &cpu_pct,
+                    &cpu_sub,
+                    cpu_frac.map(load_color).unwrap_or(MUTED),
+                    cpu_frac,
                 )
-            };
-            priority(b)
-                .cmp(&priority(a))
-                .then_with(|| {
-                    b.celsius
-                        .unwrap_or(f32::NEG_INFINITY)
-                        .total_cmp(&a.celsius.unwrap_or(f32::NEG_INFINITY))
-                })
-                .then_with(|| a.key.cmp(&b.key))
-        });
-        compact_card_frame().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.strong("Temperature sensors");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ghost_button(ui, &format!("All {}", temperatures.len())).clicked() {
-                        self.page = Page::Thermal;
-                    }
-                });
-            });
-            if temperatures.is_empty() {
-                empty_note(ui, "No temperature channels are available.");
-            } else {
-                let rows: Vec<_> = temperatures
-                    .into_iter()
-                    .take(5)
-                    .map(RowView::from)
-                    .collect();
-                let selection = sensor_table(
-                    ui,
-                    "overview-glance-temps",
-                    "",
-                    &rows,
-                    Some(&self.selected_temp_key),
-                    &self.pinned_sensors,
-                    true,
-                );
-                if let Some(key) = selection.clicked_key {
-                    self.selected_temp_key = key;
-                    self.focus_temperature_chart = true;
+                .clicked()
+                {
+                    self.page = Page::Cpu;
+                }
+                if pro_vital_tile(&mut cols[1], "MEMORY", &mem_pct, &mem_sub, VIOLET, mem_frac)
+                    .clicked()
+                {
+                    self.page = Page::Memory;
+                }
+                if pro_vital_tile(
+                    &mut cols[2],
+                    "GRAPHICS",
+                    &s.gpu_backend,
+                    &format!("{}{gpu_vram}", truncate(&gpu_name, 22)),
+                    CYAN,
+                    None,
+                )
+                .clicked()
+                {
+                    self.page = Page::Gpu;
+                }
+                if pro_vital_tile(
+                    &mut cols[3],
+                    "THERMAL & HEALTH",
+                    &temp_str,
+                    &thermal_sub,
+                    hottest.map(temperature_color).unwrap_or(GREEN),
+                    hottest.map(|c| ((c - 20.0) / 85.0).clamp(0.0, 1.0)),
+                )
+                .clicked()
+                {
                     self.page = Page::Thermal;
                 }
-                if let Some(key) = selection.toggled_pin {
-                    self.toggle_pin_sensor(&key);
+            });
+        } else {
+            // Compact 2x2 vital grid: packs CPU, RAM, Thermal, GPU into minimal vertical height
+            ui.columns(2, |cols| {
+                if pro_vital_tile(
+                    &mut cols[0],
+                    "CPU",
+                    &cpu_pct,
+                    &cpu_sub,
+                    cpu_frac.map(load_color).unwrap_or(MUTED),
+                    cpu_frac,
+                )
+                .clicked()
+                {
+                    self.page = Page::Cpu;
                 }
-            }
-        });
-        ui.add_space(6.0);
-        egui::CollapsingHeader::new("All sensors and ranges").show(ui, |ui| {
-            self.hwmonitor_tree_card(ui, s, specs, true);
-            if !self.selected_temp_key.is_empty() {
-                self.sensor_inspector_card(ui, s);
-            }
-        });
-        egui::CollapsingHeader::new("Core activity").show(ui, |ui| {
-            liquid_core_grid(ui, "overview-glance-cores", s, true);
-        });
-        egui::CollapsingHeader::new("Charts, drives and session recording").show(ui, |ui| {
-            self.recent_activity_card(ui, true);
-            self.storage_snapshot_card(ui, s, specs);
+                if pro_vital_tile(&mut cols[1], "RAM", &mem_pct, &mem_sub, VIOLET, mem_frac)
+                    .clicked()
+                {
+                    self.page = Page::Memory;
+                }
+            });
+            ui.add_space(6.0);
+            ui.columns(2, |cols| {
+                if pro_vital_tile(
+                    &mut cols[0],
+                    "THERMAL",
+                    &temp_str,
+                    &thermal_sub,
+                    hottest.map(temperature_color).unwrap_or(GREEN),
+                    hottest.map(|c| ((c - 20.0) / 85.0).clamp(0.0, 1.0)),
+                )
+                .clicked()
+                {
+                    self.page = Page::Thermal;
+                }
+                if pro_vital_tile(
+                    &mut cols[1],
+                    "GPU",
+                    &s.gpu_backend,
+                    &format!("{}{gpu_vram}", truncate(&gpu_name, 18)),
+                    CYAN,
+                    None,
+                )
+                .clicked()
+                {
+                    self.page = Page::Gpu;
+                }
+            });
+        }
+
+        ui.add_space(8.0);
+
+        // Helper closure: compact subsystem telemetry rows
+        let draw_subsystems = |this: &mut Self, ui: &mut egui::Ui| {
+            compact_card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("SYSTEM SUBSYSTEMS")
+                            .size(9.5)
+                            .strong()
+                            .color(MUTED),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("Up {}", uptime_text(sysinfo::System::uptime())))
+                                .monospace()
+                                .size(10.0)
+                                .color(MUTED),
+                        );
+                    });
+                });
+                ui.add_space(3.0);
+                for (label, value, page, color, frac) in [
+                    (
+                        "Storage",
+                        disk_str.as_str(),
+                        Page::Storage,
+                        ACCENT,
+                        disk_frac,
+                    ),
+                    ("Network", net_str.as_str(), Page::Network, CYAN, None),
+                    ("GPU", gpu_name.as_str(), Page::Gpu, GREEN, None),
+                ] {
+                    if overview_reading(ui, label, value, color, frac).clicked() {
+                        this.page = page;
+                    }
+                }
+            });
+        };
+
+        // -------------------------------------------------------- 2. Main Pro Cockpit
+        if wide_pro {
+            let left_w = (avail_w * 0.57).floor();
+            let gap = 10.0;
+            let right_w = (avail_w - left_w - gap).max(260.0);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(left_w, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        draw_subsystems(self, ui);
+                        ui.add_space(8.0);
+                        self.hwmonitor_tree_card(ui, s, specs, false);
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(right_w, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        self.liquid_cores_card(ui, s, specs, true);
+                        ui.add_space(8.0);
+                        self.recent_activity_card(ui, true);
+                        if !self.selected_temp_key.is_empty() {
+                            ui.add_space(8.0);
+                            self.sensor_inspector_card(ui, s);
+                        }
+                    },
+                );
+            });
+            ui.add_space(8.0);
             self.session_log_card(ui);
-        });
+        } else {
+            // Compact single-column high-density view: pack vitals + I/O + top
+            // live temperature sensors all above the fold even at 400x520.
+            compact_card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for (label, value, page, color, frac) in [
+                    (
+                        "Storage",
+                        disk_str.as_str(),
+                        Page::Storage,
+                        ACCENT,
+                        disk_frac,
+                    ),
+                    ("Network", net_str.as_str(), Page::Network, CYAN, None),
+                ] {
+                    if overview_reading(ui, label, value, color, frac).clicked() {
+                        self.page = page;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            let mut temperatures: Vec<_> = s.temperatures.iter().collect();
+            temperatures.sort_by(|a, b| {
+                let priority = |sensor: &hardware_hub::telemetry::Temperature| {
+                    (
+                        self.pinned_sensors.iter().any(|key| key == &sensor.key),
+                        sensor.cpu_core,
+                    )
+                };
+                priority(b)
+                    .cmp(&priority(a))
+                    .then_with(|| {
+                        b.celsius
+                            .unwrap_or(f32::NEG_INFINITY)
+                            .total_cmp(&a.celsius.unwrap_or(f32::NEG_INFINITY))
+                    })
+                    .then_with(|| a.key.cmp(&b.key))
+            });
+            compact_card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("LIVE SENSORS")
+                            .size(9.5)
+                            .strong()
+                            .color(MUTED),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ghost_button(ui, &format!("All {}", temperatures.len())).clicked() {
+                            self.page = Page::Thermal;
+                        }
+                    });
+                });
+                if temperatures.is_empty() {
+                    empty_note(ui, "No temperature channels are available.");
+                } else {
+                    let rows: Vec<_> = temperatures
+                        .into_iter()
+                        .take(6)
+                        .map(RowView::from)
+                        .collect();
+                    let selection = sensor_table(
+                        ui,
+                        "overview-glance-temps",
+                        "",
+                        &rows,
+                        Some(&self.selected_temp_key),
+                        &self.pinned_sensors,
+                        true,
+                    );
+                    if let Some(key) = selection.clicked_key {
+                        self.selected_temp_key = key;
+                        self.focus_temperature_chart = true;
+                        self.page = Page::Thermal;
+                    }
+                    if let Some(key) = selection.toggled_pin {
+                        self.toggle_pin_sensor(&key);
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            self.liquid_cores_card(ui, s, specs, true);
+            ui.add_space(6.0);
+            egui::CollapsingHeader::new("All sensors, charts & drives").show(ui, |ui| {
+                self.hwmonitor_tree_card(ui, s, specs, true);
+                ui.add_space(6.0);
+                if !self.selected_temp_key.is_empty() {
+                    self.sensor_inspector_card(ui, s);
+                    ui.add_space(6.0);
+                }
+                self.recent_activity_card(ui, true);
+                ui.add_space(6.0);
+                self.storage_snapshot_card(ui, s, specs);
+                ui.add_space(6.0);
+                self.session_log_card(ui);
+            });
+        }
     }
 
     fn expanded_kpi_row(

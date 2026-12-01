@@ -1157,19 +1157,19 @@ mod tests {
         for shape in &output.shapes {
             walk(&shape.shape, &mut rendered);
         }
-        for value in [
-            "27% · 2 threads",
-            "6.0 / 16.0 GiB",
+        for needle in [
+            "27%",
+            "6.0/16.0 GiB",
             "GPU",
-            "60% used · 40.0 GiB free",
-            "2 KiB/s RX · 1 KiB/s TX",
-            "63 °C peak",
-            "1420 RPM max",
+            "60%",
+            "2 KiB/s RX",
+            "63 °C",
+            "1420 RPM",
             "Core 0",
         ] {
             assert!(
-                rendered.iter().any(|text| text == value),
-                "Missing {value:?} from compact Overview"
+                rendered.iter().any(|text| text.contains(needle)),
+                "Missing {needle:?} from compact Overview (rendered: {rendered:?})"
             );
         }
     }
