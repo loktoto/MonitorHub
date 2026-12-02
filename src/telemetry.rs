@@ -573,6 +573,7 @@ fn spawn_inner(
             // a reading anyway.
             let mut components: Option<Components> = None;
             let mut nvidia = Vec::new();
+            let mut nvml_temps: Vec<Sensor> = Vec::new();
             if let Some(nvml) = &nvml {
                 if let Ok(count) = nvml.device_count() {
                     for i in 0..count {
@@ -582,12 +583,27 @@ fn spawn_inner(
                                 .utilization_rates()
                                 .map(|v| format!("{}% load", v.gpu))
                                 .unwrap_or_else(|_| "load unavailable".into());
-                            let temp = device
+                            let temp_raw = device
                                 .temperature(
                                     nvml_wrapper::enum_wrappers::device::TemperatureSensor::Gpu,
                                 )
+                                .ok();
+                            if let Some(c) = temp_raw {
+                                let cf = c as f32;
+                                if (-20.0..=150.0).contains(&cf) {
+                                    nvml_temps.push(Sensor {
+                                        key: format!("nvml:gpu{i}:temp"),
+                                        label: format!("{name} · GPU"),
+                                        source: "NVML",
+                                        value: Some(cf),
+                                        unit: crate::sensors::Unit::Celsius,
+                                        cpu_core: false,
+                                    });
+                                }
+                            }
+                            let temp = temp_raw
                                 .map(|v| format!("{v} °C"))
-                                .unwrap_or_else(|_| "temperature unavailable".into());
+                                .unwrap_or_else(|| "temperature unavailable".into());
                             let memory = device
                                 .memory_info()
                                 .map(|v| {
@@ -700,11 +716,14 @@ fn spawn_inner(
                     .as_ref()
                     .map_or(0, |c| c.lhm_port.load(Ordering::Relaxed));
                 let (status, readings) = external_feed.sample(port);
-                temperatures.extend(
-                    readings
-                        .into_iter()
-                        .map(|sensor| track_temperature(&mut temp_stats, sensor)),
-                );
+                for sensor in readings {
+                    match sensor.unit {
+                        crate::sensors::Unit::Celsius => {
+                            temperatures.push(track_temperature(&mut temp_stats, sensor))
+                        }
+                        crate::sensors::Unit::Rpm => fans.push(track_fan(&mut fan_bounds, sensor)),
+                    }
+                }
                 status
             };
             #[cfg(not(target_os = "windows"))]
@@ -727,6 +746,9 @@ fn spawn_inner(
             };
             #[cfg(not(target_os = "windows"))]
             let hwinfo_thermals = ExternalThermals::Disabled;
+            for sensor in nvml_temps {
+                temperatures.push(track_temperature(&mut temp_stats, sensor));
+            }
             let mut network_list: Vec<Network> = networks
                 .iter()
                 .map(|(name, data)| Network {

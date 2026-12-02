@@ -209,15 +209,25 @@ fn parse_hwmon_rpm(text: &str) -> Option<f32> {
 /// Friendly chip label for common Linux `hwmon` drivers.
 #[cfg(any(target_os = "linux", test))]
 fn hwmon_chip_label(driver: &str) -> &str {
-    match driver.trim() {
+    let d = driver.trim();
+    match d {
         "coretemp" => "Intel CPU",
         "k10temp" | "zenpower" => "AMD CPU",
         "amdgpu" => "AMD GPU",
         "nouveau" => "NVIDIA GPU",
         "nvme" => "NVMe SSD",
+        "drivetemp" => "SATA Drive",
+        "spd5118" | "jc42" => "Memory DIMM",
         "iwlwifi_1" | "iwlwifi" => "Wi-Fi",
         "acpitz" => "ACPI thermal",
         "BAT0" | "BAT1" => "Battery",
+        "asus_ec_sensors" | "asus-ec-sensors" => "ASUS EC",
+        "dell_smm" => "Dell SMM",
+        "thinkpad" => "ThinkPad EC",
+        "applesmc" => "Apple SMC",
+        "corsaircpro" | "corsairpsu" => "Corsair",
+        other if other.starts_with("nct67") => "Nuvoton Super-I/O",
+        other if other.starts_with("it87") || other.starts_with("it86") => "ITE Super-I/O",
         other => other,
     }
 }
