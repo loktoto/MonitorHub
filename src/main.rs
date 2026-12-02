@@ -277,6 +277,7 @@ pub(crate) struct App {
     pub alert_hold_secs: u64,
     pub alert_severity: Severity,
     pub selected_temp_key: String,
+    pub compare_temp_keys: Vec<String>,
     pub sensor_log_path: String,
 
     pub system_report_path: String,
@@ -455,6 +456,7 @@ impl App {
             alert_hold_secs: settings.alert_hold_secs.clamp(1, 120),
             alert_severity: Severity::Warning,
             selected_temp_key: String::new(),
+            compare_temp_keys: Vec::new(),
             sensor_log_path: non_empty(&settings.sensor_log_path, "hardware-hub-sensor.csv"),
             system_report_path: "hardware-hub-system.txt".into(),
             system_report_format: Format::Text,

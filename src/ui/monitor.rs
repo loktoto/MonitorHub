@@ -17,6 +17,49 @@ use std::{
     time::Duration,
 };
 
+pub fn format_clipboard_summary(s: &Snapshot, specs: Option<&SystemSpecs>) -> String {
+    let mut out = String::from("Hardware Hub — System Summary\n");
+    if let Some(sp) = specs {
+        if !sp.os_name.is_empty() {
+            out.push_str(&format!("OS: {} {}\n", sp.os_name, sp.os_version));
+        }
+        if !sp.model_name.is_empty() {
+            out.push_str(&format!("System: {}\n", sp.model_name));
+        }
+    }
+    let cpu_name = specs
+        .map(|sp| sp.cpu.name.as_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or(&s.cpu_name);
+    out.push_str(&format!(
+        "CPU: {} ({} threads, {:.0}% load)\n",
+        cpu_name.trim(),
+        s.cores.len(),
+        s.cpu_usage
+    ));
+    if s.memory_total > 0 {
+        out.push_str(&format!(
+            "RAM: {:.1} / {:.1} GiB ({:.0}%)\n",
+            gib(s.memory_used),
+            gib(s.memory_total),
+            s.memory_used as f64 * 100.0 / s.memory_total as f64
+        ));
+    }
+    if let Some(gpu) = s.adapters.iter().find(|a| !a.software) {
+        out.push_str(&format!("GPU: {} ({})\n", gpu.name, gpu.backend));
+    }
+    if let Some(peak) = s
+        .temperatures
+        .iter()
+        .filter_map(|t| t.celsius)
+        .filter(|v| v.is_finite())
+        .max_by(f32::total_cmp)
+    {
+        out.push_str(&format!("Peak Temp: {peak:.1} °C\n"));
+    }
+    out
+}
+
 fn volume_fraction(disk: &Disk) -> f32 {
     disk.total.saturating_sub(disk.available) as f32 / disk.total.max(1) as f32
 }
@@ -567,6 +610,12 @@ impl App {
                     },
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ghost_button(ui, "Copy Summary").clicked() {
+                        let specs = self.specs.lock().ok().and_then(|h| h.clone());
+                        let text = format_clipboard_summary(s, specs.as_deref());
+                        ui.ctx().copy_text(text);
+                        self.message = "Copied system summary to clipboard".into();
+                    }
                     if ghost_button(ui, "Reset statistics").clicked() {
                         self.stats_reset.store(true, Ordering::Relaxed);
                     }
@@ -1294,6 +1343,35 @@ impl App {
                                 .on_hover_text(key);
                             }
                         });
+                    if keys.len() > 1 {
+                        egui::ComboBox::from_id_salt("thermal-compare-add")
+                            .selected_text(if self.compare_temp_keys.is_empty() {
+                                "+ Compare sensor".to_owned()
+                            } else {
+                                format!("Comparing +{}", self.compare_temp_keys.len())
+                            })
+                            .show_ui(ui, |ui| {
+                                for key in &keys {
+                                    if key == &selected {
+                                        continue;
+                                    }
+                                    let active = self.compare_temp_keys.iter().any(|k| k == key);
+                                    if ui.selectable_label(active, display_name(key)).clicked() {
+                                        if let Some(pos) =
+                                            self.compare_temp_keys.iter().position(|k| k == key)
+                                        {
+                                            self.compare_temp_keys.remove(pos);
+                                        } else if self.compare_temp_keys.len() < 3 {
+                                            self.compare_temp_keys.push(key.clone());
+                                        }
+                                    }
+                                }
+                            });
+                        if !self.compare_temp_keys.is_empty() && ghost_button(ui, "Clear").clicked()
+                        {
+                            self.compare_temp_keys.clear();
+                        }
+                    }
                     if let Some((low, high, mean)) = history::range(&self.history, |sample| {
                         history::temperature_value(sample, &selected)
                     }) {
@@ -1305,6 +1383,22 @@ impl App {
                         );
                     }
                 });
+                let compare_palette = [ACCENT, VIOLET, AMBER];
+                let active_compare: Vec<String> = self
+                    .compare_temp_keys
+                    .iter()
+                    .filter(|k| *k != &selected && keys.iter().any(|avail| avail == *k))
+                    .cloned()
+                    .collect();
+                if !active_compare.is_empty() {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        legend_dot(ui, &selected, CYAN);
+                        for (idx, key) in active_compare.iter().enumerate() {
+                            legend_dot(ui, key, compare_palette[idx % compare_palette.len()]);
+                        }
+                    });
+                }
                 ui.add_space(6.0);
                 let limit = self.advisory_limit_for(&selected);
                 Plot::new("thermal-history-main")
@@ -1325,18 +1419,42 @@ impl App {
                                     .width(1.3_f32),
                             );
                         }
-                        for points in history::segments_with_gap(
+                        for (i, points) in history::segments_with_gap(
                             &self.history,
                             self.started,
                             self.history_gap(),
                             |sample| history::temperature_value(sample, &selected),
-                        ) {
-                            plot.line(
-                                Line::new(PlotPoints::from(points))
-                                    .color(CYAN)
-                                    .fill(20.0_f32)
-                                    .width(2.0_f32),
-                            );
+                        )
+                        .into_iter()
+                        .enumerate()
+                        {
+                            let mut line = Line::new(PlotPoints::from(points))
+                                .name(if i == 0 { &selected } else { "" })
+                                .color(CYAN)
+                                .width(2.0_f32);
+                            if active_compare.is_empty() {
+                                line = line.fill(20.0_f32);
+                            }
+                            plot.line(line);
+                        }
+                        for (idx, cmp_key) in active_compare.iter().enumerate() {
+                            let col = compare_palette[idx % compare_palette.len()];
+                            for (i, points) in history::segments_with_gap(
+                                &self.history,
+                                self.started,
+                                self.history_gap(),
+                                |sample| history::temperature_value(sample, cmp_key),
+                            )
+                            .into_iter()
+                            .enumerate()
+                            {
+                                plot.line(
+                                    Line::new(PlotPoints::from(points))
+                                        .name(if i == 0 { cmp_key.as_str() } else { "" })
+                                        .color(col)
+                                        .width(1.8_f32),
+                                );
+                            }
                         }
                     });
                 ui.add_space(6.0);
@@ -1573,9 +1691,9 @@ impl App {
     }
 
     pub fn toggle_pin_sensor(&mut self, key: &str) {
-        if let Some(pos) = self.pinned_sensors.iter().position(|k| k == key) {
-            self.pinned_sensors.remove(pos);
-            self.message = format!("Unpinned {key} from Floating HUD");
+        if let Some(key) = self.pinned_sensors.iter().position(|k| k == key) {
+            self.pinned_sensors.remove(key);
+            self.message = "Unpinned sensor from Floating HUD".into();
         } else {
             if self.pinned_sensors.len() >= 6 {
                 self.pinned_sensors.remove(0);
@@ -1583,5 +1701,26 @@ impl App {
             self.pinned_sensors.push(key.to_owned());
             self.message = format!("Pinned {key} to Floating HUD");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_summary_includes_core_vitals() {
+        let snap = Snapshot {
+            cpu_name: "AMD Ryzen 7 8745HS".into(),
+            cpu_usage: 35.0,
+            cores: vec![35.0; 16],
+            memory_total: 32 * 1024 * 1024 * 1024,
+            memory_used: 16 * 1024 * 1024 * 1024,
+            ..Default::default()
+        };
+        let text = format_clipboard_summary(&snap, None);
+        assert!(text.contains("AMD Ryzen 7 8745HS"));
+        assert!(text.contains("16 threads"));
+        assert!(text.contains("16.0 / 32.0 GiB"));
     }
 }
