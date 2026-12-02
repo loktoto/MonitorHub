@@ -630,6 +630,11 @@ mod linux {
         specs.board_vendor = read_trim("/sys/class/dmi/id/board_vendor").unwrap_or_default();
         specs.board_model = read_trim("/sys/class/dmi/id/board_name").unwrap_or_default();
         specs.board_version = read_trim("/sys/class/dmi/id/board_version").unwrap_or_default();
+        if let Some(code) =
+            read_trim("/sys/class/dmi/id/chassis_type").and_then(|s| s.parse::<u64>().ok())
+        {
+            specs.chassis = smbios_chassis_kind(code).to_owned();
+        }
         let board_combined = [specs.board_vendor.clone(), specs.board_model.clone()]
             .into_iter()
             .filter(|s| !s.is_empty())
@@ -670,6 +675,9 @@ mod linux {
         }
         if let Ok(cpuinfo) = fs::read_to_string("/proc/cpuinfo") {
             specs.cpu.instructions = parse_linux_cpu_flags(&cpuinfo);
+            if linux_has_virtualization(&cpuinfo) {
+                specs.cpu.virtualization = Some(true);
+            }
             if let Some(stepping) = cpuinfo
                 .lines()
                 .find(|l| l.starts_with("stepping"))
@@ -726,6 +734,84 @@ mod linux {
             }
         }
 
+        // DRM Graphics adapters (/sys/class/drm/card*/device)
+        if let Ok(entries) = fs::read_dir("/sys/class/drm") {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.starts_with("card") || name.contains('-') {
+                    continue;
+                }
+                let dev = entry.path().join("device");
+                let vendor_hex = read_trim(&dev.join("vendor").to_string_lossy());
+                let device_hex = read_trim(&dev.join("device").to_string_lossy());
+                let Some((vendor_name, pci_id)) =
+                    parse_linux_pci_ids(vendor_hex.as_deref(), device_hex.as_deref())
+                else {
+                    continue;
+                };
+                let uevent = fs::read_to_string(dev.join("uevent")).unwrap_or_default();
+                let driver = uevent
+                    .lines()
+                    .find_map(|l| l.strip_prefix("DRIVER="))
+                    .unwrap_or("")
+                    .to_owned();
+                let bus = uevent
+                    .lines()
+                    .find_map(|l| l.strip_prefix("PCI_SLOT_NAME="))
+                    .unwrap_or("")
+                    .to_owned();
+                let vram_bytes = read_trim(&dev.join("mem_info_vram_total").to_string_lossy())
+                    .and_then(|s| s.parse::<u64>().ok());
+                specs.graphics.push(GraphicsSpec {
+                    name: format!("{vendor_name} GPU ({pci_id})"),
+                    vendor: vendor_name.to_owned(),
+                    chipset: String::new(),
+                    device_id: pci_id,
+                    bus,
+                    driver,
+                    driver_date: String::new(),
+                    bios: String::new(),
+                    bios_date: String::new(),
+                    vram_bytes,
+                    current_mode: String::new(),
+                    refresh: String::new(),
+                    status: "OK".into(),
+                });
+            }
+        }
+
+        // Physical network adapters (/sys/class/net/*)
+        if let Ok(entries) = fs::read_dir("/sys/class/net") {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let path = entry.path();
+                if name == "lo" || !path.join("device").exists() {
+                    continue;
+                }
+                if path.join("wireless").exists() && specs.wifi_interface.is_none() {
+                    specs.wifi_interface = Some(name.clone());
+                }
+                let status = read_trim(&path.join("operstate").to_string_lossy())
+                    .unwrap_or_else(|| "unknown".into());
+                let speed = read_trim(&path.join("speed").to_string_lossy())
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .filter(|&mbps| mbps > 0)
+                    .map(|mbps| format!("{mbps} Mbps"))
+                    .unwrap_or_default();
+                specs.network_adapters.push(NetworkAdapterSpec {
+                    name,
+                    description: if path.join("wireless").exists() {
+                        "Wireless".into()
+                    } else {
+                        "Ethernet".into()
+                    },
+                    status,
+                    speed,
+                });
+            }
+            specs.network_adapters.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+
         // Power supply / Battery
         if let Ok(entries) = fs::read_dir("/sys/class/power_supply") {
             for entry in entries.flatten() {
@@ -759,6 +845,62 @@ mod linux {
         );
         specs
     }
+}
+
+/// SMBIOS chassis type codes (Type 3).
+#[cfg(any(target_os = "linux", test))]
+fn smbios_chassis_kind(code: u64) -> &'static str {
+    match code {
+        3 => "Desktop",
+        4 => "Low Profile Desktop",
+        6 => "Mini Tower",
+        7 => "Tower",
+        8 => "Portable",
+        9 => "Laptop",
+        10 => "Notebook",
+        11 => "Hand Held",
+        13 => "All in One",
+        14 => "Sub Notebook",
+        17 | 23 => "Server",
+        30 => "Tablet",
+        31 => "Convertible",
+        32 => "Detachable",
+        _ => "",
+    }
+}
+
+/// Detect hardware virtualization flags (`vmx` on Intel, `svm` on AMD) from `/proc/cpuinfo`.
+#[cfg(any(target_os = "linux", test))]
+fn linux_has_virtualization(cpuinfo: &str) -> bool {
+    cpuinfo.lines().any(|line| {
+        if let Some((k, v)) = line.split_once(':') {
+            if k.trim() == "flags" {
+                return v.split_whitespace().any(|f| f == "vmx" || f == "svm");
+            }
+        }
+        false
+    })
+}
+
+/// Parse Linux sysfs PCI `vendor` and `device` hex files (`0x10de`, `0x2684`).
+#[cfg(any(target_os = "linux", test))]
+fn parse_linux_pci_ids(
+    vendor: Option<&str>,
+    device: Option<&str>,
+) -> Option<(&'static str, String)> {
+    let clean = |s: &str| {
+        let hex = s.trim().trim_start_matches("0x").trim_start_matches("0X");
+        (hex.len() == 4 && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| hex.to_uppercase())
+    };
+    let v = clean(vendor?)?;
+    let d = clean(device?)?;
+    let name = match v.as_str() {
+        "10DE" => "NVIDIA",
+        "1002" => "AMD",
+        "8086" => "Intel",
+        _ => "PCI",
+    };
+    Some((name, format!("{v}:{d}")))
 }
 
 /// SMBIOS memory type codes, as reported by `Win32_PhysicalMemory`. Unknown
@@ -2303,6 +2445,22 @@ NVMExpress:
         assert!(flags.contains("AVX2"));
         assert!(flags.contains("AES-NI"));
         assert!(flags.contains("VT-x"));
+        assert!(linux_has_virtualization(
+            "processor\t: 0\nflags\t\t: fpu svm avx2\n"
+        ));
+        assert!(!linux_has_virtualization("flags\t: fpu avx2\n"));
+        assert_eq!(smbios_chassis_kind(10), "Notebook");
+        assert_eq!(smbios_chassis_kind(3), "Desktop");
+        assert_eq!(smbios_chassis_kind(999), "");
+        assert_eq!(
+            parse_linux_pci_ids(Some("0x10de"), Some("0x2684")),
+            Some(("NVIDIA", "10DE:2684".into()))
+        );
+        assert_eq!(
+            parse_linux_pci_ids(Some("0x1002"), Some("0x1900")),
+            Some(("AMD", "1002:1900".into()))
+        );
+        assert_eq!(parse_linux_pci_ids(Some("bad"), Some("0x1900")), None);
     }
 
     #[test]
