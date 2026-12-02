@@ -39,7 +39,16 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
                 path.ends_with("/temperature") && index.parse::<u32>().is_ok()
             })
             && (node.sensor_type.is_empty() || node.sensor_type == "Temperature");
-        if !is_temperature || node.text.to_ascii_lowercase().contains("distance to tjmax") {
+        let is_fan = id.starts_with('/')
+            && id.len() <= 256
+            && !id.chars().any(char::is_control)
+            && id.rsplit_once('/').is_some_and(|(path, index)| {
+                path.ends_with("/fan") && index.parse::<u32>().is_ok()
+            })
+            && (node.sensor_type.is_empty() || node.sensor_type == "Fan");
+        if (!is_temperature && !is_fan)
+            || node.text.to_ascii_lowercase().contains("distance to tjmax")
+        {
             continue;
         }
         let label: String = node
@@ -52,6 +61,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
         if label.is_empty() {
             continue;
         }
+        let unit = if is_fan { Unit::Rpm } else { Unit::Celsius };
         // The release feed formats RawValue as a string. Newer builds
         // also emit JSON numbers, and some feeds provide only Value.
         let value = node
@@ -59,20 +69,27 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
             .as_f64()
             .map(|v| v as f32)
             .or_else(|| {
-                node.raw_value
-                    .as_str()
-                    .and_then(|value| parse_celsius(value, true))
+                node.raw_value.as_str().and_then(|value| match unit {
+                    Unit::Celsius => parse_celsius(value, true),
+                    Unit::Rpm => parse_rpm(value, true),
+                })
             })
-            .or_else(|| parse_celsius(&node.value, false))
-            .filter(|v| (-20.0..=150.0).contains(v));
+            .or_else(|| match unit {
+                Unit::Celsius => parse_celsius(&node.value, false),
+                Unit::Rpm => parse_rpm(&node.value, false),
+            })
+            .filter(|v| match unit {
+                Unit::Celsius => (-20.0..=150.0).contains(v),
+                Unit::Rpm => (0.0..=20_000.0).contains(v),
+            });
         let key = format!("lhm:{id}");
         let sensor = Sensor {
             key: key.clone(),
-            cpu_core: is_cpu_core(id, &label),
+            cpu_core: unit == Unit::Celsius && is_cpu_core(id, &label),
             label,
             source: SOURCE,
             value,
-            unit: Unit::Celsius,
+            unit,
         };
         // Repeated IDs are ambiguous and must not combine independent readings.
         rows.entry(key)
@@ -91,6 +108,18 @@ fn parse_celsius(text: &str, plain: bool) -> Option<f32> {
         number(value)
     } else if let Some(value) = text.strip_suffix("°F") {
         number(value).map(|v| (v - 32.0) * 5.0 / 9.0)
+    } else if plain {
+        number(text)
+    } else {
+        None
+    }
+}
+
+fn parse_rpm(text: &str, plain: bool) -> Option<f32> {
+    let text = text.trim();
+    let number = |text: &str| text.trim().replace(',', ".").parse::<f32>().ok();
+    if let Some(value) = text.strip_suffix("RPM") {
+        number(value)
     } else if plain {
         number(text)
     } else {
@@ -192,7 +221,7 @@ mod tests {
     #[test]
     fn decodes_distinct_cores_and_preserves_unavailable_values() {
         let rows = decode(EXAMPLE.as_bytes()).unwrap();
-        assert_eq!(rows.len(), 6);
+        assert_eq!(rows.len(), 7);
         let core_values: Vec<_> = rows
             .iter()
             .filter(|row| row.cpu_core)
@@ -206,6 +235,9 @@ mod tests {
                 .value,
             None
         );
+        assert!(rows
+            .iter()
+            .any(|row| row.unit == Unit::Rpm && row.value == Some(900.0)));
     }
 
     #[test]
@@ -277,7 +309,7 @@ mod tests {
                     super::super::ExternalThermals::Connected
                 }
             );
-            assert_eq!(readings.len(), if redirect { 0 } else { 6 });
+            assert_eq!(readings.len(), if redirect { 0 } else { 7 });
         }
     }
 }
