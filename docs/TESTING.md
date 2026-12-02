@@ -13,3 +13,7 @@ Baseline: [V2 commit 2e0561494d2a2db54f7778e580d30acca67b5a62](https://github.co
 This is historical CI evidence, not a fresh physical-device test. Build success does not prove every sensor, driver, UI action or stress workload on every device. No tagged release exists as of 2026-12-02. CI binaries expire on 2027-02-25. Open PRs (including the draft MVP) are not shipped.
 
 Release gate: review pending PRs; run format/lint/tests, build for supported architectures, supervise manual GUI and hardware checks, verify stop/cleanup/redaction, publish versioned packages and checksums, document signing status and limitations. Do not mark untested combinations as passing.
+
+## Follow-up audit (2026-12-02)
+
+The cross-platform probing PR #23 failed Linux x64, Linux ARM64 and Clippy with Rust E0063 (missing GraphicsSpec fields); Windows tests and desktop builds passed for that earlier head. A corrective commit [ccbdff1](https://github.com/loktoto/All-in-one-monitor-testing-hub/commit/ccbdff1873c620ce28121a0ce2187a6e28e64649) initializes the missing fields without guessing an API value. Follow-up CI is required before merge. The current branch CI badge must not be confused with historical pinned baseline evidence.

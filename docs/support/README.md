@@ -4,7 +4,7 @@ Voluntary support only. All features remain free, with or without contributions.
 
 - [PayMe](https://payme.hsbc/toll)
 - FPS ID: `122051428`
-- [Binance Pay](https://app.binance.com/uni-qr/HUYpXw1E) — scan the [QR code](https://github.com/loktoto/Easy3DHomeModel/blob/main/docs/support/binance-pay.svg) with the Binance app.
+- [Binance Pay](https://app.binance.com/uni-qr/HUYpXw1E) — scan the [QR code](binance-pay.svg) with the Binance app.
 
 | Network | Public recipient address |
 | --- | --- |

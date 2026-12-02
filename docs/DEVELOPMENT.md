@@ -40,3 +40,7 @@ Run smoke workloads only on a suitable supervised development machine.
 | [examples](https://github.com/loktoto/All-in-one-monitor-testing-hub/tree/2e0561494d2a2db54f7778e580d30acca67b5a62/examples) | Smoke and performance examples |
 
 [Architecture](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/docs/architecture.md) · [Contributing](../CONTRIBUTING.md)
+
+## Download the source without Git or an account
+
+[Download the pinned source ZIP](https://codeload.github.com/loktoto/All-in-one-monitor-testing-hub/zip/2e0561494d2a2db54f7778e580d30acca67b5a62), extract it, open a terminal in the extracted directory, then follow the same locked Cargo commands above. Git is required for contributing changes via branches but not for compiling this archive.

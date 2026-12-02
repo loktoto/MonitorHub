@@ -2,19 +2,33 @@
 
 # Hardware Hub
 
-**Monitor your PC. Understand your hardware. Test with confidence.**
+**One desktop workspace for hardware monitoring, diagnostics and supervised stability checks.**
 
 A local, MIT-licensed Rust desktop hardware monitor and manual diagnostic toolkit for Windows, macOS and Linux.
 
 [![Preview](https://img.shields.io/badge/Status-Development%20preview-orange)](https://github.com/loktoto/All-in-one-monitor-testing-hub/tree/2e0561494d2a2db54f7778e580d30acca67b5a62)
 [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
-[![CI](https://github.com/loktoto/All-in-one-monitor-testing-hub/actions/workflows/ci.yml/badge.svg?branch=feat%2Fhardware-hub-v2)](https://github.com/loktoto/All-in-one-monitor-testing-hub/actions/runs/45977142220)
+[![Baseline CI](https://img.shields.io/badge/Verified%20baseline-CI%20passed-brightgreen)](https://github.com/loktoto/All-in-one-monitor-testing-hub/actions/runs/45977142220)
 
 [Get started](#get-started) · [Features](#what-you-can-do) · [Screenshots](#screenshots) · [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [Support](#support-the-project)
+
+[Español](docs/i18n/es.md) · [Français](docs/i18n/fr.md) · [Deutsch](docs/i18n/de.md) · [日本語](docs/i18n/ja.md) · [한국어](docs/i18n/ko.md) · [Português (Brasil)](docs/i18n/pt-BR.md)
+
+[![Source ZIP](https://img.shields.io/badge/Download-Source%20ZIP-2563eb)](https://codeload.github.com/loktoto/All-in-one-monitor-testing-hub/zip/2e0561494d2a2db54f7778e580d30acca67b5a62) [![Preview binaries](https://img.shields.io/badge/Preview-Windows%20%2F%20macOS-475569)](#get-started)
 
 </div>
 
 > **Development preview:** the default branch is the public documentation entry point. The working application is on the V2 development branch. The guide below refers to commit [`2e05614`](https://github.com/loktoto/All-in-one-monitor-testing-hub/commit/2e0561494d2a2db54f7778e580d30acca67b5a62), with successful CI and desktop builds. There is no tagged release yet. Open feature PRs are not represented as shipped features.
+
+## Choose your path
+
+| I want to... | Start here |
+| --- | --- |
+| Try the desktop application | [Preview builds](#get-started) |
+| Download the full source without a GitHub account | [Source ZIP](https://codeload.github.com/loktoto/All-in-one-monitor-testing-hub/zip/2e0561494d2a2db54f7778e580d30acca67b5a62) |
+| Learn the interface | [Visual walkthrough](docs/SCREENSHOTS.md) |
+| Build or contribute | [Developer guide](docs/DEVELOPMENT.md) |
+| Check what is not released yet | [Roadmap](docs/ROADMAP.md) |
 
 ## Screenshots
 
@@ -24,7 +38,7 @@ A local, MIT-licensed Rust desktop hardware monitor and manual diagnostic toolki
 | --- | --- |
 | ![Thermals and sensor history](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/thermals.png?raw=true) | ![Stress Lab result](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/stress-result.png?raw=true) |
 
-[More existing project screenshots](https://github.com/loktoto/All-in-one-monitor-testing-hub/tree/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final) · [Windows CPU view](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/win-cpu.png)
+[Visual walkthrough](docs/SCREENSHOTS.md) · [More existing project screenshots](https://github.com/loktoto/All-in-one-monitor-testing-hub/tree/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final) · [Windows CPU view](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/win-cpu.png)
 
 These are images already stored in the development tree, not new captures of a released build.
 
@@ -115,4 +129,4 @@ If Hardware Hub helps you, consider a star, feedback, translation, code contribu
 
 Stress tests can generate heat, increase power usage or cause instability; storage workloads consume write endurance. Supervise checks and stop if necessary. Optional thermal auto-stop depends on available readings and is not hardware protection. A passing check is not a certification. Reports may contain hardware IDs, paths or device names; review and redact before publishing. No raw-disk writes are part of the owned-file check.
 
-[MIT License](LICENSE) · [Project status](docs/TESTING.md)
+[MIT License](LICENSE) · [Project status](docs/TESTING.md) · [Community conduct](CODE_OF_CONDUCT.md) · [Release process](docs/RELEASING.md) · [Documentation index](docs/README.md)
