@@ -18,7 +18,7 @@ A local, MIT-licensed Rust desktop hardware monitor and manual diagnostic toolki
 
 </div>
 
-> **Development preview:** the default branch is the public documentation entry point. The working application is on the V2 development branch. The guide below refers to commit [`2e05614`](https://github.com/loktoto/All-in-one-monitor-testing-hub/commit/2e0561494d2a2db54f7778e580d30acca67b5a62), with successful CI and desktop builds. There is no tagged release yet. Open feature PRs are not represented as shipped features.
+> **Development preview:** the default branch contains the integrated V2 application source. The guide below refers to commit [`2e05614`](https://github.com/loktoto/All-in-one-monitor-testing-hub/commit/2e0561494d2a2db54f7778e580d30acca67b5a62), with successful CI and desktop builds. There is no tagged release yet. Open feature PRs are not represented as shipped features.
 
 ## Choose your path
 
@@ -58,6 +58,8 @@ These are images already stored in the development tree, not new captures of a r
 Hardware coverage depends on OS, drivers, permissions and physical sensors. Missing readings are not estimated. See the [detailed application manual](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/README.md).
 
 ## Get started
+
+The complete source is available in this checkout. Existing preview binaries below still refer to the separately verified historical baseline; they are not builds of this integrated commit.
 
 No account or cloud service is required for the desktop application. No stress check starts automatically.
 

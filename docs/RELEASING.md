@@ -18,3 +18,7 @@ Compare the SHA-256 digest with the corresponding release checksum. On Windows u
 No permanent release asset or signing evidence is claimed. Existing CI artifacts expire and require sign-in. [Release page](https://github.com/loktoto/All-in-one-monitor-testing-hub/releases) · [CI evidence](TESTING.md).
 
 References: [GitHub releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases), [GitHub CLI release creation](https://cli.github.com/manual/gh_release_create), [GitHub release integrity](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity).
+
+## Automated preview packaging
+
+The [Preview packages workflow](../.github/workflows/release-preview.yml) builds six native packages and verifies archive contents on PRs touching the packaging or application source. After integration, a maintainer can manually run it on main using a tag such as `v1.0.0-preview.1`. All six packages must pass before the workflow creates an unpublished draft prerelease with SHA-256 checksums. No automatic public publication is configured. Verify the workflow output and real hardware before publishing.

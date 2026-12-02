@@ -1,6 +1,6 @@
 # Developer quickstart
 
-The working source currently resides at [V2 commit 2e05614](https://github.com/loktoto/All-in-one-monitor-testing-hub/tree/2e0561494d2a2db54f7778e580d30acca67b5a62). The default branch contains public documentation.
+The working source currently resides at [V2 commit 2e05614](https://github.com/loktoto/All-in-one-monitor-testing-hub/tree/2e0561494d2a2db54f7778e580d30acca67b5a62). The default branch also contains the integrated source; the commands below pin the historical baseline for reproducibility.
 
 ```sh
 git clone https://github.com/loktoto/All-in-one-monitor-testing-hub.git
