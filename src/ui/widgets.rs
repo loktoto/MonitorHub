@@ -2282,11 +2282,16 @@ pub fn telemetry_canvas(
                 }
                 if parts.len() > 1 {
                     let tip_text = parts.join("  ·  ");
-                    let galley =
-                        painter.layout_no_wrap(tip_text, egui::FontId::monospace(10.0), TEXT);
+                    let galley = painter.layout(
+                        tip_text,
+                        egui::FontId::monospace(10.0),
+                        TEXT,
+                        rect.width() - 26.0,
+                    );
                     let tip_size = galley.size() + Vec2::new(14.0, 8.0);
+                    let left = rect.left() + 6.0;
                     let tip_x = (sx - tip_size.x * 0.5)
-                        .clamp(rect.left() + 6.0, rect.right() - tip_size.x - 6.0);
+                        .clamp(left, (rect.right() - tip_size.x - 6.0).max(left));
                     let tip_rect =
                         Rect::from_min_size(Pos2::new(tip_x, rect.top() + 6.0), tip_size);
                     painter.rect_filled(
@@ -2818,6 +2823,67 @@ mod tests {
         assert_eq!(core_grid_layout(8, 360.0, true), (4, 52.0, false));
         assert_eq!(core_grid_layout(16, 270.0, true), (3, 52.0, false));
         assert_eq!(core_grid_layout(32, 360.0, true), (8, 30.0, true));
+    }
+
+    #[test]
+    fn narrow_history_plot_wraps_long_sensor_labels_on_hover() {
+        use hardware_hub::telemetry::Snapshot;
+        use std::time::Duration;
+        let ctx = egui::Context::default();
+        let mut history = History::default();
+        let now = std::time::Instant::now();
+        history.record(
+            &Snapshot {
+                ready: true,
+                updated_at: Some(now),
+                cpu_usage: 42.0,
+                ..Default::default()
+            },
+            now,
+        );
+        let name = "A long temperature sensor label that exceeds the compact chart width".repeat(2);
+        let read = |sample: &Sample| sample.cpu;
+        let series = [
+            TelemetrySeries {
+                name: &name,
+                color: CYAN,
+                fill_alpha: 0,
+                read: &read,
+            },
+            TelemetrySeries {
+                name: &name,
+                color: GREEN,
+                fill_alpha: 0,
+                read: &read,
+            },
+        ];
+        for events in [
+            vec![],
+            vec![egui::Event::PointerMoved(Pos2::new(90.0, 52.0))],
+        ] {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(320.0, 220.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        telemetry_canvas(
+                            ui,
+                            "comparison",
+                            164.0,
+                            &history,
+                            Duration::from_secs(3),
+                            (0.0, 100.0),
+                            "°",
+                            None,
+                            &series,
+                        );
+                    });
+                },
+            );
+        }
     }
 
     #[test]

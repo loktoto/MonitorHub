@@ -794,6 +794,9 @@ impl App {
                     if ghost_button(ui, "Reset statistics").clicked() {
                         self.stats_reset.store(true, Ordering::Relaxed);
                     }
+                    if ghost_button(ui, "Copy Summary").clicked() {
+                        self.copy_rig_summary(ui.ctx(), s);
+                    }
                 });
             });
             ui.add_space(6.0);
@@ -1500,24 +1503,23 @@ impl App {
             if keys.is_empty() {
                 empty_note(ui, "Waiting for temperature samples…");
             } else {
+                const COMPARE_COLORS: [Color32; 3] = [ACCENT, VIOLET, GREEN];
                 if !keys.iter().any(|k| k == &self.selected_temp_key) {
                     self.selected_temp_key = keys[0].clone();
                 }
-                let selected = self.selected_temp_key.clone();
-                let stats = history::range(&self.history, |sample| {
-                    history::temperature_value(sample, &selected)
-                });
+                let display_name = |key: &str| {
+                    snapshot
+                        .temperatures
+                        .iter()
+                        .find(|sensor| sensor.key == key)
+                        .map_or_else(
+                            || key.to_owned(),
+                            |sensor| format!("{} · {}", sensor.label, sensor.source),
+                        )
+                };
                 ui.horizontal_wrapped(|ui| {
-                    let display_name = |key: &str| -> String {
-                        snapshot
-                            .temperatures
-                            .iter()
-                            .find(|sensor| sensor.key == key)
-                            .map(|sensor| format!("{} · {}", sensor.label, sensor.source))
-                            .unwrap_or_else(|| key.to_owned())
-                    };
                     egui::ComboBox::from_id_salt("thermal-series")
-                        .selected_text(display_name(&selected))
+                        .selected_text(display_name(&self.selected_temp_key))
                         .show_ui(ui, |ui| {
                             for key in &keys {
                                 ui.selectable_value(
@@ -1528,7 +1530,46 @@ impl App {
                                 .on_hover_text(key);
                             }
                         });
-                    if let Some((low, high, mean)) = stats {
+                    self.compare_temp_keys
+                        .retain(|key| key != &self.selected_temp_key && keys.contains(key));
+                    if keys.len() > 1 {
+                        let label = if self.compare_temp_keys.is_empty() {
+                            "+ Compare sensors".to_owned()
+                        } else {
+                            format!("Comparing +{}", self.compare_temp_keys.len())
+                        };
+                        egui::ComboBox::from_id_salt("thermal-compare-add")
+                            .selected_text(label)
+                            .show_ui(ui, |ui| {
+                                for key in keys.iter().filter(|key| *key != &self.selected_temp_key)
+                                {
+                                    let index =
+                                        self.compare_temp_keys.iter().position(|item| item == key);
+                                    let enabled = index.is_some()
+                                        || self.compare_temp_keys.len() < COMPARE_COLORS.len();
+                                    let response = ui
+                                        .add_enabled_ui(enabled, |ui| {
+                                            ui.selectable_label(index.is_some(), display_name(key))
+                                        })
+                                        .inner;
+                                    if response.clicked() {
+                                        if let Some(index) = index {
+                                            self.compare_temp_keys.remove(index);
+                                        } else {
+                                            self.compare_temp_keys.push(key.clone());
+                                        }
+                                    }
+                                }
+                            });
+                        if !self.compare_temp_keys.is_empty()
+                            && ghost_button(ui, "Clear comparison").clicked()
+                        {
+                            self.compare_temp_keys.clear();
+                        }
+                    }
+                    if let Some((low, high, mean)) = history::range(&self.history, |sample| {
+                        history::temperature_value(sample, &self.selected_temp_key)
+                    }) {
                         ui.label(
                             RichText::new(format!("{low:.1}–{high:.1} °C · avg {mean:.1} °C"))
                                 .monospace()
@@ -1537,16 +1578,51 @@ impl App {
                         );
                     }
                 });
+                let selected = self.selected_temp_key.clone();
+                let series_keys: Vec<&str> = std::iter::once(selected.as_str())
+                    .chain(self.compare_temp_keys.iter().map(String::as_str))
+                    .collect();
+                let names: Vec<_> = series_keys.iter().map(|key| display_name(key)).collect();
+                let colors = std::iter::once(CYAN).chain(COMPARE_COLORS);
+                let readers: Vec<_> = series_keys
+                    .iter()
+                    .map(|&key| {
+                        move |sample: &history::Sample| history::temperature_value(sample, key)
+                    })
+                    .collect();
+                let series: Vec<_> = names
+                    .iter()
+                    .zip(colors)
+                    .zip(&readers)
+                    .map(|((name, color), read)| TelemetrySeries {
+                        name,
+                        color,
+                        fill_alpha: if readers.len() == 1 { 72 } else { 0 },
+                        read,
+                    })
+                    .collect();
+                if series.len() > 1 {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        for item in &series {
+                            legend_dot(ui, item.name, item.color);
+                        }
+                    });
+                }
                 ui.add_space(6.0);
                 let limit = self.advisory_limit_for(&selected);
-                let (lo, hi) = stats
-                    .map(|(min, max, _)| {
-                        let lo = (min - 6.0).clamp(0.0, 20.0);
-                        let hi = (max + 8.0).max(limit.unwrap_or(85.0) + 6.0).max(lo + 20.0);
-                        (lo.floor(), hi.ceil())
+                let range = series
+                    .iter()
+                    .filter_map(|item| history::range(&self.history, item.read))
+                    .map(|(min, max, _)| (min, max))
+                    .reduce(|(min, max), (low, high)| (min.min(low), max.max(high)));
+                let (lo, hi) = range
+                    .map(|(min, max)| {
+                        let lo = (min - 6.0).min(20.0).floor();
+                        let hi = (max + 8.0).max(limit.unwrap_or(85.0) + 6.0);
+                        (lo, hi.ceil())
                     })
                     .unwrap_or((20.0, 95.0));
-                let read = |sample: &history::Sample| history::temperature_value(sample, &selected);
                 telemetry_canvas(
                     ui,
                     "thermal-history-canvas",
@@ -1556,12 +1632,7 @@ impl App {
                     (lo, hi),
                     "°",
                     limit.map(|lim| (lim, AMBER)),
-                    &[TelemetrySeries {
-                        name: &selected,
-                        color: CYAN,
-                        fill_alpha: 72,
-                        read: &read,
-                    }],
+                    &series,
                 );
                 ui.add_space(6.0);
                 egui::CollapsingHeader::new("Export sensors to CSV").show(ui, |ui| {

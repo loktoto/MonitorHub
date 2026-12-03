@@ -767,6 +767,8 @@ mod linux {
                     vendor: vendor_name.to_owned(),
                     chipset: String::new(),
                     device_id: pci_id,
+                    api: String::new(),
+                    pci: bus.clone(),
                     bus,
                     driver,
                     driver_date: String::new(),

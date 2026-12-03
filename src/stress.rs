@@ -150,14 +150,14 @@ impl MemPattern {
     pub fn byte(self, index: usize) -> u8 {
         match self {
             Self::Alternating => {
-                if (index / (1024 * 1024)) % 2 == 0 {
+                if (index / (1024 * 1024)).is_multiple_of(2) {
                     0x55
                 } else {
                     0xAA
                 }
             }
             Self::Checkerboard => {
-                if (index / (1024 * 1024)) % 2 == 0 {
+                if (index / (1024 * 1024)).is_multiple_of(2) {
                     0x0F
                 } else {
                     0xF0
@@ -195,7 +195,7 @@ impl DiskPattern {
         match self {
             Self::Constant => 0xA5,
             Self::Alternating => {
-                if (index / 4096) % 2 == 0 {
+                if (index / 4096).is_multiple_of(2) {
                     0x55
                 } else {
                     0xAA
@@ -805,7 +805,7 @@ fn cpu(
                         published_errors.fetch_add(1, Ordering::Relaxed);
                     }
                     n += 1;
-                    if n % 64 == 0 {
+                    if n.is_multiple_of(64) {
                         published_rounds.fetch_add(64, Ordering::Relaxed);
                         // Publish at most ~5 times a second across all workers.
                         if let Ok(mut next) = next_publish.lock() {
@@ -1362,8 +1362,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
         }
         {
             let data = slice.get_mapped_range();
-            for (index, chunk) in data.chunks_exact(4).enumerate() {
-                let value = u32::from_le_bytes(chunk.try_into().unwrap());
+            let (words, _) = data.as_chunks::<4>();
+            for (index, word) in words.iter().enumerate() {
+                let value = u32::from_le_bytes(*word);
                 if value != expected[index] {
                     publish(live, rounds, 1, intensity.label());
                     return Ok(Outcome {

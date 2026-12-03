@@ -276,6 +276,7 @@ pub(crate) struct App {
     pub alert_hold_secs: u64,
     pub alert_severity: Severity,
     pub selected_temp_key: String,
+    pub compare_temp_keys: Vec<String>,
     pub sensor_log_path: String,
 
     pub system_report_path: String,
@@ -454,6 +455,7 @@ impl App {
             alert_hold_secs: settings.alert_hold_secs.clamp(1, 120),
             alert_severity: Severity::Warning,
             selected_temp_key: String::new(),
+            compare_temp_keys: Vec::new(),
             sensor_log_path: non_empty(&settings.sensor_log_path, "hardware-hub-sensor.csv"),
             system_report_path: "hardware-hub-system.txt".into(),
             system_report_format: Format::Text,
@@ -896,7 +898,7 @@ impl App {
         if self.show_widget {
             let monitor_stale = Duration::from_secs_f32(self.stale_secs());
             let hud_gap = self.history_gap();
-            let hud_height = (136.0 + self.pinned_sensors.len() as f32 * 22.0).clamp(136.0, 276.0);
+            let hud_height = 156.0 + self.pinned_sensors.len().min(6) as f32 * 24.0;
             let mut keep_open = true;
             let pinned = self.pinned_sensors.clone();
             ctx.show_viewport_immediate(
@@ -929,14 +931,18 @@ impl App {
                         egui::CentralPanel::default()
                             .frame(hud_frame)
                             .show(ctx, |ui| {
-                                floating_hud(
-                                    ui,
-                                    &snapshot,
-                                    &self.history,
-                                    hud_gap,
-                                    &pinned,
-                                    monitor_stale,
-                                )
+                                egui::ScrollArea::vertical()
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        floating_hud(
+                                            ui,
+                                            &snapshot,
+                                            &self.history,
+                                            hud_gap,
+                                            &pinned,
+                                            monitor_stale,
+                                        )
+                                    });
                             });
                         if ctx.input(|input| input.viewport().close_requested()) {
                             keep_open = false;
@@ -1707,6 +1713,42 @@ mod tests {
             })
             .map(|(_, pos)| pos)?;
         Some(qa_click_pos(ctx, app, width, height, pos))
+    }
+
+    #[test]
+    fn thermals_selects_and_clears_additional_comparison_sensors() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        app.page = Page::Thermal;
+        app.selected_temp_key = "QA0".into();
+        app.compare_temp_keys = vec!["missing".into()];
+        let now = Instant::now();
+        app.history.record(&snapshot, now);
+        let (width, height) = (1120.0, 1100.0);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "+ Compare sensors").is_some());
+        assert!(app.compare_temp_keys.is_empty());
+        assert!(qa_click_label(&ctx, &mut app, width, height, "QA sensor 1 · fixture").is_some());
+        assert_eq!(app.compare_temp_keys, ["QA1"]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Clear comparison").is_some());
+        assert!(app.compare_temp_keys.is_empty());
+    }
+
+    #[test]
+    fn overview_copies_the_rig_summary() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let output = qa_click_label(&ctx, &mut app, 1120.0, 1000.0, "Copy Summary")
+            .expect("Overview summary control is visible");
+        assert!(output.platform_output.commands.iter().any(|command| {
+            matches!(command, egui::OutputCommand::CopyText(value) if value.contains("QA fixture CPU"))
+        }));
     }
 
     #[test]

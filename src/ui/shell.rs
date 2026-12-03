@@ -2,7 +2,7 @@
 
 use crate::ui::{kind_label, theme::*, widgets::*, Page, Workspace, STRESS_KINDS};
 use crate::App;
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Stroke, Vec2};
 use hardware_hub::{history::History, stress::Kind, telemetry::Snapshot};
 use std::time::Duration;
 
@@ -99,7 +99,7 @@ fn monitor_work_area(pixels_per_point: f32) -> Option<Rect> {
             return None;
         }
     }
-    let point = |x, y| Pos2::new(x as f32 / pixels_per_point, y as f32 / pixels_per_point);
+    let point = |x, y| egui::pos2(x as f32 / pixels_per_point, y as f32 / pixels_per_point);
     Some(Rect::from_min_max(
         point(info.work.left, info.work.top),
         point(info.work.right, info.work.bottom),

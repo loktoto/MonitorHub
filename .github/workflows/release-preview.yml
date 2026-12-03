@@ -1,0 +1,106 @@
+name: Preview packages
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/release-preview.yml'
+      - 'scripts/**'
+      - 'assets/**'
+      - 'docs/**'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Preview tag, e.g. v1.0.0-preview.1 (creates a draft only)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            platform: windows-x64
+          - runner: windows-11-arm
+            platform: windows-arm64
+          - runner: macos-15-intel
+            platform: macos-x64
+          - runner: macos-15
+            platform: macos-arm64
+          - runner: ubuntu-latest
+            platform: linux-x64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+      - run: cargo fmt --all -- --check
+      - name: Lint
+        if: matrix.platform == 'linux-x64'
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Test package metadata
+        if: matrix.platform == 'linux-x64'
+        run: python3 -m unittest discover -s scripts
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Package and verify contents
+        run: python3 scripts/package-preview.py ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  draft:
+    name: Create draft prerelease (manual only)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: preview-*
+          merge-multiple: true
+          path: dist
+      - name: Validate tag, checksums and create draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]
+          cd dist
+          for file in hardware-hub-windows-{x64,arm64}.zip hardware-hub-{macos,linux}-{x64,arm64}.tar.gz; do
+            test -s "$file"
+          done
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 6
+          sha256sum hardware-hub-* > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" hardware-hub-* SHA256SUMS.txt --target "$GITHUB_SHA" --draft --prerelease --title "Hardware Hub $TAG" --notes "Development preview. Source commit: $GITHUB_SHA. Automated tests and native builds completed; physical hardware coverage is limited. Portable unsigned packages, not installers. Review and test before publishing."

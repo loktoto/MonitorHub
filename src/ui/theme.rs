@@ -3,6 +3,7 @@
 
 use eframe::egui::{self, Color32, CornerRadius, Stroke};
 use hardware_hub::stress::Status;
+use std::{fs, path::PathBuf, sync::OnceLock};
 
 // ---------------------------------------------------------------- surface tokens
 // Optical Obsidian dark hierarchy: void canvas < rail < chrome panel < glass card < hover sheen.
@@ -50,6 +51,46 @@ pub fn display_font() -> egui::FontFamily {
     egui::FontFamily::Name("Inter Display".into())
 }
 
+fn system_cjk_font() -> Option<std::sync::Arc<egui::FontData>> {
+    static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
+    FONT.get_or_init(|| {
+        let candidates: Vec<PathBuf> = match std::env::consts::OS {
+            "windows" => {
+                let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
+                ["msjh.ttc", "msyh.ttc", "meiryo.ttc", "malgun.ttf"]
+                    .map(|file| directory.join(file))
+                    .into()
+            }
+            "macos" => [
+                "/System/Library/Fonts/PingFang.ttc",
+                "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            ]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect(),
+            "linux" => [
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+            ]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect(),
+            _ => Vec::new(),
+        };
+        candidates.into_iter().find_map(|path| {
+            let metadata = fs::metadata(&path).ok()?;
+            if !metadata.is_file() || metadata.len() > 40 * 1024 * 1024 {
+                return None;
+            }
+            let bytes = fs::read(path).ok()?;
+            ttf_parser::Face::parse(&bytes, 0).ok()?;
+            Some(egui::FontData::from_owned(bytes).into())
+        })
+    })
+    .clone()
+}
+
 pub fn install_theme(ctx: &egui::Context) {
     // Keep egui's fallback fonts for symbols and names outside the Latin subset.
     let mut fonts = egui::FontDefinitions::default();
@@ -75,6 +116,13 @@ pub fn install_theme(ctx: &egui::Context) {
     let mut heading = body.clone();
     heading.insert(0, "Inter Display".into());
     fonts.families.insert(display_font(), heading);
+    if let Some(font) = system_cjk_font() {
+        const NAME: &str = "System CJK";
+        fonts.font_data.insert(NAME.into(), font);
+        for family in fonts.families.values_mut() {
+            family.push(NAME.into());
+        }
+    }
     ctx.set_fonts(fonts);
     ctx.set_theme(egui::Theme::Dark);
     let mut style = (*ctx.style()).clone();
@@ -621,6 +669,27 @@ pub fn apply_dark_titlebar() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn installed_chinese_font_renders_names_in_both_ui_families() {
+        let Some(font) = system_cjk_font() else {
+            return;
+        };
+        if !ttf_parser::Face::parse(font.font.as_ref(), 0)
+            .is_ok_and(|face| "乙太網路".chars().all(|c| face.glyph_index(c).is_some()))
+        {
+            return;
+        }
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            ctx.fonts(|fonts| {
+                assert!(fonts.has_glyphs(&egui::FontId::proportional(12.0), "乙太網路"));
+                assert!(fonts.has_glyphs(&egui::FontId::monospace(12.0), "乙太網路"));
+            });
+        });
+    }
 
     #[test]
     fn smart_color_handles_enriched_healthy_strings() {

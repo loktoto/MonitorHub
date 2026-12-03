@@ -184,11 +184,12 @@ fn exercise(
     let offset = allocation.as_ptr().align_offset(ALIGNMENT);
     let buffer = &mut allocation[offset..offset + 1024 * 1024];
     let mut seed = 0x4d59_5df4_d0f3_3173_u64;
-    for word in buffer.chunks_exact_mut(8) {
+    let (words, _) = buffer.as_chunks_mut::<8>();
+    for word in words {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
-        word.copy_from_slice(&seed.to_ne_bytes());
+        *word = seed.to_ne_bytes();
     }
     for access in Access::ALL {
         publish(access, None);
