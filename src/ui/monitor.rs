@@ -1,4 +1,4 @@
-//! Live Monitor workspace: modern HWMonitor-style sensor tree, liquid CPU core
+//! Live Monitor workspace: hardware-grouped sensor tree, liquid CPU core
 //! tiles, slide-in live sensor graph inspector, and Thermals / Alerts view.
 
 use crate::ui::{theme::*, widgets::*, Page};
@@ -9,7 +9,7 @@ use hardware_hub::{
     history,
     logging::Recorder,
     specs::SystemSpecs,
-    telemetry::{Disk, Snapshot},
+    telemetry::{Disk, HardwareDomain, Snapshot},
 };
 use std::{
     sync::{atomic::Ordering, Arc},
@@ -24,7 +24,96 @@ fn transfer_rate(delta: u64, interval: f64) -> String {
     format!("{}/s", bytes((delta as f64 / interval).round() as u64))
 }
 
-/// Extract a crisp, human-friendly GPU model headline (e.g. `"Radeon 780M"`, `"RTX 4080"`, `"M3 Max"`).
+fn domain_color(domain: HardwareDomain) -> Color32 {
+    match domain {
+        HardwareDomain::Cpu => ACCENT,
+        HardwareDomain::Gpu => CYAN,
+        HardwareDomain::Memory => VIOLET,
+        HardwareDomain::Storage => GREEN,
+        HardwareDomain::Motherboard => AMBER,
+        HardwareDomain::Battery => GREEN,
+        HardwareDomain::Network => CYAN,
+        HardwareDomain::Other => TEXT_DIM,
+    }
+}
+
+fn domain_page(domain: HardwareDomain) -> Option<Page> {
+    match domain {
+        HardwareDomain::Cpu => Some(Page::Cpu),
+        HardwareDomain::Gpu => Some(Page::Gpu),
+        HardwareDomain::Memory => Some(Page::Memory),
+        HardwareDomain::Storage => Some(Page::Storage),
+        HardwareDomain::Motherboard => Some(Page::Motherboard),
+        HardwareDomain::Network => Some(Page::Network),
+        HardwareDomain::Battery | HardwareDomain::Other => None,
+    }
+}
+
+fn domain_device_subtitle(
+    domain: HardwareDomain,
+    s: &Snapshot,
+    specs: Option<&SystemSpecs>,
+) -> Option<String> {
+    match domain {
+        HardwareDomain::Cpu => {
+            let name = specs
+                .map(|sp| sp.cpu.name.trim())
+                .filter(|n| !n.is_empty())
+                .unwrap_or(s.cpu_name.trim());
+            (!name.is_empty()).then(|| truncate(name, 34))
+        }
+        HardwareDomain::Gpu => s
+            .gpu_telemetry
+            .iter()
+            .find(|g| !g.software)
+            .map(|g| truncate(&g.name, 34))
+            .or_else(|| {
+                s.adapters
+                    .iter()
+                    .find(|a| !a.software)
+                    .map(|a| truncate(&a.name, 34))
+            }),
+        HardwareDomain::Memory => specs.and_then(|sp| {
+            let mut parts = Vec::new();
+            if let Some(total) = sp.memory.total_bytes {
+                parts.push(ram_size_text(total));
+            }
+            if !sp.memory.channel_mode.is_empty() {
+                parts.push(sp.memory.channel_mode.clone());
+            }
+            if let Some(spd) = sp
+                .memory
+                .modules
+                .first()
+                .and_then(|m| m.configured_mhz.or(m.speed_mhz))
+            {
+                parts.push(format!("{spd} MT/s"));
+            }
+            (!parts.is_empty()).then(|| parts.join(" · "))
+        }),
+        HardwareDomain::Storage => {
+            let count = specs
+                .map(|sp| sp.drives.len())
+                .filter(|&c| c > 0)
+                .unwrap_or(s.drive_health.len());
+            (count > 0).then(|| format!("{count} physical drive(s)"))
+        }
+        HardwareDomain::Motherboard => specs.and_then(|sp| {
+            let mut parts = Vec::new();
+            if !sp.board_model.is_empty() {
+                parts.push(sp.board_model.clone());
+            }
+            if !sp.board_chipset.is_empty() {
+                parts.push(sp.board_chipset.clone());
+            }
+            (!parts.is_empty()).then(|| truncate(&parts.join(" · "), 36))
+        }),
+        HardwareDomain::Battery => specs.and_then(|sp| sp.battery.clone()),
+        HardwareDomain::Network | HardwareDomain::Other => None,
+    }
+}
+
+/// Extract a crisp, human-friendly GPU model headline (e.g. `"RTX 2080 Ti"`, `"Radeon 780M"`).
 fn short_gpu_headline(raw: &str) -> String {
     let mut s = raw.trim().to_owned();
     for noise in [
@@ -65,7 +154,6 @@ fn overview_reading(
     if response.hovered() || response.has_focus() {
         painter.rect_filled(rect, 6.0, ui.visuals().widgets.hovered.weak_bg_fill);
     }
-    // Bioluminescent left accent dot + halo
     let dot_pos = egui::pos2(rect.left() + 8.0, rect.center().y);
     painter.circle_filled(dot_pos, 4.2, tint_alpha(color, 36));
     painter.circle_filled(dot_pos, 2.3, color);
@@ -134,7 +222,7 @@ impl Vital<'_> {
         dense: bool,
     ) -> egui::Response {
         let chart = self.page != Page::Gpu;
-        let height = if dense { 74.0 } else { 130.0 };
+        let height = if dense { 74.0 } else { 126.0 };
         let (rect, response) = ui.allocate_exact_size(
             Vec2::new(ui.available_width(), height),
             egui::Sense::click(),
@@ -149,11 +237,10 @@ impl Vital<'_> {
         if ui.is_rect_visible(rect) {
             let p = ui.painter_at(rect);
             let active = response.hovered() || response.has_focus();
-            let inset = if dense { 10.0 } else { 15.0 };
+            let inset = if dense { 10.0 } else { 14.0 };
             let hover = animated_bool(ui.ctx(), response.id.with("hover"), active, MOTION_FAST);
             let radius = if dense { 11.0 } else { 13.0 };
 
-            // Optical vertical surface gradient (CARD_TOP -> CARD, lifting on hover)
             let top_fill = lerp_color(
                 lerp_color(CARD_TOP, self.color, 0.05),
                 lerp_color(CARD_HI, self.color, 0.12),
@@ -192,52 +279,52 @@ impl Vital<'_> {
             );
 
             let left = rect.left() + inset;
-            let top = rect.top() + if dense { 13.5 } else { 18.5 };
+            let top = rect.top() + if dense { 13.5 } else { 18.0 };
             draw_nav_icon(&p, egui::pos2(left + 6.5, top), self.page, self.color);
             p.text(
                 egui::pos2(left + 20.0, top),
                 egui::Align2::LEFT_CENTER,
                 self.label,
-                egui::FontId::new(if dense { 10.5 } else { 11.5 }, display_font()),
+                egui::FontId::new(if dense { 10.5 } else { 11.0 }, display_font()),
                 self.color,
             );
 
-            // Optional API badge (e.g. DX12 / METAL / VULKAN) or subtle chevron
             let arrow = egui::pos2(rect.right() - inset - 2.0, top);
             let stroke = egui::Stroke::new(1.35_f32, if active { self.color } else { MUTED });
             p.line_segment([arrow + egui::vec2(-3.0, -3.0), arrow], stroke);
             p.line_segment([arrow, arrow + egui::vec2(-3.0, 3.0)], stroke);
             if let Some(badge) = self.badge.filter(|b| !b.is_empty() && *b != "—") {
                 let bg_galley =
-                    p.layout_no_wrap(badge.to_owned(), egui::FontId::monospace(9.0), self.color);
+                    p.layout_no_wrap(badge.to_owned(), egui::FontId::monospace(8.5), self.color);
                 let br = egui::Rect::from_min_size(
-                    egui::pos2(arrow.x - bg_galley.size().x - 18.0, top - 7.5),
-                    egui::vec2(bg_galley.size().x + 9.0, 15.0),
+                    egui::pos2(arrow.x - bg_galley.size().x - 16.0, top - 7.5),
+                    egui::vec2(bg_galley.size().x + 8.0, 15.0),
                 );
-                p.rect_filled(br, 4.0, INPUT);
-                p.rect_stroke(
-                    br,
-                    4.0,
-                    egui::Stroke::new(1.0_f32, tint_alpha(self.color, 80)),
-                    egui::StrokeKind::Inside,
-                );
-                p.galley(
-                    egui::pos2(br.left() + 4.5, br.center().y - bg_galley.size().y * 0.5),
-                    bg_galley,
-                    self.color,
-                );
+                if br.left() > left + 70.0 {
+                    p.rect_filled(br, 4.0, INPUT);
+                    p.rect_stroke(
+                        br,
+                        4.0,
+                        egui::Stroke::new(1.0_f32, tint_alpha(self.color, 80)),
+                        egui::StrokeKind::Inside,
+                    );
+                    p.galley(
+                        egui::pos2(br.left() + 4.0, br.center().y - bg_galley.size().y * 0.5),
+                        bg_galley,
+                        self.color,
+                    );
+                }
             }
 
-            let value_y = if chart {
-                rect.center().y + if dense { 0.5 } else { 1.0 }
-            } else {
-                rect.center().y + 1.5
-            };
-            let size = match (chart, dense) {
-                (true, false) => 36.0,
-                (true, true) => 23.0,
-                (false, false) => 21.0,
-                (false, true) => 16.5,
+            let value_y = rect.center().y + if dense { 0.5 } else { 1.0 };
+            let narrow_card = rect.width() < 230.0;
+            let size = match (chart, dense, narrow_card) {
+                (true, false, false) => 34.0,
+                (true, false, true) => 28.0,
+                (true, true, _) => 23.0,
+                (false, false, false) => 28.0,
+                (false, false, true) => 24.0,
+                (false, true, _) => 17.5,
             };
             let value_galley = split_metric_galley(ui, self.value, size, TEXT, TEXT_DIM);
             let value_pos = egui::pos2(left, value_y - value_galley.size().y * 0.5);
@@ -247,22 +334,22 @@ impl Vital<'_> {
             if chart {
                 let plot = egui::Rect::from_min_max(
                     egui::pos2(
-                        (value_right + 10.0).max(rect.left() + rect.width() * 0.42),
+                        (value_right + 8.0).max(rect.left() + rect.width() * 0.45),
                         top + 10.0,
                     ),
                     egui::pos2(
                         rect.right() - inset,
-                        rect.bottom() - if dense { 21.0 } else { 28.0 },
+                        rect.bottom() - if dense { 21.0 } else { 27.0 },
                     ),
                 );
-                if plot.width() > 16.0 {
+                if plot.width() > 22.0 {
                     self.draw_history(&p, plot, history, gap);
                 }
             }
             let detail = elided(
                 ui,
                 self.detail,
-                if dense { 10.0 } else { 11.0 },
+                if dense { 10.0 } else { 10.5 },
                 TEXT_DIM,
                 rect.width() - inset * 2.0,
             );
@@ -358,7 +445,7 @@ impl App {
                 });
                 ui.label(
                     RichText::new(
-                        "First sample enumerates platform sensors and graphics adapters.",
+                        "First sample enumerates platform sensors, storage drives, and graphics adapters.",
                     )
                     .size(11.0)
                     .color(MUTED),
@@ -376,11 +463,10 @@ impl App {
             return;
         }
 
-        // -------------------------------------------------------- main HWMonitor split
-        // In expanded mode (>= 920px), show HWMonitor Sensor Tree on the left (60%)
-        // and Live Trend Inspector + Recent Activity on the right (40%).
-        if avail_w >= 920.0 {
-            let left_w = (avail_w * 0.60).floor();
+        // Main desktop split: Hardware-Grouped Sensor Tree on left (59%) +
+        // Live Trend Inspector, Recent Activity, and Storage Snapshot on right (41%).
+        if avail_w >= 800.0 {
+            let left_w = (avail_w * 0.59).floor();
             let gap = 12.0;
             let right_w = (avail_w - left_w - gap).max(260.0);
             ui.horizontal_top(|ui| {
@@ -389,7 +475,7 @@ impl App {
                     Vec2::new(left_w, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        self.hwmonitor_tree_card(ui, s, specs.as_deref(), false);
+                        self.sensor_tree_card(ui, s, specs.as_deref(), false);
                         ui.add_space(10.0);
                         self.liquid_cores_card(ui, s, specs.as_deref(), false);
                     },
@@ -407,9 +493,7 @@ impl App {
                 );
             });
         } else {
-            // Compact HWMonitor vertical flow: sensor tree first, inline plot on click,
-            // then liquid core tiles and recent activity.
-            self.hwmonitor_tree_card(ui, s, specs.as_deref(), false);
+            self.sensor_tree_card(ui, s, specs.as_deref(), false);
             if !self.selected_temp_key.is_empty() {
                 ui.add_space(8.0);
                 self.sensor_inspector_card(ui, s);
@@ -470,24 +554,41 @@ impl App {
             unavailable()
         };
 
-        let gpu_name = s
-            .adapters
-            .iter()
-            .find(|a| !a.software)
-            .map(|gpu| gpu.name.clone())
+        let primary_gpu = s.gpu_telemetry.iter().find(|g| !g.software);
+        let gpu_name = primary_gpu
+            .map(|g| g.name.clone())
+            .or_else(|| {
+                s.adapters
+                    .iter()
+                    .find(|a| !a.software)
+                    .map(|gpu| gpu.name.clone())
+            })
             .unwrap_or_else(|| "No hardware adapter".into());
-        let gpu_vram_bytes = specs
-            .and_then(|sp| sp.graphics.iter().find(|g| g.name == gpu_name))
-            .and_then(|g| g.vram_bytes)
+        let gpu_vram_bytes = primary_gpu
+            .and_then(|g| g.vram_total_bytes)
+            .or_else(|| {
+                specs
+                    .and_then(|sp| sp.graphics.iter().find(|g| g.name == gpu_name))
+                    .and_then(|g| g.vram_bytes)
+            })
             .filter(|&v| v > 0);
-        let gpu_vram = gpu_vram_bytes
-            .map(|v| format!(" · {}", decimal_bytes(v)))
-            .unwrap_or_default();
-        let nvml_temp = s
-            .temperatures
-            .iter()
-            .find(|t| t.source == "NVML" || t.key.starts_with("nvml"))
-            .and_then(|t| t.celsius)
+        let gpu_temp = primary_gpu
+            .and_then(|g| g.temp_core_c)
+            .or_else(|| {
+                s.temperatures
+                    .iter()
+                    .find(|t| t.domain == HardwareDomain::Gpu && !t.hot_spot)
+                    .and_then(|t| t.celsius)
+            })
+            .filter(|v| v.is_finite());
+        let gpu_hotspot = primary_gpu
+            .and_then(|g| g.temp_hotspot_c)
+            .or_else(|| {
+                s.temperatures
+                    .iter()
+                    .find(|t| t.domain == HardwareDomain::Gpu && t.hot_spot)
+                    .and_then(|t| t.celsius)
+            })
             .filter(|v| v.is_finite());
 
         let hottest_sensor = hottest_reading(s);
@@ -510,21 +611,39 @@ impl App {
             format!("{sensor_name} · {} sensors", s.temperatures.len())
         };
 
-        let gpu_detail = format!("{gpu_name}{gpu_vram}");
+        let mut gpu_parts = vec![short_gpu_headline(&gpu_name)];
+        if let Some(hs) = gpu_hotspot {
+            gpu_parts.push(format!("Hot Spot {hs:.0} °C"));
+        }
+        if let Some(vram) = gpu_vram_bytes {
+            let vtype = primary_gpu
+                .map(|g| g.vram_type.as_str())
+                .filter(|t| !t.is_empty());
+            match vtype {
+                Some(t) => gpu_parts.push(format!("{} {t}", bytes(vram))),
+                None => gpu_parts.push(decimal_bytes(vram)),
+            }
+        }
+        let gpu_detail = if s.adapters.is_empty() && primary_gpu.is_none() {
+            gpu_name.clone()
+        } else {
+            gpu_parts.join(" · ")
+        };
         let gpu_backend = if s.adapters.is_empty() || s.gpu_backend.is_empty() {
             "—"
         } else {
             &s.gpu_backend
         };
-        let gpu_headline = if let Some(t) = nvml_temp {
+        let gpu_headline = if let Some(t) = gpu_temp {
             format!("{t:.0} °C")
         } else if let Some(vram) = gpu_vram_bytes {
             decimal_bytes(vram)
-        } else if s.adapters.is_empty() {
+        } else if s.adapters.is_empty() && primary_gpu.is_none() {
             "—".to_owned()
         } else {
             short_gpu_headline(&gpu_name)
         };
+
         let vitals = [
             Vital {
                 page: Page::Cpu,
@@ -533,6 +652,16 @@ impl App {
                 detail: &cpu_sub,
                 badge: None,
                 color: ACCENT,
+            },
+            Vital {
+                page: Page::Gpu,
+                label: "GPU",
+                value: &gpu_headline,
+                detail: &gpu_detail,
+                badge: (!s.adapters.is_empty() && !s.gpu_backend.is_empty()).then_some(gpu_backend),
+                color: gpu_temp
+                    .map(|t| if t < 75.0 { CYAN } else { temperature_color(t) })
+                    .unwrap_or(CYAN),
             },
             Vital {
                 page: Page::Memory,
@@ -544,7 +673,7 @@ impl App {
             },
             Vital {
                 page: Page::Thermal,
-                label: "HOTTEST SENSOR",
+                label: "HOTTEST",
                 value: &temp_str,
                 detail: &thermal_sub,
                 badge: None,
@@ -552,21 +681,14 @@ impl App {
                     .map(|t| if t < 75.0 { CYAN } else { temperature_color(t) })
                     .unwrap_or(MUTED),
             },
-            Vital {
-                page: Page::Gpu,
-                label: "GPU",
-                value: &gpu_headline,
-                detail: &gpu_detail,
-                badge: (!s.adapters.is_empty() && !s.gpu_backend.is_empty()).then_some(gpu_backend),
-                color: CYAN,
-            },
         ];
-        let dense = self.compact_mode || self.pro_density || ui.available_width() < 680.0;
-        let wide = ui.available_width() >= 680.0;
-        let columns = if wide { 3 } else { 2 };
-        let cards = if wide { &vitals[..3] } else { &vitals[..] };
+
+        let avail_w = ui.available_width();
+        let dense = self.compact_mode || self.pro_density || avail_w < 680.0;
+        let four_up = !self.compact_mode && avail_w >= 780.0;
+        let columns = if four_up { 4 } else { 2 };
         let gap = self.history_gap();
-        for row in cards.chunks(columns) {
+        for row in vitals.chunks(columns) {
             ui.columns(columns, |cols| {
                 for (vital, col) in row.iter().zip(cols) {
                     if vital.show(col, &self.history, gap, dense).clicked() {
@@ -580,17 +702,28 @@ impl App {
                     }
                 }
             });
+            if !four_up {
+                ui.add_space(4.0);
+            }
         }
+
         let busiest_disk = s
             .disks
             .iter()
             .filter(|disk| disk.total > 0)
             .max_by(|a, b| volume_fraction(a).total_cmp(&volume_fraction(b)));
         let disk_frac = busiest_disk.map(volume_fraction);
+        let hottest_drive_temp = s
+            .drive_health
+            .iter()
+            .filter_map(|d| d.temperature_c)
+            .max_by(f32::total_cmp)
+            .map(|c| format!(" · {c:.0} °C"))
+            .unwrap_or_default();
         let disk_str = busiest_disk
             .map(|d| {
                 format!(
-                    "{} {:.0}% · {} free · R {} W {}",
+                    "{} {:.0}% · {} free{hottest_drive_temp} · R {} W {}",
                     d.mount,
                     volume_fraction(d) * 100.0,
                     bytes(d.available),
@@ -623,25 +756,17 @@ impl App {
                 "Storage",
                 disk_str.as_str(),
                 Page::Storage,
-                ACCENT,
+                GREEN,
                 disk_frac,
             ),
             ("Network", net_str.as_str(), Page::Network, CYAN, None),
         ];
         compact_glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            if wide {
-                ui.columns(3, |cols| {
-                    let gpu = if s.adapters.is_empty() {
-                        gpu_detail.clone()
-                    } else {
-                        format!("{gpu_detail} · {gpu_backend}")
-                    };
-                    if overview_reading(&mut cols[0], "GPU", &gpu, CYAN, None).clicked() {
-                        self.page = Page::Gpu;
-                    }
-                    for (col, (label, value, page, color, _)) in cols[1..].iter_mut().zip(links) {
-                        if overview_reading(col, label, value, color, None).clicked() {
+            if avail_w >= 680.0 {
+                ui.columns(2, |cols| {
+                    for (col, (label, value, page, color, frac)) in cols.iter_mut().zip(links) {
+                        if overview_reading(col, label, value, color, frac).clicked() {
                             self.page = page;
                         }
                     }
@@ -660,7 +785,6 @@ impl App {
         let avail_w = ui.available_width();
         let wide_pro = !self.compact_mode && avail_w >= 860.0;
 
-        // -------------------------------------------------------- 2. Main Pro Cockpit
         if wide_pro {
             let left_w = (avail_w * 0.57).floor();
             let gap = 10.0;
@@ -671,7 +795,7 @@ impl App {
                     Vec2::new(left_w, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        self.hwmonitor_tree_card(ui, s, specs, false);
+                        self.sensor_tree_card(ui, s, specs, false);
                     },
                 );
                 ui.allocate_ui_with_layout(
@@ -696,7 +820,7 @@ impl App {
                 let priority = |sensor: &hardware_hub::telemetry::Temperature| {
                     (
                         self.pinned_sensors.iter().any(|key| key == &sensor.key),
-                        sensor.cpu_core,
+                        sensor.cpu_core || sensor.hot_spot,
                     )
                 };
                 priority(b)
@@ -754,7 +878,7 @@ impl App {
             self.liquid_cores_card(ui, s, specs, true);
             ui.add_space(6.0);
             egui::CollapsingHeader::new("All sensors, charts & drives").show(ui, |ui| {
-                self.hwmonitor_tree_card(ui, s, specs, true);
+                self.sensor_tree_card(ui, s, specs, true);
                 ui.add_space(6.0);
                 if !self.selected_temp_key.is_empty() {
                     self.sensor_inspector_card(ui, s);
@@ -769,26 +893,220 @@ impl App {
         }
     }
 
-    /// Modern HWMonitor-style collapsible sensor tree with instant filter, visual
+    /// Render a single hardware-domain sensor group (temps + fans + electrical/clock metrics).
+    #[allow(clippy::too_many_arguments)]
+    fn render_domain_sensors(
+        &mut self,
+        ui: &mut egui::Ui,
+        id_prefix: &str,
+        domain: HardwareDomain,
+        s: &Snapshot,
+        specs: Option<&SystemSpecs>,
+        query: &str,
+        include_cpu_cores: bool,
+        include_utilization: bool,
+        dense: bool,
+        jump_to_thermal_on_click: bool,
+    ) -> bool {
+        let domain_label_lower = domain.label().to_ascii_lowercase();
+        let matches = |label: &str, key: &str, source: &str, device: &str| {
+            query.is_empty()
+                || label.to_ascii_lowercase().contains(query)
+                || key.to_ascii_lowercase().contains(query)
+                || source.to_ascii_lowercase().contains(query)
+                || device.to_ascii_lowercase().contains(query)
+                || domain_label_lower.contains(query)
+        };
+
+        let temp_rows: Vec<RowView<'_>> = s
+            .temperatures
+            .iter()
+            .filter(|t| t.domain == domain && (include_cpu_cores || !t.cpu_core))
+            .filter(|t| matches(&t.label, &t.key, t.source, &t.device))
+            .map(RowView::from)
+            .collect();
+
+        let fan_rows: Vec<RowView<'_>> = s
+            .fans
+            .iter()
+            .filter(|f| f.domain == domain)
+            .filter(|f| matches(&f.label, &f.key, f.source, &f.device))
+            .map(RowView::from)
+            .collect();
+
+        let mut metric_rows: Vec<RowView<'_>> = s
+            .metrics
+            .iter()
+            .filter(|m| m.domain == domain)
+            .filter(|m| matches(&m.label, &m.key, m.source, &m.device))
+            .map(RowView::from)
+            .collect();
+
+        if include_utilization && domain == HardwareDomain::Cpu {
+            let cpu_load_row = RowView {
+                label: "CPU Total Load",
+                key: "cpu.total",
+                source: "OS",
+                current: (!s.cores.is_empty() && s.cpu_usage.is_finite()).then_some(s.cpu_usage),
+                min: s.cpu_range.min,
+                max: s.cpu_range.max,
+                average: None,
+                unit: "%",
+            };
+            if matches(
+                cpu_load_row.label,
+                cpu_load_row.key,
+                cpu_load_row.source,
+                "",
+            ) {
+                metric_rows.insert(0, cpu_load_row);
+            }
+        }
+        if include_utilization && domain == HardwareDomain::Memory {
+            let mem_pct =
+                (s.memory_total > 0).then(|| s.memory_used as f32 * 100.0 / s.memory_total as f32);
+            let mem_row = RowView {
+                label: "Memory Utilization",
+                key: "mem.used",
+                source: "OS",
+                current: mem_pct,
+                min: s.memory_range.min,
+                max: s.memory_range.max,
+                average: None,
+                unit: "%",
+            };
+            if matches(mem_row.label, mem_row.key, mem_row.source, "") {
+                metric_rows.insert(0, mem_row);
+            }
+        }
+
+        if temp_rows.is_empty() && fan_rows.is_empty() && metric_rows.is_empty() {
+            return false;
+        }
+
+        let color = domain_color(domain);
+        let subtitle = domain_device_subtitle(domain, s, specs);
+        let frame = egui::Frame::NONE
+            .fill(INPUT)
+            .stroke(egui::Stroke::new(1.0_f32, BORDER))
+            .corner_radius(egui::CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(9, 7));
+
+        frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (dot, _) = ui.allocate_exact_size(Vec2::new(8.0, 14.0), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), 3.2, color);
+                ui.label(
+                    RichText::new(domain.label().to_uppercase())
+                        .size(10.5)
+                        .strong()
+                        .color(color),
+                );
+                if let Some(sub) = &subtitle {
+                    ui.label(RichText::new(sub).size(10.5).color(MUTED));
+                }
+                if let Some(target_page) = domain_page(domain) {
+                    if self.page != target_page {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .link(
+                                    RichText::new(format!("{} >", target_page.nav_label()))
+                                        .size(10.0)
+                                        .color(color),
+                                )
+                                .clicked()
+                            {
+                                self.page = target_page;
+                            }
+                        });
+                    }
+                }
+            });
+
+            if !temp_rows.is_empty() {
+                ui.add_space(3.0);
+                let out = sensor_table(
+                    ui,
+                    &format!("{id_prefix}-temp-{domain:?}"),
+                    "",
+                    &temp_rows,
+                    (!self.selected_temp_key.is_empty()).then_some(self.selected_temp_key.as_str()),
+                    &self.pinned_sensors,
+                    dense,
+                );
+                if let Some(key) = out.clicked_key {
+                    self.selected_temp_key = key;
+                    self.focus_temperature_chart = true;
+                    if jump_to_thermal_on_click {
+                        self.page = Page::Thermal;
+                    } else {
+                        ui.ctx().request_repaint();
+                    }
+                }
+                if let Some(pin_key) = out.toggled_pin {
+                    self.toggle_pin_sensor(&pin_key);
+                }
+            }
+
+            if !fan_rows.is_empty() {
+                ui.add_space(4.0);
+                let out = sensor_table(
+                    ui,
+                    &format!("{id_prefix}-fan-{domain:?}"),
+                    if temp_rows.is_empty() {
+                        ""
+                    } else {
+                        "Cooling / Fans"
+                    },
+                    &fan_rows,
+                    None,
+                    &self.pinned_sensors,
+                    dense,
+                );
+                if let Some(pin_key) = out.toggled_pin {
+                    self.toggle_pin_sensor(&pin_key);
+                }
+            }
+
+            if !metric_rows.is_empty() {
+                ui.add_space(4.0);
+                sensor_table(
+                    ui,
+                    &format!("{id_prefix}-metric-{domain:?}"),
+                    if temp_rows.is_empty() && fan_rows.is_empty() {
+                        ""
+                    } else {
+                        "Power, Voltage & Clocks"
+                    },
+                    &metric_rows,
+                    None,
+                    &self.pinned_sensors,
+                    dense,
+                );
+            }
+        });
+        ui.add_space(6.0);
+        true
+    }
+
+    /// Collapsible hardware-domain sensor tree with instant filter, visual
     /// Min–Current–Max range bars, click-to-plot, and Pin-to-HUD.
-    fn hwmonitor_tree_card(
+    fn sensor_tree_card(
         &mut self,
         ui: &mut egui::Ui,
         s: &Snapshot,
-        _specs: Option<&SystemSpecs>,
+        specs: Option<&SystemSpecs>,
         narrow: bool,
     ) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
+            let show_subtitle = !narrow && ui.available_width() >= 620.0;
             ui.horizontal(|ui| {
                 section_title(
                     ui,
                     "Sensor readings",
-                    if narrow {
-                        None
-                    } else {
-                        Some("Select a sensor to plot")
-                    },
+                    show_subtitle.then_some("Grouped by hardware · select to plot"),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ghost_button(ui, "Reset statistics").clicked() {
@@ -803,142 +1121,58 @@ impl App {
             text_field(
                 ui,
                 &mut self.sensor_filter,
-                "Filter sensors (e.g. CPU, TZ01, GPU, Fan)…",
+                "Filter sensors (e.g. CPU, GPU, Hot Spot, NVMe, Fan)…",
                 f32::INFINITY,
             );
             ui.add_space(8.0);
 
             let query = self.sensor_filter.trim().to_ascii_lowercase();
 
-            // Group 1: Temperatures
-            let temp_rows: Vec<RowView<'_>> = s
-                .temperatures
-                .iter()
-                .filter(|t| {
-                    query.is_empty()
-                        || t.label.to_ascii_lowercase().contains(&query)
-                        || t.key.to_ascii_lowercase().contains(&query)
-                        || t.source.to_ascii_lowercase().contains(&query)
-                })
-                .map(RowView::from)
-                .collect();
-
             let mut open = self.overview.sensors;
-            let hint = format!("Temperatures {} · Fans {}", temp_rows.len(), s.fans.len());
-            if collapsible_header(ui, "Thermals & Fans", Some(&hint), open, |_| {}) {
+            let hint = format!(
+                "Temps {} · Fans {} · Metrics {}",
+                s.temperatures.len(),
+                s.fans.len(),
+                s.metrics.len()
+            );
+            if collapsible_header(ui, "Hardware Sensors", Some(&hint), open, |_| {}) {
                 open = !open;
                 self.overview.sensors = open;
             }
             if open {
                 ui.add_space(4.0);
-                if temp_rows.is_empty() && s.fans.is_empty() {
+                let mut rendered_any = false;
+                for domain in HardwareDomain::ALL {
+                    rendered_any |= self.render_domain_sensors(
+                        ui,
+                        "overview-tree",
+                        domain,
+                        s,
+                        specs,
+                        &query,
+                        true,
+                        true,
+                        self.pro_density,
+                        false,
+                    );
+                }
+                if !rendered_any {
                     empty_note(
                         ui,
                         if query.is_empty() {
                             sensor_unavailable_note()
                         } else {
-                            "No thermal sensor matches the current filter."
+                            "No hardware sensor matches the current filter."
                         },
                     );
-                } else {
-                    if !temp_rows.is_empty() {
-                        let out = sensor_table(
-                            ui,
-                            "hwmon-temps",
-                            "",
-                            &temp_rows,
-                            (!self.selected_temp_key.is_empty())
-                                .then_some(self.selected_temp_key.as_str()),
-                            &self.pinned_sensors,
-                            self.pro_density,
-                        );
-                        if let Some(key) = out.clicked_key {
-                            self.selected_temp_key = key;
-                        }
-                        if let Some(pin_key) = out.toggled_pin {
-                            self.toggle_pin_sensor(&pin_key);
-                        }
-                    }
-                    let fan_rows: Vec<RowView<'_>> = s
-                        .fans
-                        .iter()
-                        .filter(|f| {
-                            query.is_empty()
-                                || f.label.to_ascii_lowercase().contains(&query)
-                                || f.key.to_ascii_lowercase().contains(&query)
-                        })
-                        .map(RowView::from)
-                        .collect();
-                    if !fan_rows.is_empty() {
-                        ui.add_space(8.0);
-                        let out = sensor_table(
-                            ui,
-                            "hwmon-fans",
-                            "Fans",
-                            &fan_rows,
-                            None,
-                            &self.pinned_sensors,
-                            self.pro_density,
-                        );
-                        if let Some(pin_key) = out.toggled_pin {
-                            self.toggle_pin_sensor(&pin_key);
-                        }
-                    }
                 }
             }
 
-            // Group 2: Utilization (CPU & Memory min/max summary rows in HWMonitor style)
-            ui.add_space(8.0);
-            let mem_pct =
-                (s.memory_total > 0).then(|| s.memory_used as f32 * 100.0 / s.memory_total as f32);
-            let util_rows = [
-                RowView {
-                    label: "CPU Total Load",
-                    key: "cpu.total",
-                    source: "OS",
-                    current: (!s.cores.is_empty() && s.cpu_usage.is_finite())
-                        .then_some(s.cpu_usage),
-                    min: s.cpu_range.min,
-                    max: s.cpu_range.max,
-                    average: None,
-                    unit: "%",
-                },
-                RowView {
-                    label: "Memory Utilization",
-                    key: "mem.used",
-                    source: "OS",
-                    current: mem_pct,
-                    min: s.memory_range.min,
-                    max: s.memory_range.max,
-                    average: None,
-                    unit: "%",
-                },
-            ];
-            let filtered_util: Vec<RowView<'_>> = util_rows
-                .into_iter()
-                .filter(|r| {
-                    query.is_empty()
-                        || r.label.to_ascii_lowercase().contains(&query)
-                        || r.key.contains(&query)
-                })
-                .collect();
-            if !filtered_util.is_empty() {
-                sensor_table(
-                    ui,
-                    "hwmon-util",
-                    "System Utilization",
-                    &filtered_util,
-                    None,
-                    &self.pinned_sensors,
-                    self.pro_density,
-                );
-            }
-
-            // Group 3: Graphics adapters (collapsible)
-            ui.add_space(8.0);
+            // Collapsible Graphics Adapters summary
+            ui.add_space(4.0);
             let mut g_open = self.overview.graphics;
             let g_hint = s.gpus.len().to_string();
-            if collapsible_header(ui, "Graphics Sources", Some(&g_hint), g_open, |_| {}) {
+            if collapsible_header(ui, "Graphics Adapters", Some(&g_hint), g_open, |_| {}) {
                 g_open = !g_open;
                 self.overview.graphics = g_open;
             }
@@ -999,7 +1233,7 @@ impl App {
     }
 
     /// Right-hand (or inline) Live Sensor Inspector that plots whichever thermal
-    /// sensor is clicked in the HWMonitor table.
+    /// sensor is selected in the sensor table.
     fn sensor_inspector_card(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1034,8 +1268,12 @@ impl App {
             });
             if let Some(t) = live_temp {
                 ui.horizontal_wrapped(|ui| {
-                    mono_badge(ui, &t.key, MUTED);
+                    mono_badge(ui, t.domain.label(), domain_color(t.domain));
+                    if t.hot_spot {
+                        chip(ui, "HOT SPOT", AMBER);
+                    }
                     mono_badge(ui, t.source, CYAN);
+                    mono_badge(ui, &t.key, MUTED);
                     if let Some((lo, hi, mean)) = stats {
                         ui.label(
                             RichText::new(format!("Min {lo:.0}° · Avg {mean:.0}° · Max {hi:.0}°"))
@@ -1110,13 +1348,20 @@ impl App {
             } else {
                 format!("{count} samples")
             };
-            if collapsible_header(ui, "Recent activity", Some(&hint), open, |ui| {
-                if ghost_button(ui, "Reset").clicked() {
-                    self.history.clear();
-                }
-                legend_dot(ui, "RAM", VIOLET);
-                legend_dot(ui, "CPU", ACCENT);
-            }) {
+            let show_hint = !compact && ui.available_width() >= 420.0;
+            if collapsible_header(
+                ui,
+                "Recent activity",
+                show_hint.then_some(hint.as_str()),
+                open,
+                |ui| {
+                    if ghost_button(ui, "Reset").clicked() {
+                        self.history.clear();
+                    }
+                    legend_dot(ui, "RAM", VIOLET);
+                    legend_dot(ui, "CPU", ACCENT);
+                },
+            ) {
                 open = !open;
                 self.overview.activity = open;
             }
@@ -1181,7 +1426,17 @@ impl App {
                         0.0
                     };
                     let health = specs.and_then(|known| known.volume_health(&d.mount));
-                    ui.horizontal(|ui| {
+                    let drive_temp = health.and_then(|h| {
+                        s.drive_health
+                            .iter()
+                            .find(|dh| {
+                                !h.drive_model.is_empty()
+                                    && (dh.model.eq_ignore_ascii_case(&h.drive_model)
+                                        || h.drive_model.contains(&dh.model))
+                            })
+                            .and_then(|dh| dh.temperature_c)
+                    });
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(
                             RichText::new(&d.mount)
                                 .monospace()
@@ -1191,9 +1446,15 @@ impl App {
                         );
                         mono_badge(ui, &d.kind.to_uppercase(), MUTED);
                         if let Some(h) = health {
+                            if !h.drive_brand.is_empty() {
+                                mono_badge(ui, &truncate(&h.drive_brand, 14), CYAN);
+                            }
                             if !h.smart.is_empty() {
                                 chip(ui, &h.smart.to_uppercase(), smart_color(&h.smart));
                             }
+                        }
+                        if let Some(temp) = drive_temp {
+                            mono_badge(ui, &format!("{temp:.0} °C"), temperature_color(temp));
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
@@ -1320,7 +1581,7 @@ impl App {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                section_title(ui, "CPU core temperatures", None);
+                section_title(ui, "CPU core & die temperatures", None);
                 if ghost_button(ui, "Reset statistics").clicked() {
                     self.stats_reset.store(true, Ordering::Relaxed);
                 }
@@ -1330,42 +1591,61 @@ impl App {
             {
                 use hardware_hub::sensors::ExternalThermals;
                 ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut self.libre_monitor_enabled, "Read LibreHardwareMonitor");
+                    ui.checkbox(
+                        &mut self.hwinfo_gadget_enabled,
+                        "Read local sensor bus (shared memory / registry)",
+                    );
+                    if self.hwinfo_gadget_enabled {
+                        let (status, color) = match snapshot.hwinfo_thermals {
+                            ExternalThermals::Connected => ("Sensor bus live", GREEN),
+                            ExternalThermals::Unavailable | ExternalThermals::Disabled => {
+                                ("Waiting for sensor bus", AMBER)
+                            }
+                        };
+                        pill(ui, status, color);
+                    }
+                });
+                if self.hwinfo_gadget_enabled
+                    && snapshot.hwinfo_thermals != ExternalThermals::Connected
+                {
+                    ui.label(
+                        RichText::new(
+                            "Reads CPU core, die, fan, and motherboard channels published to local shared memory or sensor registry.",
+                        )
+                        .size(10.5)
+                        .color(MUTED),
+                    );
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(
+                        &mut self.libre_monitor_enabled,
+                        "Read local JSON telemetry feed",
+                    );
                     if self.libre_monitor_enabled {
                         ui.add(
                             egui::DragValue::new(&mut self.libre_monitor_port)
                                 .range(1..=u16::MAX)
                                 .prefix("Port "),
                         );
+                        let (status, color) = match snapshot.external_thermals {
+                            ExternalThermals::Connected => ("Local feed connected", GREEN),
+                            ExternalThermals::Unavailable => ("Waiting for local feed", AMBER),
+                            ExternalThermals::Disabled => ("Connecting to local feed", MUTED),
+                        };
+                        pill(ui, status, color);
                     }
                 });
-                if self.libre_monitor_enabled {
-                    let (status, color) = match snapshot.external_thermals {
-                        ExternalThermals::Connected => ("Local feed connected", GREEN),
-                        ExternalThermals::Unavailable => ("Waiting for local feed", AMBER),
-                        ExternalThermals::Disabled => ("Connecting to local feed", MUTED),
-                    };
-                    pill(ui, status, color);
-                    if snapshot.external_thermals != ExternalThermals::Connected {
-                        ui.label(format!(
-                            "Run LibreHardwareMonitor’s web server on 127.0.0.1:{}.",
+                if self.libre_monitor_enabled
+                    && snapshot.external_thermals != ExternalThermals::Connected
+                {
+                    ui.label(
+                        RichText::new(format!(
+                            "Polls a local hardware sensor HTTP JSON endpoint on 127.0.0.1:{}.",
                             self.libre_monitor_port,
-                        ));
-                    }
-                    ui.add_space(5.0);
-                }
-                ui.checkbox(&mut self.hwinfo_gadget_enabled, "Read HWiNFO Gadget");
-                if self.hwinfo_gadget_enabled {
-                    let (status, color) = match snapshot.hwinfo_thermals {
-                        ExternalThermals::Connected => ("Gadget data live", GREEN),
-                        ExternalThermals::Unavailable | ExternalThermals::Disabled => {
-                            ("Waiting for Gadget data", AMBER)
-                        }
-                    };
-                    pill(ui, status, color);
-                    if snapshot.hwinfo_thermals != ExternalThermals::Connected {
-                        ui.label("In HWiNFO Sensor Settings, enable Gadget reporting and select your core temperatures.");
-                    }
+                        ))
+                        .size(10.5)
+                        .color(MUTED),
+                    );
                 }
             }
             let count = snapshot
@@ -1377,7 +1657,7 @@ impl App {
                 empty_note(
                     ui,
                     if snapshot.ready {
-                        "No per-core temperature channels reported. Package and zone readings are in Thermals / fans."
+                        "No per-core CPU temperature channels reported by standard OS APIs. Enable a local sensor bridge above for per-core MSR/SMU readings; motherboard, GPU, and storage sensors are listed under their own hardware domains."
                     } else {
                         "Waiting for the first temperature sample."
                     },
@@ -1391,7 +1671,7 @@ impl App {
                 .count();
             ui.label(
                 RichText::new(format!(
-                    "{sampled} of {count} channels reporting · session statistics"
+                    "{sampled} of {count} CPU thermal channels reporting · session statistics"
                 ))
                 .size(10.5)
                 .color(TEXT_DIM),
@@ -1441,6 +1721,7 @@ impl App {
 
     // ---------------------------------------------------------------- Thermals & Alerts page
     pub fn view_thermal(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
+        let specs: Option<Arc<SystemSpecs>> = self.specs.lock().ok().and_then(|held| held.clone());
         let peak_c = snapshot
             .temperatures
             .iter()
@@ -1678,55 +1959,41 @@ impl App {
 
         ui.add_space(10.0);
 
-        // Full HWMonitor sensor table
+        // Domain-grouped hardware sensors (Temperatures, Fans, Power, Voltage, Clocks)
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "Other temperatures & fans", None);
+            section_title(
+                ui,
+                "Sensors by Hardware",
+                Some("Grouped by subsystem · temperatures, fans, power & voltages"),
+            );
             ui.add_space(6.0);
-            if snapshot.temperatures.is_empty() && snapshot.fans.is_empty() {
+            if snapshot.temperatures.is_empty()
+                && snapshot.fans.is_empty()
+                && snapshot.metrics.is_empty()
+            {
                 empty_note(ui, sensor_unavailable_note());
             } else {
-                let temps: Vec<RowView<'_>> = snapshot
-                    .temperatures
-                    .iter()
-                    .filter(|sensor| !sensor.cpu_core)
-                    .map(RowView::from)
-                    .collect();
-                if !temps.is_empty() {
-                    let out = sensor_table(
+                let mut rendered_any = false;
+                for domain in HardwareDomain::ALL {
+                    rendered_any |= self.render_domain_sensors(
                         ui,
-                        "thermal-page-temps",
+                        "thermal-domain",
+                        domain,
+                        snapshot,
+                        specs.as_deref(),
                         "",
-                        &temps,
-                        (!self.selected_temp_key.is_empty())
-                            .then_some(self.selected_temp_key.as_str()),
-                        &self.pinned_sensors,
+                        false,
+                        false,
                         true,
+                        false,
                     );
-                    if let Some(k) = out.clicked_key {
-                        self.selected_temp_key = k;
-                        self.focus_temperature_chart = true;
-                        ui.ctx().request_repaint();
-                    }
-                    if let Some(k) = out.toggled_pin {
-                        self.toggle_pin_sensor(&k);
-                    }
                 }
-                let fans: Vec<RowView<'_>> = snapshot.fans.iter().map(RowView::from).collect();
-                if !fans.is_empty() {
-                    ui.add_space(8.0);
-                    let out = sensor_table(
+                if !rendered_any {
+                    empty_note(
                         ui,
-                        "thermal-page-fans",
-                        "Fans",
-                        &fans,
-                        None,
-                        &self.pinned_sensors,
-                        true,
+                        "All active readings are shown in CPU core & die temperatures above.",
                     );
-                    if let Some(k) = out.toggled_pin {
-                        self.toggle_pin_sensor(&k);
-                    }
                 }
             }
         });
@@ -1766,7 +2033,12 @@ impl App {
                             ui.selectable_value(
                                 &mut self.alert_sensor_key,
                                 sensor.key.clone(),
-                                format!("{} · {}", sensor.label, sensor.source),
+                                format!(
+                                    "[{}] {} · {}",
+                                    sensor.domain.label(),
+                                    sensor.label,
+                                    sensor.source
+                                ),
                             )
                             .on_hover_text(&sensor.key);
                         }

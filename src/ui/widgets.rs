@@ -1,9 +1,9 @@
-//! Reusable, high-performance UI widgets for Hardware Hub v2.
+//! Reusable, high-performance UI widgets for Hardware Hub.
 //!
 //! Includes:
 //! - **Liquid / Water-Fill CPU Core Grid**: scales cleanly from 4 to 128+ threads
-//! - **Scalable Multi-DIMM / Unified Memory Visualizer**: 1–4 sticks, 5–16+ rack, or Apple Silicon unified
-//! - **Modern HWMonitor Sensor Table**: Min–Current–Max visual range bar, provenance badge, click-to-plot, HUD pin
+//! - **Scalable Multi-DIMM / Unified Memory Visualizer**: 1–4 sticks, 5–16+ rack, or unified memory
+//! - **Hardware Sensor Table**: Min–Current–Max visual range bar, hot-spot highlight, provenance badge, click-to-plot, HUD pin
 //! - **Circular Progress Ring & Mini Arc Gauges**
 //! - **Virtualized Process & Driver Tables** (`ScrollArea::show_rows`)
 
@@ -13,7 +13,7 @@ use hardware_hub::{
     history::{History, Sample},
     specs::{DriverSpec, MemoryProfile},
     stress::{Config, ErrorDetail, Kind, RunMode},
-    telemetry::{Fan, Process, Snapshot, Temperature},
+    telemetry::{Fan, MetricReading, Process, Snapshot, Temperature},
 };
 use std::{f32::consts::TAU, sync::Arc};
 
@@ -935,7 +935,7 @@ fn liquid_core_tile(
         },
         mhz.map(clock_text).unwrap_or_else(|| "unavailable".into()),
         temperature
-            .map(|temp| format!("{temp:.1} °C · hwmon/coretemp"))
+            .map(|temp| format!("{temp:.1} °C"))
             .unwrap_or_else(|| "unavailable".into()),
     ));
 }
@@ -947,7 +947,7 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
     // Summary bar
     ui.horizontal_wrapped(|ui| {
         if let Some(total) = memory.total_bytes {
-            chip(ui, &decimal_bytes(total), VIOLET);
+            chip(ui, &ram_size_text(total), VIOLET);
         }
         if let (Some(used), Some(total)) = (memory.slots_used, memory.slots_total) {
             chip(
@@ -958,6 +958,9 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
         } else if !memory.modules.is_empty() {
             chip(ui, &format!("{} MODULES", memory.modules.len()), ACCENT);
         }
+        if !memory.channel_mode.is_empty() {
+            chip(ui, &memory.channel_mode.to_uppercase(), CYAN);
+        }
         if let Some(ecc) = memory.ecc {
             chip(
                 ui,
@@ -966,7 +969,7 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
             );
         }
         if let Some(max) = memory.max_capacity_bytes {
-            mono_badge(ui, &format!("Max {}", decimal_bytes(max)), MUTED);
+            mono_badge(ui, &format!("Max {}", ram_size_text(max)), MUTED);
         }
     });
     ui.add_space(8.0);
@@ -1024,22 +1027,18 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     for (idx, m) in memory.modules.iter().enumerate() {
-                        let slot = if m.slot.is_empty() {
-                            format!("DIMM {}", idx + 1)
-                        } else {
-                            m.slot.clone()
-                        };
+                        let slot = m.display_slot(idx);
                         let cap = m
                             .size_bytes
-                            .map(decimal_bytes)
+                            .map(ram_size_text)
                             .unwrap_or_else(|| "—".into());
                         let speed = m
                             .configured_mhz
                             .or(m.speed_mhz)
                             .map(|s| format!("{s} MT/s"))
                             .unwrap_or_else(|| "—".into());
-                        ui.horizontal(|ui| {
-                            mono_badge(ui, &truncate(&slot, 14), VIOLET);
+                        ui.horizontal_wrapped(|ui| {
+                            mono_badge(ui, &truncate(&slot, 22), VIOLET);
                             ui.label(
                                 RichText::new(cap)
                                     .monospace()
@@ -1051,10 +1050,21 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
                                 ui.label(RichText::new(&m.kind).size(11.0).color(TEXT_DIM));
                             }
                             ui.label(RichText::new(speed).monospace().size(11.0).color(CYAN));
+                            if let Some(rank) = m.rank {
+                                mono_badge(ui, &format!("{rank}R"), MUTED);
+                            }
                             if !m.manufacturer.is_empty() {
                                 ui.label(
-                                    RichText::new(truncate(&m.manufacturer, 18))
+                                    RichText::new(truncate(&m.manufacturer, 16))
                                         .size(10.5)
+                                        .color(TEXT_DIM),
+                                );
+                            }
+                            if !m.part_number.is_empty() {
+                                ui.label(
+                                    RichText::new(truncate(&m.part_number, 24))
+                                        .monospace()
+                                        .size(10.0)
                                         .color(MUTED),
                                 );
                             }
@@ -1115,14 +1125,10 @@ fn draw_dimm_card(ui: &mut egui::Ui, m: &hardware_hub::specs::MemoryModule, inde
             );
         }
         ui.add_space(6.0);
-        let slot = if m.slot.is_empty() {
-            format!("DIMM {}", index + 1)
-        } else {
-            truncate(&m.slot, 20)
-        };
+        let slot = truncate(&m.display_slot(index), 24);
         let cap = m
             .size_bytes
-            .map(decimal_bytes)
+            .map(ram_size_text)
             .unwrap_or_else(|| "—".into());
         ui.horizontal(|ui| {
             ui.label(RichText::new(slot).size(11.0).strong().color(TEXT));
@@ -1143,8 +1149,11 @@ fn draw_dimm_card(ui: &mut egui::Ui, m: &hardware_hub::specs::MemoryModule, inde
         if let Some(spd) = m.configured_mhz.or(m.speed_mhz) {
             line.push(format!("{spd} MT/s"));
         }
+        if let Some(rank) = m.rank {
+            line.push(format!("{rank}R"));
+        }
         if !m.manufacturer.is_empty() {
-            line.push(truncate(&m.manufacturer, 14));
+            line.push(truncate(&m.manufacturer, 16));
         }
         ui.label(
             RichText::new(if line.is_empty() {
@@ -1157,7 +1166,15 @@ fn draw_dimm_card(ui: &mut egui::Ui, m: &hardware_hub::specs::MemoryModule, inde
         );
         if !m.part_number.is_empty() {
             ui.label(
-                RichText::new(truncate(&m.part_number, 24))
+                RichText::new(format!("Model: {}", truncate(&m.part_number, 24)))
+                    .monospace()
+                    .size(9.5)
+                    .color(CYAN),
+            );
+        }
+        if let Some(mv) = m.configured_voltage_mv {
+            ui.label(
+                RichText::new(format!("{:.3} V", mv as f64 / 1000.0))
                     .monospace()
                     .size(9.5)
                     .color(MUTED),
@@ -1200,7 +1217,7 @@ fn draw_empty_dimm_card(ui: &mut egui::Ui, index: usize) {
     });
 }
 
-// ---------------------------------------------------------------- HWMonitor sensor table
+// ---------------------------------------------------------------- Sensor table
 pub struct RowView<'a> {
     pub label: &'a str,
     pub key: &'a str,
@@ -1242,14 +1259,43 @@ impl<'a> From<&'a Fan> for RowView<'a> {
     }
 }
 
+impl<'a> From<&'a MetricReading> for RowView<'a> {
+    fn from(sensor: &'a MetricReading) -> Self {
+        Self {
+            label: &sensor.label,
+            key: &sensor.key,
+            source: sensor.source,
+            current: sensor.value,
+            min: sensor.min,
+            max: sensor.max,
+            average: None,
+            unit: sensor.unit,
+        }
+    }
+}
+
 pub struct SensorTableOutcome {
     pub clicked_key: Option<String>,
     pub toggled_pin: Option<String>,
 }
 
-/// Modern HWMonitor-style Sensor Table with visual Min–Current–Max thermal range
-/// bars, provenance badges (`SMC`/`ACPI`/`hwmon`), click-to-inspect selection,
-/// and Pin-to-HUD toggles.
+fn format_sensor_reading(value: f32, unit: &str, with_unit: bool) -> String {
+    let num = match unit {
+        "V" => format!("{value:.3}"),
+        "W" => format!("{value:.1}"),
+        "°C" => format!("{value:.1}"),
+        _ => format!("{value:.0}"),
+    };
+    if with_unit {
+        format!("{num} {unit}")
+    } else {
+        num
+    }
+}
+
+/// Hardware Sensor Table with visual Min–Current–Max range bars,
+/// provenance badges (`SMC`/`ACPI`/`hwmon`/`NVAPI`/`NVML`/`NVMe`),
+/// click-to-inspect selection, and Pin-to-HUD toggles.
 pub fn sensor_table(
     ui: &mut egui::Ui,
     id: &str,
@@ -1438,7 +1484,7 @@ pub fn sensor_table(
 
             let current_text = row
                 .current
-                .map(|v| format!("{v:.0} {}", row.unit))
+                .map(|v| format_sensor_reading(v, row.unit, true))
                 .unwrap_or_else(|| "—".into());
             let current_color = match row.current {
                 Some(v) if row.unit == "°C" => temperature_color(v),
@@ -1453,7 +1499,7 @@ pub fn sensor_table(
                 current_color,
             );
 
-            // Visual Min–Current–Max thermal/fan range bar
+            // Visual Min–Current–Max range bar
             if show_range_bar {
                 let bar_rect = Rect::from_min_size(
                     Pos2::new(right - stats_w - bar_w - 4.0, rect.center().y - 3.0),
@@ -1471,7 +1517,8 @@ pub fn sensor_table(
                     painter.text(
                         Pos2::new(right - offset, rect.center().y),
                         egui::Align2::RIGHT_CENTER,
-                        val.map(|v| format!("{v:.0}")).unwrap_or_else(|| "—".into()),
+                        val.map(|v| format_sensor_reading(v, row.unit, false))
+                            .unwrap_or_else(|| "—".into()),
                         egui::FontId::monospace(10.5),
                         MUTED,
                     );
@@ -1574,12 +1621,13 @@ fn draw_thermal_range_bar(
     painter.rect_filled(rect, CornerRadius::same(3), TRACK);
     let is_temp = unit == "°C";
     let is_pct = unit == "%";
-    let (scale_lo, scale_hi) = if is_temp {
-        (20.0_f32, 105.0_f32)
-    } else if is_pct {
-        (0.0_f32, 100.0_f32)
-    } else {
-        (0.0_f32, 5000.0_f32)
+    let (scale_lo, scale_hi) = match unit {
+        "°C" => (20.0_f32, 105.0_f32),
+        "%" => (0.0_f32, 100.0_f32),
+        "V" => (0.0_f32, 2.0_f32),
+        "W" => (0.0_f32, 450.0_f32),
+        "MHz" => (0.0_f32, 6000.0_f32),
+        _ => (0.0_f32, 5000.0_f32),
     };
     let norm = |v: f32| ((v - scale_lo) / (scale_hi - scale_lo)).clamp(0.0, 1.0);
 
@@ -2819,7 +2867,7 @@ mod tests {
         assert_eq!(h128, 30.0);
         assert!(m128);
 
-        // Compact HWMonitor mode (~380px): 4 cols for <=16T, 8 micro cols for >16T
+        // Compact narrow mode (~380px): 4 cols for <=16T, 8 micro cols for >16T
         assert_eq!(core_grid_layout(8, 360.0, true), (4, 52.0, false));
         assert_eq!(core_grid_layout(16, 270.0, true), (3, 52.0, false));
         assert_eq!(core_grid_layout(32, 360.0, true), (8, 30.0, true));

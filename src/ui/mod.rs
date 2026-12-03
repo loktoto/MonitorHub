@@ -1,15 +1,15 @@
-//! Modular UI layer for Hardware Hub v2.
+//! Modular UI layer for Hardware Hub.
 //!
 //! Organized by functional purpose:
-//! - `theme`: Hardware Hub tokens, semantic palette, formatters, dark titlebar
-//! - `widgets`: Liquid-fill CPU tiles, multi-DIMM visualizer, HWMonitor range bars,
+//! - `theme`: Design tokens, semantic palette, formatters, dark titlebar
+//! - `widgets`: Liquid-fill CPU tiles, multi-DIMM visualizer, sensor range bars,
 //!   circular gauges, virtualized tables, and accessible status chips
 //! - `shell`: Compact/Expanded window modes, responsive navigation, Ctrl+K palette,
 //!   top toolbar, status bar, and Floating Monitor HUD
-//! - `monitor`: Modern HWMonitor live sensor tree + slide-in trend inspector
-//! - `hardware`: CPU-Z / GPU-Z / CrystalDiskInfo deep hardware inspection views
-//! - `stress_lab`: Real-world Stress Lab (5m–24h / Continuous / Pass-count) cockpit
-//! - `diagnostics`: Processes, PresentMon Frame Analysis, Reports & Run Comparison
+//! - `monitor`: Live hardware-domain sensor tree + trend inspector & Thermals view
+//! - `hardware`: Deep per-component inspection views (CPU, GPU, Memory, Storage, Board, Network)
+//! - `stress_lab`: Supervised Stress Lab (5m–24h / Continuous / Pass-count) cockpit
+//! - `diagnostics`: Processes, Frame-time CSV Analysis, Reports & Run Comparison
 
 pub mod diagnostics;
 pub mod hardware;
@@ -241,11 +241,11 @@ impl Page {
                 "Thermal sensors, multi-series history graph, CSV export and advisory alerts."
             }
             Self::Motherboard => {
-                "Mainboard, BIOS/UEFI firmware, EDID displays and physical network adapters."
+                "Mainboard, chipset, BIOS/UEFI firmware, EDID displays, audio and board sensors."
             }
             Self::Drivers => "Inspect installed drivers by device class and provider.",
             Self::Network => {
-                "Per-interface OS traffic counters and optional TCP reachability diagnostic."
+                "Physical network adapters, live RX/TX throughput and optional TCP reachability check."
             }
             Self::Bluetooth => {
                 "Read-only Bluetooth controller state and connected device inventory."
@@ -254,7 +254,7 @@ impl Page {
                 "Complete specification sheet collected from local read-only OS sources."
             }
             Self::Processes => "Find the processes using the most CPU or memory.",
-            Self::Frames => "Offline PresentMon CSV frame-pacing analyzer (Avg FPS, 1% Low, P99).",
+            Self::Frames => "Offline frame-time CSV analyzer (Avg FPS, 1% Low, P99).",
             Self::Tests => "Choose a workload and a stopping condition, then start your check.",
             Self::Reports => {
                 "Export system inventory, run summaries, and compare session checks side by side."
@@ -291,31 +291,35 @@ impl Page {
 
     pub fn keywords(self) -> &'static str {
         match self {
-            Self::Overview => "hwmonitor live sensors dashboard home overview",
-            Self::Cpu => "cpuz processor cores threads cache avx clock frequency",
-            Self::Gpu => "gpuz graphics video vram dx12 metal vulkan nvml",
-            Self::Memory => "ram dimm slots ddr4 ddr5 ecc unified memory",
-            Self::Storage => "crystaldiskinfo ssd nvme hdd smart disk volume",
-            Self::Thermal => "temperature fans acpi smc hwmon alert csv",
-            Self::Motherboard => "bios uefi board edid monitor display chassis",
+            Self::Overview => "live sensors dashboard home overview monitor tree",
+            Self::Cpu => "processor cores threads cache avx codename lithography clock frequency",
+            Self::Gpu => "graphics video vram hotspot dx12 metal vulkan nvml nvapi pcie",
+            Self::Memory => "ram dimm slots ddr4 ddr5 ecc channel rank model unified memory",
+            Self::Storage => "ssd nvme hdd smart disk volume brand nand tlc slc qlc trim",
+            Self::Thermal => "temperature hotspot fans acpi smc hwmon alert csv",
+            Self::Motherboard => "bios uefi board chipset edid monitor display chassis audio",
             Self::Drivers => "driver store signed version provider",
-            Self::Network => "wifi ethernet tcp ping latency bandwidth",
+            Self::Network => "wifi ethernet tcp ping latency bandwidth mac adapter",
             Self::Bluetooth => "bt wireless controller devices",
             Self::Details => "specs summary system inventory hardware",
-            Self::Processes => "task manager pid cpu memory usage",
-            Self::Frames => "presentmon fps frametime p99 1% low",
-            Self::Tests => "prime95 furmark memtest occt stress stability burnin",
-            Self::Reports => "export json text certificate compare runs",
+            Self::Processes => "running pid cpu memory usage processes",
+            Self::Frames => "fps frametime p99 1% low csv capture",
+            Self::Tests => "stress stability burnin alu fma shader memory verify",
+            Self::Reports => "export json text summary compare runs",
         }
     }
 }
 
 pub const STRESS_KINDS: [(Kind, &str, &str); 5] = [
-    (Kind::Cpu, "CPU Compute", "Prime95-style ALU / FMA / Blend"),
-    (Kind::Gpu, "GPU Check", "FurMark-style shader verify"),
-    (Kind::Memory, "Memory", "MemTest-style byte patterns"),
+    (
+        Kind::Cpu,
+        "CPU Compute",
+        "Multi-thread ALU / FMA / Blend verify",
+    ),
+    (Kind::Gpu, "GPU Check", "Compute shader verification"),
+    (Kind::Memory, "Memory", "Structured RAM byte-pattern verify"),
     (Kind::Disk, "File I/O", "Owned scratch file readback"),
-    (Kind::Combined, "Combined", "OCCT-style CPU + RAM load"),
+    (Kind::Combined, "Combined", "Combined CPU + RAM load"),
 ];
 
 pub fn kind_label(kind: Kind) -> &'static str {

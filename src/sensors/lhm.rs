@@ -1,10 +1,13 @@
-//! Read-only integration with LibreHardwareMonitor's local data.json feed.
+//! Read-only integration with a local loopback HTTP JSON sensor feed (`127.0.0.1:<port>/data.json`).
+//!
+//! Uses neutral provenance labels (`Local Feed`) and strictly classifies every
+//! reading into its owning [`HardwareDomain`].
 
-use super::{Sensor, Unit};
+use super::{classify_domain, is_hotspot_label, Sensor, Unit};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-pub(super) const SOURCE: &str = "LHM";
+pub(super) const SOURCE: &str = "Local Feed";
 const MAX_FEED_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Default, Deserialize)]
@@ -28,27 +31,71 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
         return None;
     }
     let mut rows = BTreeMap::new();
-    let mut pending = root.children;
-    while let Some(node) = pending.pop() {
-        pending.extend(node.children);
-        let id = node.sensor_id.trim();
-        let is_temperature = id.starts_with('/')
-            && id.len() <= 256
-            && !id.chars().any(char::is_control)
-            && id.rsplit_once('/').is_some_and(|(path, index)| {
-                path.ends_with("/temperature") && index.parse::<u32>().is_ok()
-            })
-            && (node.sensor_type.is_empty() || node.sensor_type == "Temperature");
-        let is_fan = id.starts_with('/')
-            && id.len() <= 256
-            && !id.chars().any(char::is_control)
-            && id.rsplit_once('/').is_some_and(|(path, index)| {
-                path.ends_with("/fan") && index.parse::<u32>().is_ok()
-            })
-            && (node.sensor_type.is_empty() || node.sensor_type == "Fan");
-        if (!is_temperature && !is_fan)
-            || node.text.to_ascii_lowercase().contains("distance to tjmax")
+    let mut pending: Vec<(String, Node)> = root
+        .children
+        .into_iter()
+        .map(|n| (String::new(), n))
+        .collect();
+    while let Some((parent_device, node)) = pending.pop() {
+        let next_device = if !node.children.is_empty()
+            && !matches!(
+                node.text.as_str(),
+                "Temperatures"
+                    | "Fans"
+                    | "Voltages"
+                    | "Powers"
+                    | "Clocks"
+                    | "Load"
+                    | "Controls"
+                    | "Data"
+                    | "Levels"
+                    | "Factors"
+                    | "Throughput"
+            )
+            && !node.text.is_empty()
         {
+            node.text.clone()
+        } else {
+            parent_device.clone()
+        };
+        for child in node.children {
+            pending.push((next_device.clone(), child));
+        }
+
+        let id = node.sensor_id.trim();
+        if !id.starts_with('/') || id.len() > 256 || id.chars().any(char::is_control) {
+            continue;
+        }
+        let Some((path, index)) = id.rsplit_once('/') else {
+            continue;
+        };
+        if index.parse::<u32>().is_err() {
+            continue;
+        }
+        let unit = if path.ends_with("/temperature")
+            && (node.sensor_type.is_empty() || node.sensor_type == "Temperature")
+        {
+            Unit::Celsius
+        } else if path.ends_with("/fan")
+            && (node.sensor_type.is_empty() || node.sensor_type == "Fan")
+        {
+            Unit::Rpm
+        } else if path.ends_with("/voltage")
+            && (node.sensor_type.is_empty() || node.sensor_type == "Voltage")
+        {
+            Unit::Volts
+        } else if path.ends_with("/power")
+            && (node.sensor_type.is_empty() || node.sensor_type == "Power")
+        {
+            Unit::Watts
+        } else if path.ends_with("/clock")
+            && (node.sensor_type.is_empty() || node.sensor_type == "Clock")
+        {
+            Unit::Mhz
+        } else {
+            continue;
+        };
+        if node.text.to_ascii_lowercase().contains("distance to tjmax") {
             continue;
         }
         let label: String = node
@@ -61,37 +108,44 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
         if label.is_empty() {
             continue;
         }
-        let unit = if is_fan { Unit::Rpm } else { Unit::Celsius };
-        // The release feed formats RawValue as a string. Newer builds
-        // also emit JSON numbers, and some feeds provide only Value.
         let value = node
             .raw_value
             .as_f64()
             .map(|v| v as f32)
             .or_else(|| {
-                node.raw_value.as_str().and_then(|value| match unit {
-                    Unit::Celsius => parse_celsius(value, true),
-                    Unit::Rpm => parse_rpm(value, true),
-                })
+                node.raw_value
+                    .as_str()
+                    .and_then(|value| parse_unit(value, unit, true))
             })
-            .or_else(|| match unit {
-                Unit::Celsius => parse_celsius(&node.value, false),
-                Unit::Rpm => parse_rpm(&node.value, false),
-            })
-            .filter(|v| match unit {
-                Unit::Celsius => (-20.0..=150.0).contains(v),
-                Unit::Rpm => (0.0..=20_000.0).contains(v),
+            .or_else(|| parse_unit(&node.value, unit, false))
+            .filter(|v| {
+                v.is_finite()
+                    && match unit {
+                        Unit::Celsius => (-20.0..=150.0).contains(v),
+                        Unit::Rpm => (0.0..=20_000.0).contains(v),
+                        Unit::Volts => (0.0..=25.0).contains(v),
+                        Unit::Watts => (0.0..=2_000.0).contains(v),
+                        Unit::Mhz => (0.0..=12_000.0).contains(v),
+                        Unit::Percent => (0.0..=100.0).contains(v),
+                    }
             });
-        let key = format!("lhm:{id}");
+        let key = format!("feed:{id}");
+        let domain = classify_domain(&parent_device, &label, id);
         let sensor = Sensor {
             key: key.clone(),
-            cpu_core: unit == Unit::Celsius && is_cpu_core(id, &label),
+            cpu_core: unit == Unit::Celsius && is_cpu_core_channel(id, &label),
+            hot_spot: unit == Unit::Celsius && is_hotspot_label(&label),
             label,
             source: SOURCE,
+            domain,
+            device: if parent_device.is_empty() {
+                domain.label().to_owned()
+            } else {
+                parent_device
+            },
             value,
             unit,
         };
-        // Repeated IDs are ambiguous and must not combine independent readings.
         rows.entry(key)
             .and_modify(|slot| *slot = None)
             .or_insert(Some(sensor));
@@ -99,6 +153,17 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
     let mut rows: Vec<_> = rows.into_values().flatten().collect();
     rows.sort_by(|a, b| channel_order(&a.key).cmp(&channel_order(&b.key)));
     Some(rows)
+}
+
+fn parse_unit(text: &str, unit: Unit, plain: bool) -> Option<f32> {
+    match unit {
+        Unit::Celsius => parse_celsius(text, plain),
+        Unit::Rpm => parse_suffix(text, "RPM", plain),
+        Unit::Volts => parse_suffix(text, "V", plain),
+        Unit::Watts => parse_suffix(text, "W", plain),
+        Unit::Mhz => parse_suffix(text, "MHz", plain),
+        Unit::Percent => parse_suffix(text, "%", plain),
+    }
 }
 
 fn parse_celsius(text: &str, plain: bool) -> Option<f32> {
@@ -115,10 +180,10 @@ fn parse_celsius(text: &str, plain: bool) -> Option<f32> {
     }
 }
 
-fn parse_rpm(text: &str, plain: bool) -> Option<f32> {
+fn parse_suffix(text: &str, suffix: &str, plain: bool) -> Option<f32> {
     let text = text.trim();
     let number = |text: &str| text.trim().replace(',', ".").parse::<f32>().ok();
-    if let Some(value) = text.strip_suffix("RPM") {
+    if let Some(value) = text.strip_suffix(suffix) {
         number(value)
     } else if plain {
         number(text)
@@ -133,17 +198,24 @@ fn channel_order(key: &str) -> (&str, u32) {
     })
 }
 
-fn is_cpu_core(id: &str, label: &str) -> bool {
+pub(crate) fn is_cpu_core_channel(id: &str, label: &str) -> bool {
     let cpu = id.starts_with("/intelcpu/") || id.starts_with("/amdcpu/");
+    if !cpu {
+        return false;
+    }
+    let lower = label.to_ascii_lowercase();
+    if lower.contains("tctl") || lower.contains("tdie") || lower.contains("ccd") {
+        return true;
+    }
     let label = label.strip_prefix("CPU ").unwrap_or(label);
-    cpu && (label == "Core"
+    label == "Core"
         || ["Core #", "P-Core #", "E-Core #", "Core "]
             .iter()
             .any(|prefix| {
                 label
                     .strip_prefix(prefix)
                     .is_some_and(|tail| tail.parse::<u32>().is_ok())
-            }))
+            })
 }
 
 #[cfg(target_os = "windows")]
@@ -205,6 +277,7 @@ impl Feed {
 
 #[cfg(test)]
 mod tests {
+    use super::super::HardwareDomain;
     use super::*;
 
     const EXAMPLE: &str = r#"{"Text":"Hardware","Children":[{"Text":"Computer","Children":[
@@ -215,29 +288,32 @@ mod tests {
         {"Text":"CPU Package","Type":"Temperature","SensorId":"/intelcpu/0/temperature/0","RawValue":750.0},
         {"Text":"E-Core #4","SensorId":"/intelcpu/0/temperature/5","Value":"50,5 °C"},
         {"Text":"Core #0","SensorId":"/amdcpu/0/temperature/9","RawValue":null,"Value":"-"},
-        {"Text":"Board","Type":"Fan","SensorId":"/lpc/it8688e/fan/0","RawValue":900.0}
+        {"Text":"GPU Hot Spot","Type":"Temperature","SensorId":"/gpu-nvidia/0/temperature/1","RawValue":66.5},
+        {"Text":"Board","Type":"Fan","SensorId":"/lpc/it8688e/fan/0","RawValue":900.0},
+        {"Text":"CPU Package","Type":"Power","SensorId":"/amdcpu/0/power/0","RawValue":65.2}
     ]}]}"#;
 
     #[test]
-    fn decodes_distinct_cores_and_preserves_unavailable_values() {
+    fn decodes_distinct_cores_domains_and_preserves_unavailable_values() {
         let rows = decode(EXAMPLE.as_bytes()).unwrap();
-        assert_eq!(rows.len(), 7);
+        assert_eq!(rows.len(), 9);
         let core_values: Vec<_> = rows
             .iter()
             .filter(|row| row.cpu_core)
             .map(|row| row.value)
             .collect();
         assert_eq!(core_values, [None, Some(53.25), Some(50.5), Some(59.0)]);
-        assert_eq!(
-            rows.iter()
-                .find(|row| row.label == "CPU Package")
-                .unwrap()
-                .value,
-            None
-        );
-        assert!(rows
-            .iter()
-            .any(|row| row.unit == Unit::Rpm && row.value == Some(900.0)));
+        assert!(rows.iter().all(|row| row.source == "Local Feed"));
+        assert!(rows.iter().all(|row| !row.key.contains("lhm")));
+        let gpu = rows.iter().find(|r| r.hot_spot).unwrap();
+        assert_eq!(gpu.domain, HardwareDomain::Gpu);
+        assert_eq!(gpu.value, Some(66.5));
+        let pwr = rows.iter().find(|r| r.unit == Unit::Watts).unwrap();
+        assert_eq!(pwr.domain, HardwareDomain::Cpu);
+        assert_eq!(pwr.value, Some(65.2));
+        assert!(rows.iter().any(|row| row.unit == Unit::Rpm
+            && row.value == Some(900.0)
+            && row.domain == HardwareDomain::Motherboard));
     }
 
     #[test]
@@ -261,7 +337,15 @@ mod tests {
         assert_eq!(parse_celsius("42,5", true), Some(42.5));
         assert_eq!(parse_celsius("42,5", false), None);
         assert_eq!(parse_celsius("-", true), None);
-        assert!(is_cpu_core("/intelcpu/0/temperature/0", "CPU Core"));
+        assert!(is_cpu_core_channel("/intelcpu/0/temperature/0", "CPU Core"));
+        assert!(is_cpu_core_channel(
+            "/amdcpu/0/temperature/2",
+            "Core (Tctl/Tdie)"
+        ));
+        assert!(is_cpu_core_channel(
+            "/amdcpu/0/temperature/3",
+            "CCD1 (Tdie)"
+        ));
     }
 
     #[cfg(target_os = "windows")]
@@ -309,7 +393,7 @@ mod tests {
                     super::super::ExternalThermals::Connected
                 }
             );
-            assert_eq!(readings.len(), if redirect { 0 } else { 7 });
+            assert_eq!(readings.len(), if redirect { 0 } else { 9 });
         }
     }
 }

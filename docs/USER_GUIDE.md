@@ -1,27 +1,32 @@
 # User guide
 
-[Home](../README.md) · [Full V2 application manual](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/README.md)
+[Home](../README.md) · [Platform compatibility](COMPATIBILITY.md)
 
 ## Monitor
-Open Overview. Use **Expand** or **Compact** to switch layouts. Compact groups tools into Monitor, Hardware, Stress, and Tools tabs. Expanded lists the pages in one sidebar. Use **Copy Summary** or the View menu to copy hardware and live readings. The summary omits serial numbers and file paths. Reset min/max to begin a new observation period.
+Open **Overview**. Use **Expand** or **Compact** to switch layouts. Compact groups pages into Monitor, Hardware, Stress, and Tools tabs; Expanded shows every page in the left sidebar. The sensor tree groups every temperature, fan, voltage, power, and clock reading strictly under its owning hardware subsystem (**CPU**, **GPU**, **Memory**, **Storage**, **Motherboard**, **Battery**, **Network**). Use **Copy Summary** or the View menu to copy hardware specs and live readings without serial numbers or file paths. Click **Reset statistics** to clear session min/max/average extremes.
 
-## Inspect
-Select a temperature sensor for recent history. Use **Compare sensors** to add up to three more sensors on the same temperature scale. Hover over the graph to read values at a sample time. Optional local feeds on Windows require separately installed LibreHardwareMonitor (loopback HTTP) or HWiNFO Gadget reporting. Optional SMART checks require smartmontools and suitable device permissions. See [compatibility](COMPATIBILITY.md).
+## Hardware Inspection
+- **CPU**: View architecture codename, lithography, socket, stepping, live per-core boost clocks, L1I/L1D/L2/L3 caches, instruction sets, liquid logical-core load tiles, and CPU core/die temperatures. On Windows, optional read-only bridges can also ingest per-core MSR/SMU readings from a local shared-memory/registry sensor bus or a loopback JSON telemetry feed (`127.0.0.1`).
+- **GPU**: Inspect live die temperature, **Hot Spot** temperature, fan tachometer RPM & duty %, core voltage (mV), power draw & limits, clocks, VRAM usage/type/bus width/vendor/bandwidth, CUDA cores, PCIe Gen/Width, VBIOS, and graphics API limits.
+- **Memory**: Inspect physical RAM and swap usage, channel mode, visual DIMM slots, brand/manufacturer, model/part number, rank (`1R`/`2R`), rated vs. configured speed (MT/s and real bus MHz), voltage, and ECC status.
+- **Storage**: Inspect every physical drive's brand, model, protocol, NAND flash architecture (`SLC`/`MLC`/`3D TLC`/`3D QLC`), controller, DRAM cache, form factor, TRIM state, live drive temperature, zero-admin NVMe S.M.A.R.T. health counters (remaining life %, wear, spare, TBW, power-on hours, power cycles, unsafe shutdowns, media errors), mounted volumes, QD1 benchmark, and optional `smartctl` attribute dump.
+- **Board, Network, Bluetooth & Drivers**: View mainboard vendor/model/chipset, BIOS/UEFI, EDID attached displays with physical screen diagonal, audio devices, motherboard cooling sensors, physical network adapters with live RX/TX throughput and TCP reachability checks, Bluetooth status, and installed OS drivers.
 
-## Test
-Start with a short, manually supervised CPU or memory check. Choose resource limits and duration, enable thermal auto-stop only after confirming valid readings, then start. Stop using the UI or Esc. Do not run unattended. Disk verification uses scratch files, consumes storage writes and may leave files after abnormal termination. The isolated GPU worker is not a full VRAM or graphics certification.
+## Thermals & Alerts
+Select any temperature sensor to inspect its recent history. Use **+ Compare sensors** to overlay up to three additional sensors on the same chart. Configure an advisory temperature alert (threshold, hold duration, severity) and adjust the sampling interval (`250 ms`–`5000 ms`).
 
-## Export
-Use Reports for text/JSON results, compare compatible runs, or export sensor CSV. A file must not already exist. Review identifiers, device names and paths before sharing; enable redaction where offered.
+## Stress Lab
+Start with a short, manually supervised CPU, Memory, GPU, File I/O, or Combined check. Configure threads, duration or pass count, and enable thermal auto-stop only after confirming live temperature readings. Stop anytime with **Stop Check** or `Esc`. Do not run stress checks unattended.
+
+## Reports & Exports
+Use **Reports** to export text or JSON system reports and test results, compare session runs side by side, or export telemetry CSVs. Existing files are never overwritten. Keep redaction enabled to omit serial numbers, file paths, and host identifiers before sharing.
 
 ## Troubleshooting
 | Symptom | Action |
 | --- | --- |
-| Sensor missing | Check platform support, driver and permissions; do not interpret missing data as zero. |
-| GPU unavailable | Verify a supported native graphics backend and drivers. |
-| SMART unavailable | Install smartmontools if appropriate; consult OS permissions and controller support. |
-| CI download inaccessible | Sign in or build from source. Preview artifacts expire. |
-| App unsigned | Verify the source/build provenance; consult OS security prompts rather than disabling system protection. |
-| Test hangs or temperature rises | Request stop; some device operations may delay cancellation. Follow hardware safety procedures. |
+| Per-core CPU temps missing on Windows | Standard Windows APIs expose motherboard ACPI zones rather than CPU die MSRs. Enable one of the read-only local sensor bridges on the CPU or Thermals page if you run a local telemetry provider. |
+| GPU telemetry limited | Ensure current vendor graphics drivers are installed; native Hot Spot / RPM / voltage probes load automatically when supported by the installed driver. |
+| SMART attributes unavailable for SATA/USB | NVMe S.M.A.R.T. and drive temperatures are read automatically on Windows without admin rights. For additional SATA/USB attributes, install `smartmontools` or import a JSON report. |
+| Test hangs or temperature rises | Click **Stop Check** or press `Esc`; follow normal hardware cooling safety practices. |
 
 [Report a reproducible problem](https://github.com/loktoto/All-in-one-monitor-testing-hub/issues/new/choose).

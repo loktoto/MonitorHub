@@ -1,7 +1,7 @@
-//! Real-world Stress Lab: Prime95 / FurMark / MemTest / OCCT-inspired
-//! 2-column live supervision cockpit with Timed (5m–24h / Custom), Continuous
-//! (Until Stopped), and Pass-Count modes, full logical-core scaling, safe
-//! percentage-based RAM sizing, and an in-place crimson Stop Check (Esc) CTA.
+//! Supervised Stress Lab: 2-column live supervision cockpit with Timed
+//! (5m–24h / Custom), Continuous (Until Stopped), and Pass-Count modes, full
+//! logical-core scaling, safe percentage-based RAM sizing, and an in-place
+//! Stop Check (Esc) control.
 
 use crate::ui::{kind_label, theme::*, widgets::*, Page, STRESS_KINDS};
 use crate::App;
@@ -834,7 +834,7 @@ impl App {
                     });
                 }
 
-                // Prime95-style per-worker health matrix when >1 worker
+                // Per-worker verification health matrix when >1 worker
                 if live.worker_ok.len() > 1 {
                     ui.add_space(9.0);
                     draw_worker_dots(ui, &live.worker_ok);

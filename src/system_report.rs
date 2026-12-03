@@ -1,8 +1,8 @@
-//! CPU-Z/GPU-Z style system report export.
+//! Local system hardware inventory and telemetry report export.
 //!
-//! Renders the same local inventory shown in Details plus a live sensor
-//! snapshot. Text and JSON are written only to a path the user chooses and
-//! existing files are never replaced. `redact` omits serials, paths and
+//! Renders the complete hardware inventory plus a live sensor snapshot grouped
+//! by hardware domain. Text and JSON are written only to a user-chosen path and
+//! existing files are never replaced. `redact` omits serials, MACs, paths, and
 //! connected-device names so the result is safer to share.
 
 use crate::{report::Format, specs::SystemSpecs, telemetry::Snapshot};
@@ -57,6 +57,7 @@ fn text_rows(
         row("Firmware", value(&specs.firmware)),
         row("Board vendor", value(&specs.board_vendor)),
         row("Board model", value(&specs.board_model)),
+        row("Board chipset", value(&specs.board_chipset)),
         row("Board version", value(&specs.board_version)),
         row("Chassis", value(&specs.chassis)),
         row(
@@ -74,9 +75,17 @@ fn text_rows(
         row("Name", value(&cpu.name)),
         row("Vendor", value(&cpu.vendor)),
         row("Architecture", value(&cpu.architecture)),
+        row("Codename", value(&cpu.codename)),
+        row("Lithography", value(&cpu.lithography)),
         row("Family / description", value(&cpu.description)),
         row("Socket", value(&cpu.socket)),
         row("Stepping", value(&cpu.stepping)),
+        row(
+            "Reference clock (BCLK)",
+            cpu.ext_clock_mhz
+                .map(|m| format!("{m} MHz"))
+                .unwrap_or_else(|| "unavailable".into()),
+        ),
         row(
             "Cores (physical / logical)",
             format!(
@@ -170,6 +179,7 @@ fn text_rows(
             "Maximum capacity",
             format!("{} bytes", available(specs.memory.max_capacity_bytes)),
         ),
+        row("Channel topology", value(&specs.memory.channel_mode)),
         row(
             "ECC / upgradeable",
             format!(
@@ -190,13 +200,16 @@ fn text_rows(
     for module in &specs.memory.modules {
         let mut detail = format!(
             "{} · {} · {}",
-            value(&module.slot),
+            module.display_slot(0),
             value(&module.kind),
             available(module.size_bytes)
         );
         detail.push_str(&format!(" · rated {}", available(module.speed_mhz)));
         if let Some(configured) = module.configured_mhz {
             detail.push_str(&format!(" · running {configured} MT/s"));
+        }
+        if let Some(rank) = module.rank {
+            detail.push_str(&format!(" · {rank}R"));
         }
         if !module.form_factor.is_empty() {
             detail.push_str(&format!(" · {}", module.form_factor));
@@ -249,6 +262,49 @@ fn text_rows(
     graphics.push(row("OS driver", value(&specs.gpu_driver)));
     graphics.push(row("Driver date", value(&specs.gpu_driver_date)));
     graphics.push(row("Display mode", value(&specs.display)));
+    for g in &snapshot.gpu_telemetry {
+        if g.software {
+            continue;
+        }
+        let mut parts = Vec::new();
+        if !g.architecture.is_empty() {
+            parts.push(g.architecture.clone());
+        }
+        if let Some(cores) = g.cuda_cores {
+            parts.push(format!("{cores} CUDA cores"));
+        }
+        if !g.vram_type.is_empty() {
+            let mut mem = g.vram_type.clone();
+            if let Some(bw) = g.vram_bus_width {
+                mem.push_str(&format!(" {bw}-bit"));
+            }
+            if !g.vram_vendor.is_empty() {
+                mem.push_str(&format!(" ({})", g.vram_vendor));
+            }
+            parts.push(mem);
+        }
+        if let Some(c) = g.temp_core_c {
+            parts.push(format!("Core {c:.1} °C"));
+        }
+        if let Some(hs) = g.temp_hotspot_c {
+            parts.push(format!("Hot Spot {hs:.1} °C"));
+        }
+        if let Some(w) = g.power_draw_w {
+            parts.push(format!("{w:.1} W"));
+        }
+        if let Some(mv) = g.voltage_mv {
+            parts.push(format!("{mv:.0} mV"));
+        }
+        if let (Some(gen), Some(width)) = (g.pcie_gen_current, g.pcie_width_current) {
+            parts.push(format!("PCIe Gen{gen} x{width}"));
+        }
+        if !parts.is_empty() {
+            graphics.push(row(
+                format!("Live telemetry ({})", g.name),
+                parts.join(" · "),
+            ));
+        }
+    }
     for gpu in &snapshot.gpus {
         graphics.push(row(
             "Sensor source",
@@ -316,14 +372,42 @@ fn text_rows(
         .iter()
         .map(|drive| {
             let mut detail = format!(
-                "{} · {} · {} · SMART {}",
+                "{}{} · {} · {} · SMART {}",
+                if drive.brand.is_empty() {
+                    String::new()
+                } else {
+                    format!("{} · ", drive.brand)
+                },
                 value(&drive.model),
                 value(&drive.protocol),
                 value(&drive.link),
                 value(&drive.smart)
             );
+            if !drive.nand_type.is_empty() {
+                detail.push_str(&format!(" · NAND {}", drive.nand_type));
+            }
+            if !drive.controller.is_empty() {
+                detail.push_str(&format!(" · controller {}", drive.controller));
+            }
+            if !drive.dram_cache.is_empty() {
+                detail.push_str(&format!(" · cache {}", drive.dram_cache));
+            }
+            if let Some(trim) = drive.trim {
+                detail.push_str(if trim { " · TRIM on" } else { " · TRIM off" });
+            }
             if !drive.firmware.is_empty() {
                 detail.push_str(&format!(" · firmware {}", drive.firmware));
+            }
+            if let Some(h) = &drive.health {
+                if let Some(hp) = h.health_percent() {
+                    detail.push_str(&format!(" · health {hp}%"));
+                }
+                if let Some(w) = h.data_written_bytes {
+                    detail.push_str(&format!(" · written {:.1} TB", w as f64 / 1e12));
+                }
+                if let Some(hrs) = h.power_on_hours {
+                    detail.push_str(&format!(" · {hrs} power-on hours"));
+                }
             }
             if !redact && !drive.serial.is_empty() {
                 detail.push_str(&format!(" · serial {}", drive.serial));

@@ -1,13 +1,14 @@
-//! Static system inventory: the specification sheet mainstream tools show.
+//! Static system inventory: comprehensive local hardware specification sheet.
 //!
-//! CPU-Z shows processor identification, caches, mainboard and memory modules;
-//! CrystalDiskInfo shows drive identity and S.M.A.R.T. health; GPU-Z shows the
-//! adapter, driver and VRAM. Everything here is read once at startup from local
-//! OS sources only, so the inventory is cheap and never leaves the machine.
+//! Collects processor identity, caches, instruction sets, mainboard, BIOS/UEFI,
+//! per-DIMM memory topology, graphics adapters, physical storage drives (brand,
+//! NAND architecture, SMART health, volumes), displays, drivers, audio, and
+//! network/Bluetooth hardware from local read-only OS sources and CPUID.
 //!
 //! Each field is optional on purpose: a missing value is reported as unavailable
 //! instead of being guessed, because the sources differ per platform.
 
+use crate::storage_db;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 #[cfg(target_os = "macos")]
@@ -19,14 +20,22 @@ pub struct CpuSpec {
     pub name: String,
     pub vendor: String,
     pub architecture: String,
+    /// Microarchitecture codename (e.g. `Zen 2 (Matisse)`, `Raptor Lake`).
+    pub codename: String,
+    /// Semiconductor process node when identified from CPUID family/model (e.g. `7 nm`).
+    pub lithography: String,
     pub physical_cores: Option<u32>,
     pub logical_cores: Option<u32>,
-    /// Apple silicon performance/efficiency split, when the OS exposes it.
+    /// Performance/efficiency core split, when the OS exposes it.
     pub performance_cores: Option<u32>,
     pub efficiency_cores: Option<u32>,
     pub base_mhz: Option<u64>,
     pub max_mhz: Option<u64>,
-    /// Package and stepping identifiers, CPU-Z style.
+    /// External reference / BCLK frequency in MHz (typically 100 MHz).
+    pub ext_clock_mhz: Option<u64>,
+    /// Firmware-reported rated voltage in mV, when exposed.
+    pub rated_voltage_mv: Option<u64>,
+    /// Package and stepping identifiers.
     pub socket: String,
     pub stepping: String,
     pub l1_instruction_bytes: Option<u64>,
@@ -34,16 +43,21 @@ pub struct CpuSpec {
     pub l2_bytes: Option<u64>,
     pub l3_bytes: Option<u64>,
     pub cache_line_bytes: Option<u64>,
-    /// CPU-Z style family/model/stepping line, as described by the firmware.
+    pub l1d_ways: Option<u32>,
+    pub l2_ways: Option<u32>,
+    pub l3_ways: Option<u32>,
+    /// Decoded family / model / stepping line.
     pub description: String,
     /// Vendor processor identifier (`ProcessorId`).
     pub processor_id: String,
-    /// Clock the OS sampled at collection time, which moves with load.
+    /// Clock sampled at collection time.
     pub current_mhz: Option<u64>,
-    /// Instruction-set extensions the OS reports (for example SSE2, AVX2).
+    /// Instruction-set extensions detected via CPUID or OS (SSE4.2, AVX2, AES-NI, …).
     pub instructions: String,
-    /// Firmware-enabled virtualization, when exposed.
+    /// Firmware-enabled hardware virtualization, when exposed.
     pub virtualization: Option<bool>,
+    /// True when executing inside a hypervisor guest (CPUID leaf 1 bit 31).
+    pub hypervisor: Option<bool>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -60,12 +74,30 @@ pub struct MemoryModule {
     pub configured_mhz: Option<u64>,
     pub form_factor: String,
     pub bank: String,
+    /// DIMM rank count from SMBIOS Type 17 Attributes (1 = 1R Single Rank, 2 = 2R Dual Rank).
+    pub rank: Option<u32>,
     /// Bus widths in bits. A 72-bit total width on a 64-bit data bus means ECC.
     pub data_width: Option<u64>,
     pub total_width: Option<u64>,
     pub configured_voltage_mv: Option<u64>,
     pub min_voltage_mv: Option<u64>,
     pub max_voltage_mv: Option<u64>,
+}
+
+impl MemoryModule {
+    /// Unambiguous slot title combining channel/bank + locator when both are present.
+    pub fn display_slot(&self, fallback_index: usize) -> String {
+        let bank = self.bank.trim();
+        let slot = self.slot.trim();
+        match (bank.is_empty(), slot.is_empty()) {
+            (false, false) if !slot.eq_ignore_ascii_case(bank) && !slot.contains(bank) => {
+                format!("{bank} · {slot}")
+            }
+            (_, false) => slot.to_owned(),
+            (false, true) => bank.to_owned(),
+            (true, true) => format!("DIMM {}", fallback_index + 1),
+        }
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -77,6 +109,8 @@ pub struct MemoryProfile {
     pub slots_total: Option<u32>,
     pub slots_used: Option<u32>,
     pub max_capacity_bytes: Option<u64>,
+    /// Inferred memory channel topology (e.g. `Dual Channel`, `Quad Channel`, `Single Channel`).
+    pub channel_mode: String,
     pub modules: Vec<MemoryModule>,
 }
 
@@ -90,7 +124,7 @@ pub struct GraphicsSpec {
     pub vram_bytes: Option<u64>,
     pub api: String,
     pub bus: String,
-    /// Installed display driver version and release date, GPU-Z style.
+    /// Installed display driver version and release date.
     pub driver: String,
     pub driver_date: String,
     /// PCI bus/device/function address parsed from the device instance path.
@@ -124,6 +158,9 @@ pub struct MonitorSpec {
     pub serial: String,
     pub year: Option<u32>,
     pub week: Option<u32>,
+    pub width_cm: Option<u32>,
+    pub height_cm: Option<u32>,
+    pub diagonal_inches: Option<f32>,
 }
 
 /// One network adapter, kept as a physical "part" rather than a traffic counter.
@@ -134,20 +171,32 @@ pub struct NetworkAdapterSpec {
     pub description: String,
     pub status: String,
     pub speed: String,
+    pub mac: String,
 }
 
-/// A physical storage device, CrystalDiskInfo style.
+/// A physical storage device with brand, flash/media architecture, and live health.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DriveSpec {
     pub model: String,
+    pub brand: String,
     pub firmware: String,
     pub protocol: String,
     pub link: String,
+    pub media_type: String,
+    /// NAND flash cell architecture (e.g. `3D TLC NAND (Dynamic SLC Cache)`, `3D QLC NAND`, `SLC`, `MLC`) when matched in verified spec table.
+    pub nand_type: String,
+    pub controller: String,
+    pub dram_cache: String,
+    pub form_factor: String,
+    pub location: String,
+    pub volumes: Vec<String>,
+    pub device_index: Option<u32>,
     pub trim: Option<bool>,
     pub smart: String,
     pub serial: String,
     pub capacity_bytes: Option<u64>,
+    pub health: Option<crate::sensors::win_storage::DriveLiveHealth>,
 }
 
 /// Health of one mounted volume, which is what a user can actually point at.
@@ -159,6 +208,8 @@ pub struct VolumeHealth {
     pub protocol: String,
     pub solid_state: Option<bool>,
     pub smart: String,
+    pub drive_model: String,
+    pub drive_brand: String,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -198,10 +249,14 @@ pub struct SystemSpecs {
     pub monitors: Vec<MonitorSpec>,
     /// Physical network adapters (not the live traffic counters).
     pub network_adapters: Vec<NetworkAdapterSpec>,
+    /// Audio devices reported by the OS.
+    pub audio_devices: Vec<String>,
     pub board_vendor: String,
     pub board_model: String,
     pub board_version: String,
+    pub board_chipset: String,
     pub chassis: String,
+    pub tpm_version: String,
     /// Where these values came from, shown so nothing looks authoritative by default.
     pub sources: String,
     pub unavailable: Vec<String>,
@@ -244,7 +299,7 @@ pub fn bluetooth_status() -> Option<BluetoothSpec> {
 
 /// Schema version of the on-disk cache. Bump it when a field changes meaning so
 /// an old file is ignored instead of being misread.
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 struct InventoryCache {
@@ -284,21 +339,180 @@ pub fn save_cache(path: &Path, specs: &SystemSpecs) -> Result<(), String> {
 }
 
 pub fn collect() -> SystemSpecs {
-    #[cfg(target_os = "macos")]
-    {
-        macos::collect()
+    let mut specs = {
+        #[cfg(target_os = "macos")]
+        {
+            macos::collect()
+        }
+        #[cfg(target_os = "windows")]
+        {
+            windows::collect()
+        }
+        #[cfg(target_os = "linux")]
+        {
+            linux::collect()
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+        {
+            portable::collect()
+        }
+    };
+    enrich_specs(&mut specs);
+    specs
+}
+
+/// Apply cross-platform hardware enrichment: direct CPUID probe, JEDEC RAM vendor
+/// decoding, channel topology inference, storage brand/NAND catalog, EDID monitor
+/// vendor decoding, chipset inference, and SMBIOS placeholder cleanup.
+pub fn enrich_specs(specs: &mut SystemSpecs) {
+    specs.cpu.name = specs.cpu.name.trim().to_owned();
+    specs.model_name = storage_db::clean_firmware_string(&specs.model_name);
+    specs.model_id = storage_db::clean_firmware_string(&specs.model_id);
+    specs.board_vendor = storage_db::clean_firmware_string(&specs.board_vendor);
+    specs.board_model = storage_db::clean_firmware_string(&specs.board_model);
+    specs.board_version = storage_db::clean_firmware_string(&specs.board_version);
+    specs.chassis = storage_db::clean_firmware_string(&specs.chassis);
+    if specs.board_chipset.is_empty() && !specs.board_model.is_empty() {
+        specs.board_chipset = storage_db::infer_chipset(&specs.board_model);
     }
-    #[cfg(target_os = "windows")]
+
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        windows::collect()
+        let cid = crate::sensors::cpuid::probe();
+        if specs.cpu.name.is_empty() && !cid.brand.is_empty() {
+            specs.cpu.name = cid.brand;
+        }
+        if specs.cpu.vendor.is_empty() && !cid.vendor.is_empty() {
+            specs.cpu.vendor = cid.vendor;
+        }
+        if specs.cpu.codename.is_empty() && !cid.codename.is_empty() {
+            specs.cpu.codename = cid.codename;
+        }
+        if specs.cpu.lithography.is_empty() && !cid.lithography.is_empty() {
+            specs.cpu.lithography = cid.lithography;
+        }
+        if specs.cpu.stepping.is_empty() {
+            specs.cpu.stepping = cid.stepping.to_string();
+        }
+        if specs.cpu.description.is_empty() && cid.family > 0 {
+            specs.cpu.description = format!(
+                "Family {:X}h ({}) · Model {:X}h ({}) · Stepping {}",
+                cid.family, cid.family, cid.model, cid.model, cid.stepping
+            );
+        }
+        let phys = specs.cpu.physical_cores.unwrap_or(1).max(1) as u64;
+        if specs.cpu.l1_instruction_bytes.is_none() {
+            specs.cpu.l1_instruction_bytes = cid.l1i_per_core_bytes.map(|b| b.saturating_mul(phys));
+        }
+        if specs.cpu.l1_data_bytes.is_none() {
+            specs.cpu.l1_data_bytes = cid.l1d_per_core_bytes.map(|b| b.saturating_mul(phys));
+        }
+        if specs.cpu.l2_bytes.is_none() {
+            specs.cpu.l2_bytes = cid.l2_per_core_bytes.map(|b| b.saturating_mul(phys));
+        }
+        if specs.cpu.l3_bytes.is_none() {
+            specs.cpu.l3_bytes = cid.l3_total_bytes;
+        }
+        if specs.cpu.cache_line_bytes.is_none() {
+            specs.cpu.cache_line_bytes = cid.cache_line_bytes;
+        }
+        specs.cpu.l1d_ways = specs.cpu.l1d_ways.or(cid.l1d_ways);
+        specs.cpu.l2_ways = specs.cpu.l2_ways.or(cid.l2_ways);
+        specs.cpu.l3_ways = specs.cpu.l3_ways.or(cid.l3_ways);
+        if specs.cpu.instructions.is_empty() && !cid.instructions.is_empty() {
+            specs.cpu.instructions = cid.instructions.join(", ");
+        }
+        if specs.cpu.virtualization.is_none() {
+            specs.cpu.virtualization = cid.hw_virt;
+        }
+        specs.cpu.hypervisor = Some(cid.hypervisor);
     }
-    #[cfg(target_os = "linux")]
-    {
-        linux::collect()
+
+    // Memory manufacturer decoding & channel topology inference
+    for module in &mut specs.memory.modules {
+        module.manufacturer = storage_db::decode_ram_manufacturer(&module.manufacturer);
+        module.part_number = storage_db::clean_firmware_string(&module.part_number);
+        module.serial = storage_db::clean_firmware_string(&module.serial);
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        portable::collect()
+    if specs.memory.channel_mode.is_empty() {
+        specs.memory.channel_mode = infer_memory_channel_mode(&specs.memory.modules);
+    }
+
+    // Monitor manufacturer PNP code decoding
+    for monitor in &mut specs.monitors {
+        monitor.manufacturer = storage_db::decode_monitor_manufacturer(&monitor.manufacturer);
+    }
+
+    // Storage brand & NAND architecture catalog lookup
+    for drive in &mut specs.drives {
+        let lookup = storage_db::lookup_storage(
+            &drive.model,
+            &drive.brand,
+            &drive.protocol,
+            if drive.media_type.is_empty() {
+                &drive.link
+            } else {
+                &drive.media_type
+            },
+        );
+        if drive.brand.is_empty() && !lookup.brand.is_empty() {
+            drive.brand = lookup.brand.to_owned();
+        }
+        if drive.nand_type.is_empty() && !lookup.nand_type.is_empty() {
+            drive.nand_type = lookup.nand_type.to_owned();
+        }
+        if drive.controller.is_empty() && !lookup.controller.is_empty() {
+            drive.controller = lookup.controller.to_owned();
+        }
+        if drive.dram_cache.is_empty() && !lookup.dram_cache.is_empty() {
+            drive.dram_cache = lookup.dram_cache.to_owned();
+        }
+        if drive.form_factor.is_empty() && !lookup.form_factor.is_empty() {
+            drive.form_factor = lookup.form_factor.to_owned();
+        }
+    }
+}
+
+fn infer_memory_channel_mode(modules: &[MemoryModule]) -> String {
+    if modules.is_empty() {
+        return String::new();
+    }
+    let mut channels = std::collections::BTreeSet::new();
+    for m in modules {
+        let combined = format!("{} {}", m.bank, m.slot).to_ascii_uppercase();
+        if let Some(pos) = combined.find("CHANNEL") {
+            let tail = combined[pos + 7..].trim_start_matches([' ', '_', '-', ':']);
+            if let Some(ch) = tail.chars().next() {
+                channels.insert(ch.to_string());
+                continue;
+            }
+        }
+        for tag in [
+            "CH A", "CH B", "CH C", "CH D", "DIMM_A", "DIMM_B", "DIMM_C", "DIMM_D", "BANK 0",
+            "BANK 1", "BANK 2", "BANK 3",
+        ] {
+            if combined.contains(tag) {
+                channels.insert(tag.to_owned());
+                break;
+            }
+        }
+    }
+    let distinct = if !channels.is_empty() {
+        channels.len()
+    } else if modules.len() == 1 {
+        1
+    } else {
+        0
+    };
+    match distinct {
+        1 => "Single Channel".into(),
+        2 => "Dual Channel".into(),
+        3 => "Triple Channel".into(),
+        4 => "Quad Channel".into(),
+        6 => "Hexa Channel".into(),
+        8 => "Octa Channel".into(),
+        n if n > 8 => format!("{n}-Channel"),
+        _ => String::new(),
     }
 }
 
@@ -726,10 +940,8 @@ mod linux {
                     firmware,
                     protocol,
                     link: name,
-                    trim: None,
-                    smart: String::new(),
-                    serial: String::new(),
                     capacity_bytes: sectors.map(|s| s.saturating_mul(512)),
+                    ..Default::default()
                 });
             }
         }
@@ -809,6 +1021,7 @@ mod linux {
                     },
                     status,
                     speed,
+                    mac: read_trim(&path.join("address").to_string_lossy()).unwrap_or_default(),
                 });
             }
             specs.network_adapters.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1025,15 +1238,13 @@ $chassisName = switch ($chassisCode) { '3' {'Desktop'} '4' {'Low-profile desktop
 $bat = Get-CimInstance Win32_Battery | Select-Object -First 1
 $mem = @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object {
   $form = switch ("$($_.FormFactor)") { '8' { 'DIMM' } '12' { 'SODIMM' } '13' { 'SRIMM' } '14' { 'SMDIMM' } default { '' } }
-  [pscustomobject]@{ slot = [string]$_.DeviceLocator; bank = [string]$_.BankLabel; size = [uint64]$_.Capacity; type = [uint64]$_.SMBIOSMemoryType; speed = [uint64]$_.Speed; configured = [uint64]$_.ConfiguredClockSpeed; manufacturer = [string]$_.Manufacturer; part = [string]$_.PartNumber; serial = [string]$_.SerialNumber; form = $form; data_width = [uint64]$_.DataWidth; total_width = [uint64]$_.TotalWidth; voltage = [uint64]$_.ConfiguredVoltage; min_voltage = [uint64]$_.MinVoltage; max_voltage = [uint64]$_.MaxVoltage }
+  $rank = [uint64](([uint64]$_.Attributes) -band 15)
+  [pscustomobject]@{ slot = [string]$_.DeviceLocator; bank = [string]$_.BankLabel; size = [uint64]$_.Capacity; type = [uint64]$_.SMBIOSMemoryType; speed = [uint64]$_.Speed; configured = [uint64]$_.ConfiguredClockSpeed; manufacturer = [string]$_.Manufacturer; part = [string]$_.PartNumber; serial = [string]$_.SerialNumber; form = $form; rank = $rank; data_width = [uint64]$_.DataWidth; total_width = [uint64]$_.TotalWidth; voltage = [uint64]$_.ConfiguredVoltage; min_voltage = [uint64]$_.MinVoltage; max_voltage = [uint64]$_.MaxVoltage }
 })
 $volumes = @(Get-Volume | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ letter = [string]$_.DriveLetter; fs = [string]$_.FileSystem; health = [string]$_.HealthStatus; size = [uint64]$_.Size; free = [uint64]$_.SizeRemaining } })
-# The Storage cmdlets (Get-PhysicalDisk, Get-StorageReliabilityCounter) take
-# about 12 s on a typical laptop and the reliability counters are refused to
-# standard users, so the same inventory comes from the CIM class directly.
+$partitions = @(Get-Partition -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ disk = [string]$_.DiskNumber; letter = [string]$_.DriveLetter } })
+# Query MSFT_PhysicalDisk directly via CIM for speed and standard-user compatibility.
 $phys = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_PhysicalDisk)
-# Loading the Storage module (Get-Volume above) rewrites these as friendly
-# strings, while a bare CIM query returns the numeric codes; accept both.
 $disks = @($phys | ForEach-Object {
   $name = [string]$_.FriendlyName
   $size = [uint64]$_.Size
@@ -1043,16 +1254,21 @@ $disks = @($phys | ForEach-Object {
   switch ($bus) { '3' { $bus = 'ATA' } '7' { $bus = 'USB' } '8' { $bus = 'RAID' } '10' { $bus = 'SAS' } '11' { $bus = 'SATA' } '12' { $bus = 'SD' } '17' { $bus = 'NVMe' } }
   $health = "$($_.HealthStatus)"
   switch ($health) { '0' { $health = 'Healthy' } '1' { $health = 'Warning' } '2' { $health = 'Unhealthy' } }
-  [pscustomobject]@{ model = $name; media = $media; bus = $bus; health = $health; size = $size }
+  [pscustomobject]@{ device_id = [string]$_.DeviceId; model = $name; manufacturer = [string]$_.Manufacturer; serial = [string]$_.SerialNumber; firmware = [string]$_.FirmwareVersion; location = [string]$_.PhysicalLocation; media = $media; bus = $bus; health = $health; size = $size }
 })
-$reliability = @()
-$diskdrives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object { [pscustomobject]@{ model = [string]$_.Model; firmware = [string]$_.FirmwareRevision; serial = [string]$_.SerialNumber; interface = [string]$_.InterfaceType; size = [uint64]$_.Size } })
-$network = @(Get-NetAdapter | ForEach-Object { [pscustomobject]@{ name = [string]$_.Name; description = [string]$_.InterfaceDescription; media = [string]$_.PhysicalMediaType; status = [string]$_.Status; speed = [string]$_.LinkSpeed } })
+$reliability = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_StorageReliabilityCounter -ErrorAction SilentlyContinue | ForEach-Object {
+  [pscustomobject]@{ device = [string]$_.DeviceId; temperature = [uint64]$_.Temperature; wear = [uint64]$_.Wear; power_hours = [uint64]$_.PowerOnHours; read_errors = [uint64]$_.ReadErrorsTotal; write_errors = [uint64]$_.WriteErrorsTotal }
+})
+$diskdrives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object { [pscustomobject]@{ index = [uint64]$_.Index; model = [string]$_.Model; firmware = [string]$_.FirmwareRevision; serial = [string]$_.SerialNumber; interface = [string]$_.InterfaceType; size = [uint64]$_.Size } })
+$network = @(Get-NetAdapter | ForEach-Object { [pscustomobject]@{ name = [string]$_.Name; description = [string]$_.InterfaceDescription; media = [string]$_.PhysicalMediaType; status = [string]$_.Status; speed = [string]$_.LinkSpeed; mac = [string]$_.MacAddress } })
+$audio = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | Where-Object { $_.Name } | ForEach-Object { [string]$_.Name })
 $bluetooth = @(Get-PnpDevice -Class Bluetooth | ForEach-Object { [pscustomobject]@{ name = [string]$_.FriendlyName; status = [string]$_.Status } })
 $decode = { param($arr) (($arr | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ }) -join '').Trim() }
+$monParams = @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBasicDisplayParams -ErrorAction SilentlyContinue)
 $monitors = @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue | ForEach-Object {
   $m = $_
-  [pscustomobject]@{ manufacturer = (& $decode $m.ManufacturerName); model = (& $decode $m.UserFriendlyName); serial = (& $decode $m.SerialNumberID); year = [uint64]$m.YearOfManufacture; week = [uint64]$m.WeekOfManufacture }
+  $p = $monParams | Where-Object { $_.InstanceName -eq $m.InstanceName } | Select-Object -First 1
+  [pscustomobject]@{ manufacturer = (& $decode $m.ManufacturerName); model = (& $decode $m.UserFriendlyName); serial = (& $decode $m.SerialNumberID); year = [uint64]$m.YearOfManufacture; week = [uint64]$m.WeekOfManufacture; width_cm = [uint64]$p.MaxHorizontalImageSize; height_cm = [uint64]$p.MaxVerticalImageSize }
 })
 $drivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | Where-Object { $_.DeviceClass -in @('DISPLAY','NET','HDC','SCSIADAPTER','USB','BLUETOOTH','BATTERY','MONITOR','MEDIA','MOUSE','KEYBOARD','FIRMWARE','CAMERA') } | Sort-Object DeviceClass, DeviceName | Select-Object -First 300 | ForEach-Object {
   [pscustomobject]@{ name = [string]$_.DeviceName; class = [string]$_.DeviceClass; version = [string]$_.DriverVersion; date = [string]$_.DriverDate; provider = [string]$_.DriverProviderName; signed = [bool]$_.IsSigned }
@@ -1075,6 +1291,8 @@ $battery = if ($bat) { [pscustomobject]@{ name = [string]$bat.Name; charge = $ba
   cpu_instructions = [string]$cpu.InstructionSet
   cpu_virtualization = [bool]$cpu.VirtualizationFirmwareEnabled
   cpu_current_clock = [uint64]$cpuClock
+  cpu_ext_clock = [uint64]$cpu.ExtClock
+  cpu_voltage = [uint64]$cpu.CurrentVoltage
   cpu_threads = [uint64]$cpu.ThreadCount
   cpu_max_clock = [uint64]$cpu.MaxClockSpeed
   cpu_l1_data_kb = $l1dKb
@@ -1094,10 +1312,12 @@ $battery = if ($bat) { [pscustomobject]@{ name = [string]$bat.Name; charge = $ba
   battery = $battery
   memory = $mem
   volumes = $volumes
+  partitions = $partitions
   disks = $disks
   reliability = $reliability
   diskdrives = $diskdrives
   network = $network
+  audio = $audio
   bluetooth = $bluetooth
 } | ConvertTo-Json -Depth 6 -Compress
 "#;
@@ -1110,16 +1330,19 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
 "#;
 
     pub fn collect() -> SystemSpecs {
-        // PowerShell start-up alone costs a couple of seconds here, so the
-        // query overlaps the sysinfo pass instead of following it.
+        // PowerShell CIM query and zero-admin Storage IOCTL probe run concurrently with sysinfo.
         let pending = std::thread::spawn(|| query(SCRIPT));
+        let storage_ioctls = std::thread::spawn(crate::sensors::win_storage::probe_all);
         let mut specs = super::portable::collect();
-        specs.sources = "sysinfo · Windows CIM/WMI (read-only)".into();
+        specs.sources = "CPUID · Windows CIM/WMI · Storage IOCTL · NVML/NVAPI (read-only)".into();
         if !specs.kernel.is_empty() {
             specs.kernel = format!("build {}", specs.kernel);
         }
         if let Some(value) = pending.join().ok().flatten() {
             apply(&mut specs, &value);
+        }
+        if let Ok(live_drives) = storage_ioctls.join() {
+            merge_storage_ioctls(&mut specs, &live_drives);
         }
         specs.unavailable.clear();
         if specs.memory.modules.is_empty() {
@@ -1132,33 +1355,84 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                 .unavailable
                 .push("No physical drive was reported by the Windows storage provider.".into());
         }
-        if specs.cpu.l1_data_bytes.is_none() && specs.cpu.l1_instruction_bytes.is_none() {
-            specs
-                .unavailable
-                .push("L1 cache sizes were not reported by the firmware.".into());
-        }
-        if specs.cpu.cache_line_bytes.is_none() {
-            specs.unavailable.push(
-                "Cache-line size is not exposed by the standard Windows processor class.".into(),
-            );
-        }
         specs.unavailable.push(
-            "Memory timings (CL, tRCD, tRP, tRAS) and XMP/EXPO profiles need raw SPD reads, which are not available to a standard user."
+            "Memory timings (CL, tRCD, tRP, tRAS) and XMP/EXPO profiles require raw SMBus SPD access, which is not exposed to a standard user."
                 .into(),
         );
         specs.unavailable.push(
-            "PCIe link width and generation per adapter are not exposed without a vendor library; the bus location is shown instead."
-                .into(),
-        );
-        specs.unavailable.push(
-            "Drive temperature and wear counters are not read on Windows; the storage provider refuses them to a standard user."
-                .into(),
-        );
-        specs.unavailable.push(
-            "Temperature comes from the firmware's ACPI thermal zones (Thermal Zone Information performance counters, or the WMI class when elevated). Per-core CPU temperature needs a kernel driver and is not read."
+            "Per-core CPU MSR temperatures on Windows require a local hardware sensor bridge; live per-core boost clocks, GPU core/hot-spot thermals, and NVMe SMART health are read natively."
                 .into(),
         );
         specs
+    }
+
+    fn merge_storage_ioctls(
+        specs: &mut SystemSpecs,
+        live: &[crate::sensors::win_storage::DriveLiveHealth],
+    ) {
+        for drive in &mut specs.drives {
+            let matched = live.iter().find(|h| {
+                drive.device_index == Some(h.device_index)
+                    || (!h.model.is_empty() && drive.model.eq_ignore_ascii_case(&h.model))
+                    || (!h.serial.is_empty()
+                        && !drive.serial.is_empty()
+                        && drive.serial.trim().eq_ignore_ascii_case(h.serial.trim()))
+            });
+            let Some(h) = matched else { continue };
+            if drive.device_index.is_none() {
+                drive.device_index = Some(h.device_index);
+            }
+            if drive.trim.is_none() {
+                drive.trim = h.trim_enabled;
+            }
+            if drive.firmware.is_empty() && !h.firmware.is_empty() {
+                drive.firmware = h.firmware.clone();
+            }
+            if drive.serial.is_empty() && !h.serial.is_empty() {
+                drive.serial = h.serial.clone();
+            }
+            if drive.brand.is_empty() && !h.vendor.is_empty() {
+                drive.brand = h.vendor.clone();
+            }
+            if drive.media_type.is_empty() {
+                if let Some(ssd) = h.solid_state {
+                    drive.media_type = if ssd { "SSD".into() } else { "HDD".into() };
+                }
+            }
+            // Enrich summary smart text with live NVMe temp / health %
+            let mut notes = Vec::new();
+            if let Some(hp) = h.health_percent() {
+                notes.push(format!("{hp}% life"));
+            }
+            if let Some(c) = h.temperature_c {
+                notes.push(format!("{c:.0} °C"));
+            }
+            if !notes.is_empty() && !drive.smart.contains("°C") {
+                if !drive.smart.is_empty() {
+                    drive.smart.push_str(" · ");
+                }
+                drive.smart.push_str(&notes.join(" · "));
+            }
+            drive.health = Some(h.clone());
+        }
+        // Attach drive model/brand/solid_state onto mapped volumes
+        for vol in &mut specs.volumes {
+            if let Some(d) = specs
+                .drives
+                .iter()
+                .find(|d| d.volumes.iter().any(|m| m.eq_ignore_ascii_case(&vol.mount)))
+            {
+                vol.drive_model = d.model.clone();
+                vol.drive_brand = d.brand.clone();
+                vol.protocol = d.protocol.clone();
+                vol.solid_state = d.health.as_ref().and_then(|h| h.solid_state).or_else(|| {
+                    Some(
+                        d.media_type.eq_ignore_ascii_case("SSD")
+                            || d.protocol.eq_ignore_ascii_case("NVMe"),
+                    )
+                });
+            }
+        }
     }
 
     pub fn bluetooth() -> Option<BluetoothSpec> {
@@ -1305,6 +1579,16 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
             .get("cpu_current_clock")
             .and_then(Value::as_u64)
             .filter(|mhz| *mhz > 0);
+        specs.cpu.ext_clock_mhz = v
+            .get("cpu_ext_clock")
+            .and_then(Value::as_u64)
+            .filter(|mhz| *mhz > 0 && *mhz <= 500);
+        // Win32_Processor.CurrentVoltage reports tenths of a volt (e.g. 11 => 1.1 V = 1100 mV).
+        specs.cpu.rated_voltage_mv = v
+            .get("cpu_voltage")
+            .and_then(Value::as_u64)
+            .filter(|raw| (5..=25).contains(raw))
+            .map(|tenths| tenths * 100);
         specs.cpu.socket = text(v.get("cpu_socket"));
         specs.cpu.stepping = text(v.get("cpu_stepping"));
         specs.cpu.description = text(v.get("cpu_description"));
@@ -1419,6 +1703,11 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                         .filter(|speed| *speed > 0),
                     form_factor: text(module.get("form")),
                     bank: text(module.get("bank")),
+                    rank: module
+                        .get("rank")
+                        .and_then(Value::as_u64)
+                        .filter(|r| (1..=8).contains(r))
+                        .map(|r| r as u32),
                     data_width: module
                         .get("data_width")
                         .and_then(Value::as_u64)
@@ -1479,6 +1768,19 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                 if model.is_empty() && manufacturer.is_empty() {
                     continue;
                 }
+                let width_cm = monitor
+                    .get("width_cm")
+                    .and_then(Value::as_u64)
+                    .filter(|w| *w > 0 && *w < 500)
+                    .map(|w| w as u32);
+                let height_cm = monitor
+                    .get("height_cm")
+                    .and_then(Value::as_u64)
+                    .filter(|h| *h > 0 && *h < 500)
+                    .map(|h| h as u32);
+                let diagonal_inches = width_cm
+                    .zip(height_cm)
+                    .map(|(w, h)| ((w as f32).hypot(h as f32) / 2.54 * 10.0).round() / 10.0);
                 specs.monitors.push(MonitorSpec {
                     manufacturer,
                     model,
@@ -1500,7 +1802,19 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                         .and_then(Value::as_u64)
                         .filter(|week| (1..=53).contains(week))
                         .map(|week| week as u32),
+                    width_cm,
+                    height_cm,
+                    diagonal_inches,
                 });
+            }
+        }
+
+        if let Some(audio) = v.get("audio").and_then(Value::as_array) {
+            for dev in audio {
+                let name = text(Some(dev));
+                if !name.is_empty() && !specs.audio_devices.contains(&name) {
+                    specs.audio_devices.push(name);
+                }
             }
         }
 
@@ -1542,6 +1856,7 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                     description,
                     status: text(adapter.get("status")),
                     speed: text(adapter.get("speed")),
+                    mac: text(adapter.get("mac")),
                 });
             }
         }
@@ -1570,9 +1885,16 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                 protocol: String::new(),
                 solid_state: None,
                 smart: text(volume.get("health")),
+                drive_model: String::new(),
+                drive_brand: String::new(),
             });
         }
 
+        let partitions = v
+            .get("partitions")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let reliability = v
             .get("reliability")
             .and_then(Value::as_array)
@@ -1591,10 +1913,15 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
             .enumerate()
         {
             let model = text(disk.get("model"));
+            let dev_id_str = text(disk.get("device_id"));
+            let device_index = dev_id_str.parse::<u32>().ok();
             let mut smart = text(disk.get("health"));
             if let Some(counter) = reliability
                 .iter()
-                .find(|counter| text(counter.get("device")) == index.to_string())
+                .find(|counter| {
+                    let cid = text(counter.get("device"));
+                    (!dev_id_str.is_empty() && cid == dev_id_str) || cid == index.to_string()
+                })
                 .or_else(|| reliability.get(index))
             {
                 let mut extras = Vec::new();
@@ -1632,18 +1959,61 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
             }
             let matched = diskdrives
                 .iter()
-                .find(|drive| text(drive.get("model")) == model);
-            let firmware = matched
-                .map(|drive| text(drive.get("firmware")))
-                .unwrap_or_default();
-            let serial = matched
-                .map(|drive| text(drive.get("serial")))
-                .unwrap_or_default();
+                .find(|drive| {
+                    device_index.is_some()
+                        && drive.get("index").and_then(Value::as_u64) == device_index.map(u64::from)
+                })
+                .or_else(|| {
+                    diskdrives
+                        .iter()
+                        .find(|drive| text(drive.get("model")) == model)
+                });
+            let firmware = {
+                let f = text(disk.get("firmware"));
+                if !f.is_empty() {
+                    f
+                } else {
+                    matched
+                        .map(|drive| text(drive.get("firmware")))
+                        .unwrap_or_default()
+                }
+            };
+            let serial = {
+                let s = text(disk.get("serial"));
+                if !s.is_empty() {
+                    s
+                } else {
+                    matched
+                        .map(|drive| text(drive.get("serial")))
+                        .unwrap_or_default()
+                }
+            };
+            let mut volumes: Vec<String> = partitions
+                .iter()
+                .filter(|p| !dev_id_str.is_empty() && text(p.get("disk")) == dev_id_str)
+                .map(|p| format!("{}:\\", text(p.get("letter"))))
+                .collect();
+            volumes.sort();
+            volumes.dedup();
+            let media = text(disk.get("media"));
+            let protocol = text(disk.get("bus"));
+            let link = match (protocol.as_str(), media.as_str()) {
+                ("NVMe", _) => "NVMe PCIe SSD".into(),
+                ("SATA", "SSD") => "SATA III SSD".into(),
+                ("SATA", "HDD") => "SATA HDD".into(),
+                (_, m) if !m.is_empty() => m.to_owned(),
+                _ => String::new(),
+            };
             specs.drives.push(DriveSpec {
                 model,
+                brand: text(disk.get("manufacturer")),
                 firmware,
-                protocol: text(disk.get("bus")),
-                link: text(disk.get("media")),
+                protocol,
+                link,
+                media_type: media,
+                location: text(disk.get("location")),
+                volumes,
+                device_index,
                 trim: None,
                 smart,
                 serial,
@@ -1651,6 +2021,7 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                     .get("size")
                     .and_then(Value::as_u64)
                     .filter(|size| *size > 0),
+                ..Default::default()
             });
         }
 
@@ -2430,7 +2801,9 @@ NVMExpress:
 
         // A cache written by a future schema must be ignored, not misread.
         let text = std::fs::read_to_string(&path).unwrap();
-        let bumped = text.replacen("\"version\":1", "\"version\":99", 1);
+        let current = format!("\"version\":{CACHE_VERSION}");
+        let future = format!("\"version\":{}", CACHE_VERSION + 99);
+        let bumped = text.replacen(&current, &future, 1);
         assert_ne!(text, bumped);
         std::fs::write(&path, bumped).unwrap();
         assert!(load_cache(&path).is_none());

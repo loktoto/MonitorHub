@@ -1,4 +1,4 @@
-//! Bounded, offline analysis of a single PresentMon process and swap chain.
+//! Bounded, offline analysis of a single process and swap-chain frame-time CSV capture.
 use std::{fs::File, io::Read, path::Path};
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_ROWS: usize = 500_000;

@@ -1,6 +1,5 @@
-//! Diagnostics & Reports workspace: virtualized Processes table, PresentMon
-//! Frame Analysis, CPU-Z/GPU-Z System Report export, Run Comparison, and
-//! shareable redacted Run Summaries.
+//! Diagnostics & Reports workspace: virtualized Processes table, Frame-Time CSV
+//! Analysis, System Report export, Run Comparison, and shareable redacted Run Summaries.
 
 use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
@@ -87,7 +86,7 @@ impl App {
         self.poll_frame_analysis();
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "Frame Analysis", Some("PresentMon CSV"));
+            section_title(ui, "Frame Analysis", Some("Frame-time CSV"));
             ui.add_space(6.0);
             ui.label(
                 RichText::new("Choose a saved capture with one process and one swap chain.")
@@ -98,7 +97,7 @@ impl App {
             text_field(
                 ui,
                 &mut self.frame_path,
-                "Path to PresentMon CSV",
+                "Path to frame-time CSV",
                 f32::INFINITY,
             );
             ui.add_space(8.0);

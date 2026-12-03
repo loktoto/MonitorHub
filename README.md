@@ -2,11 +2,11 @@
 
 # Hardware Hub
 
-**One desktop workspace for hardware monitoring, diagnostics and supervised stability checks.**
+**One desktop workspace for deep hardware telemetry, per-component diagnostics, and supervised stability checks.**
 
-A local, MIT-licensed Rust desktop hardware monitor and manual diagnostic toolkit for Windows, macOS and Linux.
+A fast, local, MIT-licensed Rust desktop hardware monitor and diagnostic suite for Windows, macOS, and Linux.
 
-[![Preview](https://img.shields.io/badge/Status-Development%20preview-orange)](docs/TESTING.md)
+[![Release](https://img.shields.io/badge/Interface-Carbon%20Production-10b981)](docs/TESTING.md)
 [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 [![CI](https://github.com/loktoto/All-in-one-monitor-testing-hub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/loktoto/All-in-one-monitor-testing-hub/actions/workflows/ci.yml)
 
@@ -18,7 +18,7 @@ A local, MIT-licensed Rust desktop hardware monitor and manual diagnostic toolki
 
 </div>
 
-Hardware Hub uses the Carbon interface for compact monitoring and expanded hardware diagnostics. Check the [release status](docs/TESTING.md) for validation by version and platform.
+Hardware Hub ships the Carbon interface on `main` for both compact side-by-side monitoring and expanded hardware diagnostics, organizing every sensor and hardware detail strictly under its owning component. Check the [testing record](docs/TESTING.md) for platform validation details.
 
 ## Choose your path
 
@@ -28,40 +28,40 @@ Hardware Hub uses the Carbon interface for compact monitoring and expanded hardw
 | Download the full source without a GitHub account | [Source ZIP](https://codeload.github.com/loktoto/All-in-one-monitor-testing-hub/zip/refs/heads/main) |
 | Learn the interface | [Visual walkthrough](docs/SCREENSHOTS.md) |
 | Build or contribute | [Developer guide](docs/DEVELOPMENT.md) |
-| Check what is not released yet | [Roadmap](docs/ROADMAP.md) |
+| Check upcoming milestones | [Roadmap](docs/ROADMAP.md) |
 
 ## Screenshots
 
-These archived screenshots show the earlier V2 interface. See the [user guide](docs/USER_GUIDE.md) for current Carbon navigation.
+See the [user guide](docs/USER_GUIDE.md) and [visual walkthrough](docs/SCREENSHOTS.md) for the current Carbon navigation and per-component hardware views.
 
-![Hardware Hub overview screenshot from the V2 source tree](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
+![Hardware Hub overview screenshot](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
 
 | Thermal monitoring | Manual checks |
 | --- | --- |
 | ![Thermals and sensor history](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/thermals.png?raw=true) | ![Stress Lab result](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/stress-result.png?raw=true) |
 
-[Visual walkthrough](docs/SCREENSHOTS.md) · [More existing project screenshots](https://github.com/loktoto/All-in-one-monitor-testing-hub/tree/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final) · [Windows CPU view](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/win-cpu.png)
-
 ## What you can do
 
 | Feature | What it does |
 | --- | --- |
-| Live monitor | CPU load, logical-core activity, memory, disk capacity, available GPU and temperature readings |
-| Hardware inspector | CPU, GPU, RAM, storage, motherboard, drivers, network and Bluetooth inventory where exposed by the OS |
-| Thermals and fans | Current and session min/max/average readings, comparison of up to four sensors, thresholds and optional software-check cancellation |
-| Stress Lab | Manual CPU, memory, GPU and combined CPU + memory correctness checks with configurable workload and stop control |
-| Storage | Scratch-file verification, sequential/random/mixed benchmarks and optional read-only smartctl health diagnostics |
-| Frame analysis | Import compatible PresentMon CSV; displayed FPS, slowest 1% FPS and frame-time statistics |
-| Reports | Text/JSON exports, session comparison, redaction options and CSV logging |
-| Desktop HUD | Optional floating CPU/memory monitor, compact and expanded window layouts |
+| Live monitor | Hardware-grouped sensor tree (CPU, GPU, Memory, Storage, Motherboard, Battery, Network), 4-card vitals strip, liquid logical-core grid, and instant click-to-plot sensor inspector |
+| Processor (CPU) | Direct CPUID microarchitecture codename & lithography, socket, stepping, BCLK, full L1I/L1D/L2/L3 cache hierarchy & associativity, all instruction sets, live per-core boost clocks, and per-core / die temperatures |
+| Graphics (GPU) | Live GPU die temperature, **Hot Spot temperature**, fan tachometer RPM & duty %, core voltage (mV), power draw & limits, graphics/SM/memory/video clocks, live VRAM bar, VRAM type (GDDR6/GDDR6X/GDDR7/HBM), bus width, VRAM vendor, bandwidth, CUDA cores, PCIe Gen/Width, VBIOS, and API limits |
+| Memory (RAM) | Visual multi-DIMM topology, channel mode (Single/Dual/Quad), brand/manufacturer, model/part number, rank (1R/2R), rated vs. configured MT/s & real bus clock, configured voltage, ECC status, physical + swap usage, and DIMM thermal sensors |
+| Storage | Physical drive brand, model, protocol (NVMe/SATA), NAND flash architecture (SLC/MLC/3D TLC/3D QLC), controller, DRAM cache, form factor, TRIM, firmware, live drive temperatures, zero-admin NVMe S.M.A.R.T. health (remaining life %, wear, spare, TBW, power-on hours, cycles, unsafe shutdowns, media errors), mounted volumes, drive benchmark, and optional `smartctl` reader |
+| Motherboard & Peripherals | Mainboard vendor/model, chipset, BIOS/UEFI, TPM, EDID attached displays (brand, model, physical diagonal size), audio devices, motherboard/VRM/chassis cooling sensors, dedicated Network page with physical NICs + live RX/TX + TCP reachability, Bluetooth, and virtualized OS driver table |
+| Thermals & Alerts | Current and session min/max/average readings grouped strictly by hardware domain, multi-sensor chart comparison (up to 4 sensors), sustained advisory thresholds, and CSV exports |
+| Stress Lab | Manual supervised CPU (Integer ALU / FP64 FMA / Cache Blend), Memory, isolated GPU compute, File I/O, and combined CPU + Memory verification checks with thermal auto-stop |
+| Frame analysis | Offline frame-time CSV analysis for displayed FPS, 1% lows, 99th-percentile frame time, and CPU/GPU busy times |
+| Reports & HUD | Text/JSON system and check reports with optional redaction, side-by-side run comparison, session CSV logging, compact/expanded layouts, and an optional always-on-top floating HUD |
 
-Hardware coverage depends on OS, drivers, permissions and physical sensors. See [platform compatibility](docs/COMPATIBILITY.md).
+Hardware coverage depends on OS, drivers, permissions, and physical sensors. Missing sensors are shown honestly as unavailable rather than invented. See [platform compatibility](docs/COMPATIBILITY.md).
 
 ## Get started
 
-No account or cloud service is required for the desktop application. No stress check starts automatically.
+No account or cloud service is required. No stress check starts automatically.
 
-Download a published package from [GitHub Releases](https://github.com/loktoto/All-in-one-monitor-testing-hub/releases), or build the current checkout below. Each release lists the source revision, available platforms and signing status.
+Download a published package from [GitHub Releases](https://github.com/loktoto/All-in-one-monitor-testing-hub/releases), or build directly from source below.
 
 ### Build from source
 
@@ -75,10 +75,10 @@ cargo run --release --locked
 
 ### First session
 
-1. Open Overview and let the readings update; check for unavailable or stale values.
-2. Explore CPU, GPU, Memory, Storage and Thermals. Set a sampling interval.
-3. If needed, run a short manual check in Stress Lab, supervise it and stop if the system behaves abnormally.
-4. Export a report or CSV; redact private identifiers before sharing.
+1. Open **Overview** and let the hardware-grouped sensor tree and vitals populate.
+2. Inspect **CPU**, **GPU**, **Memory**, **Storage**, **Board**, **Network**, and **Thermals** for full per-component specifications and live telemetry.
+3. If needed, run a short manually supervised check in **Stress Lab** and stop anytime with `Esc`.
+4. Export a redacted system report, check summary, or telemetry CSV from **Reports** or **Thermals**.
 
 [Full user guide](docs/USER_GUIDE.md) · [Platform limitations](docs/COMPATIBILITY.md)
 
@@ -86,14 +86,14 @@ cargo run --release --locked
 
 ```mermaid
 flowchart LR
- A[Local OS and hardware providers] --> B[Telemetry and inventory]
- B --> C[Desktop UI / history / alerts]
- D[User-selected manual check] --> E[Bounded test worker]
+ A[Local OS, CPUID, NVAPI/NVML & Storage IOCTL] --> B[Hardware-Domain Telemetry & Specs]
+ B --> C[Carbon Desktop UI / History / Alerts]
+ D[User-Selected Manual Check] --> E[Bounded Verification Worker]
  E --> C
- C --> F[Local reports and CSV]
+ C --> F[Local Reports & CSV Exports]
 ```
 
-The native Rust/egui desktop app reads supported OS and driver interfaces, keeps telemetry snapshots and session history, and runs user-selected checks separately from monitoring. No online account or cloud upload is required. Optional local sensor feeds and explicitly requested TCP checks are documented in the manual.
+The native Rust/egui desktop application reads documented local OS, CPUID, GPU driver, and storage interfaces directly, classifies every reading under its owning hardware domain, and runs optional user-initiated stability checks separately from telemetry.
 
 ## Documentation
 
@@ -103,21 +103,20 @@ The native Rust/egui desktop app reads supported OS and driver interfaces, keeps
 | Check platform support | [Compatibility](docs/COMPATIBILITY.md) |
 | Build or contribute | [Development](docs/DEVELOPMENT.md) · [Contributing](CONTRIBUTING.md) |
 | Understand validation | [Testing and release status](docs/TESTING.md) |
-| Browse the code | [Source](https://github.com/loktoto/All-in-one-monitor-testing-hub) · [Architecture](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/main/docs/architecture.md) |
-| Read the research | [Reference study](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/docs/reference-study.md) · [Competitor coverage](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/docs/research/06-competitor-coverage.md) |
+| Browse the code | [Source](https://github.com/loktoto/All-in-one-monitor-testing-hub) · [Architecture](docs/architecture.md) |
 | Report a bug or request a feature | [Issues](https://github.com/loktoto/All-in-one-monitor-testing-hub/issues/new/choose) |
 | Report a security concern | [Security](SECURITY.md) |
 
 ## Support the project
 
-If Hardware Hub helps you, consider a star, feedback, translation, code contribution or voluntary donation.
+If Hardware Hub helps you, consider a star, feedback, translation, code contribution, or voluntary donation.
 
-☕ **[Buy me a coffee](docs/support/README.md)** — PayMe, FPS, Binance Pay and network-specific cryptocurrency. Donations do not unlock features.
+☕ **[Buy me a coffee](docs/support/README.md)** — PayMe, FPS, Binance Pay, and network-specific cryptocurrency. Donations do not unlock features.
 
 [Star on GitHub](https://github.com/loktoto/All-in-one-monitor-testing-hub) · [Contribute](CONTRIBUTING.md)
 
 ## Safety and privacy
 
-Stress tests can generate heat, increase power usage or cause instability; storage workloads consume write endurance. Supervise checks and stop if necessary. Optional thermal auto-stop depends on available readings and is not hardware protection. A passing check is not a certification. Reports may contain hardware IDs, paths or device names; review and redact before publishing. No raw-disk writes are part of the owned-file check.
+Stress tests generate heat, increase power usage, and can reveal system instability; storage benchmarks and write tests consume flash write endurance. Supervise checks and stop immediately if temperatures or system behavior are abnormal. Optional thermal auto-stop relies on reported readings and is not a substitute for firmware hardware protection. Reports may contain hardware IDs, serial numbers, or file paths; keep redaction enabled before sharing.
 
 [MIT License](LICENSE) · [Project status](docs/TESTING.md) · [Community conduct](CODE_OF_CONDUCT.md) · [Release process](docs/RELEASING.md) · [Documentation index](docs/README.md)

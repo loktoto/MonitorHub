@@ -1,14 +1,16 @@
-//! Hardware Dive workspace: CPU-Z, GPU-Z, CrystalDiskInfo, Memory DIMMs,
-//! Motherboard/EDID Displays, Network, Bluetooth, Drivers, and System Summary.
+//! Hardware Dive workspace: Processor, Graphics, Memory DIMMs, Storage & NAND/SMART,
+//! Motherboard/EDID Displays/Audio, Network Adapters, Bluetooth, Drivers, and System Summary.
 
 use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
-use eframe::egui::{self, CornerRadius, RichText, Stroke};
+use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
 use hardware_hub::{
-    diskbench, netcheck, smart,
-    specs::{self, SystemSpecs},
+    diskbench, netcheck,
+    sensors::win_storage::DriveLiveHealth,
+    smart,
+    specs::{self, DriveSpec, SystemSpecs},
     stress::Kind,
-    telemetry::Snapshot,
+    telemetry::{GpuTelemetry, HardwareDomain, Snapshot},
 };
 use std::{
     sync::{atomic::Ordering, Arc},
@@ -20,6 +22,80 @@ pub(crate) enum SmartUpdate {
     Read(String, Result<smart::SmartReport, String>),
 }
 
+fn kpi_pod(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: Color32) {
+    let f = egui::Frame::NONE
+        .fill(INPUT)
+        .stroke(Stroke::new(1.0_f32, BORDER))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(egui::Margin::symmetric(9, 7));
+    f.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new(label).size(9.0).strong().color(MUTED));
+        ui.add_space(1.0);
+        ui.label(
+            RichText::new(value)
+                .monospace()
+                .size(14.5)
+                .strong()
+                .color(color),
+        );
+        if !sub.is_empty() {
+            ui.label(RichText::new(sub).size(9.5).color(TEXT_DIM));
+        }
+    });
+}
+
+fn format_hours_with_days(hours: u64) -> String {
+    let days = hours / 24;
+    if days > 0 {
+        format!("{hours} h ({days} d)")
+    } else {
+        format!("{hours} h")
+    }
+}
+
+fn match_live_health<'a>(
+    drive: &'a DriveSpec,
+    live: &'a [DriveLiveHealth],
+) -> Option<&'a DriveLiveHealth> {
+    if let Some(idx) = drive.device_index {
+        if let Some(found) = live.iter().find(|h| h.device_index == idx) {
+            return Some(found);
+        }
+    }
+    if !drive.serial.is_empty() {
+        let sn = drive.serial.trim();
+        if let Some(found) = live
+            .iter()
+            .find(|h| !h.serial.is_empty() && h.serial.trim().eq_ignore_ascii_case(sn))
+        {
+            return Some(found);
+        }
+    }
+    if !drive.model.is_empty() {
+        let mdl = drive.model.trim().to_ascii_lowercase();
+        if let Some(found) = live.iter().find(|h| {
+            let hm = h.model.trim().to_ascii_lowercase();
+            !hm.is_empty() && (hm == mdl || mdl.contains(&hm) || hm.contains(&mdl))
+        }) {
+            return Some(found);
+        }
+    }
+    drive.health.as_ref()
+}
+
+fn match_graphics_spec<'a>(
+    gpu: &GpuTelemetry,
+    specs: Option<&'a SystemSpecs>,
+) -> Option<&'a specs::GraphicsSpec> {
+    let sp = specs?;
+    let name_l = gpu.name.to_ascii_lowercase();
+    sp.graphics.iter().find(|g| {
+        let gn = g.name.to_ascii_lowercase();
+        gn == name_l || gn.contains(&name_l) || name_l.contains(&gn)
+    })
+}
+
 impl App {
     pub fn view_hardware_page(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         let specs: Option<Arc<SystemSpecs>> = self.specs.lock().ok().and_then(|held| held.clone());
@@ -28,18 +104,18 @@ impl App {
 
         match page {
             Page::Cpu => {
-                self.view_core_temperatures(ui, snapshot);
-                ui.add_space(10.0);
                 self.view_cpu_dive(ui, snapshot, specs.as_deref(), narrow);
+                ui.add_space(10.0);
+                self.view_core_temperatures(ui, snapshot);
             }
             Page::Gpu => self.view_gpu_dive(ui, snapshot, specs.as_deref(), narrow),
             Page::Memory => self.view_memory_dive(ui, snapshot, specs.as_deref(), narrow),
             Page::Storage => {
-                self.view_storage_dive(ui, snapshot, specs.as_deref());
+                self.view_storage_dive(ui, snapshot, specs.as_deref(), narrow);
                 ui.add_space(8.0);
                 self.storage_benchmark(ui, snapshot);
             }
-            Page::Motherboard => self.view_motherboard_dive(ui, specs.as_deref()),
+            Page::Motherboard => self.view_motherboard_dive(ui, snapshot, specs.as_deref()),
             Page::Drivers => self.view_drivers_dive(ui, specs.as_deref()),
             Page::Network => self.view_network_dive(ui, snapshot, specs.as_deref()),
             Page::Bluetooth => self.view_bluetooth_dive(ui, specs.as_deref()),
@@ -88,6 +164,99 @@ impl App {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn render_hardware_domain_sensors_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        id_prefix: &str,
+        title: &str,
+        subtitle: &str,
+        domain: HardwareDomain,
+        snapshot: &Snapshot,
+        include_cpu_cores: bool,
+    ) {
+        let temps: Vec<RowView<'_>> = snapshot
+            .temperatures
+            .iter()
+            .filter(|t| t.domain == domain && (include_cpu_cores || !t.cpu_core))
+            .map(RowView::from)
+            .collect();
+        let fans: Vec<RowView<'_>> = snapshot
+            .fans
+            .iter()
+            .filter(|f| f.domain == domain)
+            .map(RowView::from)
+            .collect();
+        let metrics: Vec<RowView<'_>> = snapshot
+            .metrics
+            .iter()
+            .filter(|m| m.domain == domain)
+            .map(RowView::from)
+            .collect();
+
+        if temps.is_empty() && fans.is_empty() && metrics.is_empty() {
+            return;
+        }
+
+        ui.add_space(10.0);
+        glass_card(ui, |ui| {
+            ui.set_width(ui.available_width());
+            section_title(ui, title, Some(subtitle));
+            ui.add_space(6.0);
+            if !temps.is_empty() {
+                let out = sensor_table(
+                    ui,
+                    &format!("{id_prefix}-temps"),
+                    "Temperatures",
+                    &temps,
+                    (!self.selected_temp_key.is_empty()).then_some(self.selected_temp_key.as_str()),
+                    &self.pinned_sensors,
+                    true,
+                );
+                if let Some(key) = out.clicked_key {
+                    self.selected_temp_key = key;
+                    self.focus_temperature_chart = true;
+                    self.page = Page::Thermal;
+                }
+                if let Some(key) = out.toggled_pin {
+                    self.toggle_pin_sensor(&key);
+                }
+            }
+            if !fans.is_empty() {
+                if !temps.is_empty() {
+                    ui.add_space(6.0);
+                }
+                let out = sensor_table(
+                    ui,
+                    &format!("{id_prefix}-fans"),
+                    "Cooling / Fans",
+                    &fans,
+                    None,
+                    &self.pinned_sensors,
+                    true,
+                );
+                if let Some(key) = out.toggled_pin {
+                    self.toggle_pin_sensor(&key);
+                }
+            }
+            if !metrics.is_empty() {
+                if !temps.is_empty() || !fans.is_empty() {
+                    ui.add_space(6.0);
+                }
+                sensor_table(
+                    ui,
+                    &format!("{id_prefix}-metrics"),
+                    "Power, Voltage & Clocks",
+                    &metrics,
+                    None,
+                    &self.pinned_sensors,
+                    true,
+                );
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- CPU
     fn view_cpu_dive(
         &mut self,
         ui: &mut egui::Ui,
@@ -95,7 +264,7 @@ impl App {
         specs: Option<&SystemSpecs>,
         narrow: bool,
     ) {
-        // Header identity pills (CPU-Z style)
+        // Header identity pills
         compact_glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
@@ -108,44 +277,166 @@ impl App {
                     if !sp.cpu.architecture.is_empty() {
                         mono_badge(ui, &sp.cpu.architecture, CYAN);
                     }
+                    if !sp.cpu.codename.is_empty() {
+                        mono_badge(ui, &sp.cpu.codename, ACCENT);
+                    }
+                    if !sp.cpu.lithography.is_empty() {
+                        mono_badge(ui, &sp.cpu.lithography, VIOLET);
+                    }
                     if sp.cpu.logical_cores.is_some()
                         && sp
                             .cpu
                             .physical_cores
                             .is_some_and(|p| sp.cpu.logical_cores.unwrap_or(0) > p)
                     {
-                        chip(ui, "SMT ENABLED", GREEN);
+                        chip(ui, "SMT", GREEN);
                     }
                     if let Some(true) = sp.cpu.virtualization {
                         chip(ui, "VT / VIRT", ACCENT);
                     }
+                    if let Some(true) = sp.cpu.hypervisor {
+                        chip(ui, "HYPERVISOR", MUTED);
+                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ghost_button(ui, "Export CPU-Z Report").clicked() {
+                    if ghost_button(ui, "Export System Report").clicked() {
                         self.page = Page::Reports;
                     }
                 });
             });
         });
+        ui.add_space(8.0);
+
+        // Live CPU KPI Strip
+        let valid_clocks: Vec<u64> = snapshot
+            .core_mhz
+            .iter()
+            .copied()
+            .filter(|&m| m > 0)
+            .collect();
+        let avg_mhz = (!valid_clocks.is_empty())
+            .then(|| valid_clocks.iter().sum::<u64>() / valid_clocks.len() as u64);
+        let peak_mhz = valid_clocks.iter().copied().max();
+        let cpu_temp = snapshot
+            .temperatures
+            .iter()
+            .filter(|t| t.domain == HardwareDomain::Cpu)
+            .filter_map(|t| t.celsius.map(|c| (t.label.as_str(), c)))
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        let cpu_power = snapshot
+            .metrics
+            .iter()
+            .find(|m| m.domain == HardwareDomain::Cpu && m.unit == "W")
+            .and_then(|m| m.value);
+
+        let load_val = if snapshot.cores.is_empty() || !snapshot.cpu_usage.is_finite() {
+            "—".to_owned()
+        } else {
+            format!("{:.1}%", snapshot.cpu_usage)
+        };
+        let load_sub = match specs.and_then(|sp| sp.cpu.physical_cores) {
+            Some(p) => format!("{p} Cores · {} Threads", snapshot.cores.len()),
+            None => format!("{} Logical Threads", snapshot.cores.len()),
+        };
+        let clock_val = avg_mhz
+            .or_else(|| specs.and_then(|sp| sp.cpu.current_mhz.or(sp.cpu.base_mhz)))
+            .map(clock_text)
+            .unwrap_or_else(|| "—".into());
+        let clock_sub = match (peak_mhz, specs.and_then(|sp| sp.cpu.base_mhz)) {
+            (Some(pk), Some(base)) => {
+                format!("Peak {} · Base {}", clock_text(pk), clock_text(base))
+            }
+            (Some(pk), None) => format!("Peak {}", clock_text(pk)),
+            (None, Some(base)) => format!("Base {}", clock_text(base)),
+            (None, None) => String::new(),
+        };
+        let temp_val = cpu_temp
+            .map(|(_, c)| format!("{c:.1} °C"))
+            .unwrap_or_else(|| "—".into());
+        let temp_sub = cpu_temp
+            .map(|(lbl, _)| truncate(lbl, 24))
+            .unwrap_or_else(|| "Enable sensor bridge below".into());
+        let (fourth_lbl, fourth_val, fourth_sub, fourth_col) = if let Some(w) = cpu_power {
+            (
+                "CPU POWER",
+                format!("{w:.1} W"),
+                "Live package draw".to_owned(),
+                AMBER,
+            )
+        } else if let Some(l3) = specs.and_then(|sp| sp.cpu.l3_bytes) {
+            let line = specs
+                .and_then(|sp| sp.cpu.cache_line_bytes)
+                .map(|b| format!("{b} B cache line"))
+                .unwrap_or_default();
+            ("L3 CACHE", bytes(l3), line, VIOLET)
+        } else {
+            (
+                "SOCKET",
+                specs
+                    .map(|sp| sp.cpu.socket.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("—")
+                    .to_owned(),
+                specs
+                    .and_then(|sp| sp.cpu.ext_clock_mhz)
+                    .map(|b| format!("BCLK {b} MHz"))
+                    .unwrap_or_default(),
+                CYAN,
+            )
+        };
+
+        let kpis = [
+            (
+                "CPU LOAD",
+                load_val,
+                load_sub,
+                load_color((snapshot.cpu_usage / 100.0).clamp(0.0, 1.0)),
+            ),
+            ("LIVE CLOCK (AVG)", clock_val, clock_sub, CYAN),
+            (
+                "CPU TEMPERATURE",
+                temp_val,
+                temp_sub,
+                cpu_temp.map(|(_, c)| temperature_color(c)).unwrap_or(MUTED),
+            ),
+            (fourth_lbl, fourth_val, fourth_sub, fourth_col),
+        ];
+        let kpi_cols = if narrow { 2 } else { 4 };
+        for row in kpis.chunks(kpi_cols) {
+            ui.columns(kpi_cols, |cols| {
+                for ((label, val, sub, col), col_ui) in row.iter().zip(cols) {
+                    kpi_pod(col_ui, label, val, sub, *col);
+                }
+            });
+            if narrow {
+                ui.add_space(4.0);
+            }
+        }
         ui.add_space(10.0);
 
-        // Top Bento: Identity & Caches (left) + Liquid Core Topology (right)
+        // Top Bento: Identity, Caches & Instructions (left) + Thread Activity (right)
         let draw_identity = |ui: &mut egui::Ui| {
             glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                section_title(ui, "Identity & Clocks", Some("CPU-Z style"));
+                section_title(
+                    ui,
+                    "Processor Architecture & Clocks",
+                    Some("CPUID & OS telemetry"),
+                );
                 ui.add_space(6.0);
                 match specs {
                     Some(sp) => {
                         let cpu = &sp.cpu;
                         let mut rows = Vec::new();
                         spec_row(&mut rows, "Vendor", vendor_text(&cpu.vendor));
-                        spec_row(&mut rows, "Family / description", cpu.description.as_str());
+                        spec_row(&mut rows, "Codename", cpu.codename.as_str());
+                        spec_row(&mut rows, "Lithography", cpu.lithography.as_str());
                         spec_row(&mut rows, "Socket", cpu.socket.as_str());
+                        spec_row(&mut rows, "Family / Model", cpu.description.as_str());
                         spec_row(&mut rows, "Stepping", cpu.stepping.as_str());
                         match (cpu.physical_cores, cpu.logical_cores) {
                             (Some(p), Some(l)) => {
-                                spec_row(&mut rows, "Cores / threads", format!("{p}P · {l}T"))
+                                spec_row(&mut rows, "Cores / Threads", format!("{p}P · {l}T"))
                             }
                             (None, Some(l)) => spec_row(&mut rows, "Threads", l.to_string()),
                             (Some(p), None) => spec_row(&mut rows, "Cores", p.to_string()),
@@ -161,44 +452,63 @@ impl App {
                             spec_row(&mut rows, "Base clock", clock_text(mhz));
                         }
                         if let Some(mhz) = cpu.max_mhz {
-                            spec_row(&mut rows, "Max clock", clock_text(mhz));
+                            spec_row(&mut rows, "Max rated clock", clock_text(mhz));
                         }
-                        if let Some(mhz) = cpu.current_mhz {
-                            spec_row(&mut rows, "Clock at collection", clock_text(mhz));
+                        if let Some(mhz) = avg_mhz {
+                            spec_row(&mut rows, "Live avg clock", clock_text(mhz));
                         }
-                        spec_row(
-                            &mut rows,
-                            "Live utilization",
-                            if snapshot.cores.is_empty() {
-                                "Unavailable".into()
-                            } else {
-                                format!("{:.1}%", snapshot.cpu_usage)
-                            },
-                        );
+                        if let Some(mhz) = peak_mhz {
+                            spec_row(&mut rows, "Live peak clock", clock_text(mhz));
+                        }
+                        if let Some(bclk) = cpu.ext_clock_mhz {
+                            spec_row(&mut rows, "External / BCLK", format!("{bclk} MHz"));
+                        }
+                        if let Some(mv) = cpu.rated_voltage_mv {
+                            spec_row(
+                                &mut rows,
+                                "Rated voltage",
+                                format!("{:.3} V", mv as f64 / 1000.0),
+                            );
+                        }
+                        if let Some(v) = cpu.virtualization {
+                            spec_row(
+                                &mut rows,
+                                "Virtualization",
+                                if v { "Supported / Enabled" } else { "Disabled" },
+                            );
+                        }
+                        if let Some(true) = cpu.hypervisor {
+                            spec_row(&mut rows, "Hypervisor", "Present (VBS / Hyper-V / VM)");
+                        }
                         spec_row(&mut rows, "Processor ID", cpu.processor_id.as_str());
                         spec_grid(ui, "cpu-dive-id", &rows);
 
-                        // Cache blocks row (L1 / L2 / L3)
-                        let caches: Vec<(&str, u64)> = [
-                            ("L1D", cpu.l1_data_bytes),
-                            ("L1I", cpu.l1_instruction_bytes),
-                            ("L2", cpu.l2_bytes),
-                            ("L3", cpu.l3_bytes),
+                        // Cache hierarchy cards (L1I / L1D / L2 / L3 + associativity)
+                        let caches: Vec<(&str, u64, Option<u32>)> = [
+                            ("L1I", cpu.l1_instruction_bytes, None),
+                            ("L1D", cpu.l1_data_bytes, cpu.l1d_ways),
+                            ("L2", cpu.l2_bytes, cpu.l2_ways),
+                            ("L3", cpu.l3_bytes, cpu.l3_ways),
                         ]
                         .into_iter()
-                        .filter_map(|(k, v)| v.map(|sz| (k, sz)))
+                        .filter_map(|(k, v, w)| v.map(|sz| (k, sz, w)))
                         .collect();
                         if !caches.is_empty() {
                             ui.add_space(10.0);
-                            ui.label(
-                                RichText::new("CACHE HIERARCHY")
-                                    .size(9.5)
-                                    .strong()
-                                    .color(MUTED),
-                            );
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new("CACHE HIERARCHY")
+                                        .size(9.5)
+                                        .strong()
+                                        .color(MUTED),
+                                );
+                                if let Some(line) = cpu.cache_line_bytes {
+                                    mono_badge(ui, &format!("{line} B line"), MUTED);
+                                }
+                            });
                             ui.add_space(4.0);
                             ui.columns(caches.len(), |cols| {
-                                for (i, (label, sz)) in caches.iter().enumerate() {
+                                for (i, (label, sz, ways)) in caches.iter().enumerate() {
                                     let f = egui::Frame::NONE
                                         .fill(INPUT)
                                         .stroke(Stroke::new(1.0_f32, BORDER))
@@ -216,6 +526,14 @@ impl App {
                                                 .strong()
                                                 .color(TEXT),
                                         );
+                                        if let Some(w) = ways {
+                                            ui.label(
+                                                RichText::new(format!("{w}-way"))
+                                                    .monospace()
+                                                    .size(9.0)
+                                                    .color(MUTED),
+                                            );
+                                        }
                                     });
                                 }
                             });
@@ -230,11 +548,8 @@ impl App {
                             );
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
-                                for flag in cpu
-                                    .instructions
-                                    .split([',', ' '])
-                                    .filter(|s| !s.is_empty())
-                                    .take(16)
+                                for flag in
+                                    cpu.instructions.split([',', ' ']).filter(|s| !s.is_empty())
                                 {
                                     mono_badge(ui, flag.trim(), TEXT_DIM);
                                 }
@@ -297,115 +612,490 @@ impl App {
             });
         }
 
-        // Quick preview of Memory Slots & Storage right below on Desktop (Nano Banana layout)
-        if let Some(sp) = specs {
-            if !narrow && !sp.memory.modules.is_empty() {
-                ui.add_space(10.0);
-                glass_card(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        section_title(
-                            ui,
-                            "Memory Slots Preview",
-                            Some("click Memory for full DIMM specs"),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .link(RichText::new("Open Memory >").size(10.5).color(VIOLET))
-                                .clicked()
-                            {
-                                self.page = Page::Memory;
-                            }
-                        });
-                    });
-                    ui.add_space(6.0);
-                    memory_slots_view(ui, &sp.memory, false);
-                });
-            }
-        }
+        // Additional CPU domain non-core sensors (Package temp, CPU fans, Vcore, Package Power)
+        self.render_hardware_domain_sensors_card(
+            ui,
+            "cpu-domain-extra",
+            "CPU Package, Cooling & Electrical Sensors",
+            "CPU-owned telemetry channels",
+            HardwareDomain::Cpu,
+            snapshot,
+            false,
+        );
     }
 
+    // ---------------------------------------------------------------- GPU
     fn view_gpu_dive(
         &mut self,
         ui: &mut egui::Ui,
         snapshot: &Snapshot,
         specs: Option<&SystemSpecs>,
-        _narrow: bool,
+        narrow: bool,
     ) {
-        glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                section_title(
-                    ui,
-                    "Graphics Adapters",
-                    Some("wgpu devices + OS profile + NVML"),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    mono_badge(ui, &snapshot.gpu_backend, CYAN);
-                });
-            });
-            ui.add_space(8.0);
-            if snapshot.gpus.is_empty() {
-                empty_note(ui, "No graphics adapter reported.");
-            } else {
-                for gpu in &snapshot.gpus {
-                    let f = egui::Frame::NONE
-                        .fill(INPUT)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(CornerRadius::same(9))
-                        .inner_margin(egui::Margin::same(10));
-                    f.show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(&gpu.name).size(12.5).strong().color(TEXT));
-                            if gpu.detail.contains("software") {
-                                chip(ui, "SOFTWARE", AMBER);
+        if !snapshot.gpu_telemetry.is_empty() {
+            for (idx, gpu) in snapshot.gpu_telemetry.iter().enumerate() {
+                let os_spec = match_graphics_spec(gpu, specs);
+                glass_card(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    // Header row
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(&gpu.name).size(14.5).strong().color(TEXT));
+                        if gpu.software {
+                            chip(ui, "SOFTWARE", AMBER);
+                        } else {
+                            chip(ui, "HARDWARE", GREEN);
+                        }
+                        if !gpu.architecture.is_empty() {
+                            mono_badge(ui, &gpu.architecture, ACCENT);
+                        }
+                        if !gpu.backend.is_empty() {
+                            mono_badge(ui, &gpu.backend, CYAN);
+                        }
+                        if !gpu.pstate.is_empty() {
+                            mono_badge(ui, &gpu.pstate, VIOLET);
+                        }
+                        for reason in &gpu.throttle_reasons {
+                            let col = if reason.contains("Thermal") || reason.contains("Slowdown") {
+                                RED
+                            } else if reason.contains("Power") {
+                                AMBER
                             } else {
-                                chip(ui, "HARDWARE", GREEN);
+                                MUTED
+                            };
+                            mono_badge(ui, reason, col);
+                        }
+                    });
+                    ui.add_space(8.0);
+
+                    // 5 Live KPI Pods: Core Temp, Hot Spot Temp, GPU Load, Power & Voltage, Fan RPM
+                    let core_str = gpu
+                        .temp_core_c
+                        .map(|c| format!("{c:.1} °C"))
+                        .unwrap_or_else(|| "—".into());
+                    let core_sub = gpu
+                        .temp_slowdown_c
+                        .map(|s| format!("Slowdown {s} °C"))
+                        .unwrap_or_default();
+
+                    let hs_str = gpu
+                        .temp_hotspot_c
+                        .map(|c| format!("{c:.1} °C"))
+                        .unwrap_or_else(|| "—".into());
+                    let hs_sub = match (gpu.temp_core_c, gpu.temp_hotspot_c) {
+                        (Some(core), Some(hs)) => format!("Δ {:+.1} °C vs core", hs - core),
+                        (_, Some(_)) => "Junction sensor".into(),
+                        _ => "Not exposed".into(),
+                    };
+
+                    let load_str = gpu
+                        .util_gpu_pct
+                        .map(|u| format!("{u}%"))
+                        .unwrap_or_else(|| "—".into());
+                    let mut load_parts = Vec::new();
+                    if let Some(m) = gpu.util_memory_pct {
+                        load_parts.push(format!("Mem {m}%"));
+                    }
+                    if let Some(e) = gpu.util_encoder_pct {
+                        load_parts.push(format!("Enc {e}%"));
+                    }
+                    if let Some(d) = gpu.util_decoder_pct {
+                        load_parts.push(format!("Dec {d}%"));
+                    }
+                    let load_sub = load_parts.join(" · ");
+
+                    let pwr_str = gpu
+                        .power_draw_w
+                        .map(|w| format!("{w:.1} W"))
+                        .unwrap_or_else(|| "—".into());
+                    let mut pwr_parts = Vec::new();
+                    if let Some(lim) = gpu.power_limit_w {
+                        pwr_parts.push(format!("Lim {lim:.0} W"));
+                    }
+                    if let Some(mv) = gpu.voltage_mv {
+                        pwr_parts.push(format!("{mv:.0} mV"));
+                    }
+                    let pwr_sub = pwr_parts.join(" · ");
+
+                    let primary_fan = gpu.fans.first();
+                    let fan_str = match primary_fan {
+                        Some(f) if f.rpm.is_some() => format!("{} RPM", f.rpm.unwrap()),
+                        Some(f) if f.duty_pct.is_some() => format!("{}%", f.duty_pct.unwrap()),
+                        _ => "—".into(),
+                    };
+                    let fan_sub = match primary_fan {
+                        Some(f) => {
+                            let mut fp = Vec::new();
+                            if let Some(pct) = f.duty_pct {
+                                fp.push(format!("{pct}% duty"));
+                            }
+                            if gpu.fans.len() > 1 {
+                                fp.push(format!("{} fans", gpu.fans.len()));
+                            }
+                            fp.join(" · ")
+                        }
+                        None => String::new(),
+                    };
+
+                    let gpu_kpis = [
+                        (
+                            "GPU DIE TEMP",
+                            core_str,
+                            core_sub,
+                            gpu.temp_core_c.map(temperature_color).unwrap_or(MUTED),
+                        ),
+                        (
+                            "HOT SPOT TEMP",
+                            hs_str,
+                            hs_sub,
+                            gpu.temp_hotspot_c.map(temperature_color).unwrap_or(MUTED),
+                        ),
+                        (
+                            "GPU LOAD",
+                            load_str,
+                            load_sub,
+                            gpu.util_gpu_pct
+                                .map(|u| load_color(u as f32 / 100.0))
+                                .unwrap_or(MUTED),
+                        ),
+                        ("POWER & VOLT", pwr_str, pwr_sub, AMBER),
+                        ("FAN SPEED", fan_str, fan_sub, CYAN),
+                    ];
+                    let cols = if narrow { 2 } else { 5 };
+                    for row in gpu_kpis.chunks(cols) {
+                        ui.columns(row.len(), |col_uis| {
+                            for ((lbl, val, sub, col), col_ui) in row.iter().zip(col_uis) {
+                                kpi_pod(col_ui, lbl, val, sub, *col);
                             }
                         });
-                        ui.label(
-                            RichText::new(&gpu.detail)
-                                .monospace()
-                                .size(10.5)
-                                .color(MUTED),
-                        );
-                    });
-                    ui.add_space(6.0);
-                }
-            }
+                        if narrow {
+                            ui.add_space(4.0);
+                        }
+                    }
 
-            if let Some(sp) = specs {
-                for (index, gpu) in sp.graphics.iter().enumerate() {
+                    // Live VRAM usage bar + memory architecture badges
+                    if let Some(total) = gpu.vram_total_bytes.filter(|&v| v > 0) {
+                        ui.add_space(10.0);
+                        let used = gpu.vram_used_bytes.unwrap_or(0);
+                        let frac = (used as f32 / total as f32).clamp(0.0, 1.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("VRAM").size(9.5).strong().color(MUTED));
+                            if let Some(u) = gpu.vram_used_bytes {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{:.2} / {:.2} GiB ({:.0}%)",
+                                        gib(u),
+                                        gib(total),
+                                        frac * 100.0
+                                    ))
+                                    .monospace()
+                                    .size(12.0)
+                                    .strong()
+                                    .color(TEXT),
+                                );
+                            } else {
+                                ui.label(
+                                    RichText::new(format!("{:.2} GiB Dedicated", gib(total)))
+                                        .monospace()
+                                        .size(12.0)
+                                        .strong()
+                                        .color(TEXT),
+                                );
+                            }
+                            if !gpu.vram_type.is_empty() {
+                                mono_badge(ui, &gpu.vram_type, CYAN);
+                            }
+                            if let Some(bw) = gpu.vram_bus_width {
+                                mono_badge(ui, &format!("{bw}-bit"), VIOLET);
+                            }
+                            if !gpu.vram_vendor.is_empty() {
+                                mono_badge(ui, &gpu.vram_vendor, ACCENT);
+                            }
+                            if let Some(gbps) = gpu.vram_bandwidth_gbps {
+                                mono_badge(ui, &format!("{gbps:.0} GB/s"), TEXT_DIM);
+                            }
+                            if let Some(cores) = gpu.cuda_cores {
+                                mono_badge(ui, &format!("{cores} CUDA Cores"), GREEN);
+                            }
+                        });
+                        if gpu.vram_used_bytes.is_some() {
+                            ui.add_space(4.0);
+                            bar(
+                                ui,
+                                &format!("gpu-vram-{idx}"),
+                                frac,
+                                if frac > 0.9 { AMBER } else { CYAN },
+                                6.0,
+                            );
+                        }
+                    }
+
+                    // Detailed 2-column Specs + Live Clocks/Link/Power grid
                     ui.add_space(10.0);
+                    let mut left_rows = Vec::new();
+                    if let Some(sp) = os_spec {
+                        spec_row(&mut left_rows, "Vendor", sp.vendor.as_str());
+                    }
+                    spec_row(&mut left_rows, "Architecture", gpu.architecture.as_str());
+                    if let Some(cores) = gpu.cuda_cores {
+                        let compute = if gpu.cuda_compute.is_empty() {
+                            cores.to_string()
+                        } else {
+                            format!("{cores} (Compute {})", gpu.cuda_compute)
+                        };
+                        spec_row(&mut left_rows, "CUDA / Shaders", compute);
+                    } else if !gpu.cuda_compute.is_empty() {
+                        spec_row(
+                            &mut left_rows,
+                            "Compute capability",
+                            gpu.cuda_compute.as_str(),
+                        );
+                    }
+                    if gpu.vendor_id != 0 || gpu.device_id != 0 {
+                        spec_row(
+                            &mut left_rows,
+                            "PCI Vendor:Device",
+                            format!("{:#06x}:{:#06x}", gpu.vendor_id, gpu.device_id),
+                        );
+                    }
+                    spec_row(&mut left_rows, "PCI Bus ID", gpu.pci_bus_id.as_str());
+                    if let (Some(gen), Some(w)) = (gpu.pcie_gen_current, gpu.pcie_width_current) {
+                        let pcie = match (gpu.pcie_gen_max, gpu.pcie_width_max) {
+                            (Some(mg), Some(mw)) => format!("Gen {gen} x{w} (Max Gen {mg} x{mw})"),
+                            _ => format!("Gen {gen} x{w}"),
+                        };
+                        spec_row(&mut left_rows, "PCIe Link", pcie);
+                    }
+                    if !gpu.vram_type.is_empty()
+                        || gpu.vram_bus_width.is_some()
+                        || !gpu.vram_vendor.is_empty()
+                    {
+                        let mut vspec = Vec::new();
+                        if !gpu.vram_type.is_empty() {
+                            vspec.push(gpu.vram_type.clone());
+                        }
+                        if let Some(bw) = gpu.vram_bus_width {
+                            vspec.push(format!("{bw}-bit"));
+                        }
+                        if !gpu.vram_vendor.is_empty() {
+                            vspec.push(gpu.vram_vendor.clone());
+                        }
+                        if let Some(gbps) = gpu.vram_bandwidth_gbps {
+                            vspec.push(format!("{gbps:.1} GB/s"));
+                        }
+                        spec_row(&mut left_rows, "VRAM Specs", vspec.join(" · "));
+                    }
+                    if let Some(free) = gpu.vram_free_bytes {
+                        spec_row(&mut left_rows, "VRAM Free", format!("{:.2} GiB", gib(free)));
+                    }
+                    if let Some(shared) = gpu.shared_memory_bytes {
+                        spec_row(
+                            &mut left_rows,
+                            "Shared Memory",
+                            format!("{:.2} GiB", gib(shared)),
+                        );
+                    }
+                    let drv = if !gpu.driver_version.is_empty() {
+                        gpu.driver_version.as_str()
+                    } else {
+                        os_spec.map_or("", |s| s.driver.as_str())
+                    };
+                    if let Some(sp) = os_spec.filter(|s| !s.driver_date.is_empty()) {
+                        spec_row(
+                            &mut left_rows,
+                            "Driver",
+                            format!("{drv} ({})", sp.driver_date),
+                        );
+                    } else {
+                        spec_row(&mut left_rows, "Driver", drv);
+                    }
+                    let vbios = if !gpu.vbios_version.is_empty() {
+                        gpu.vbios_version.as_str()
+                    } else {
+                        os_spec.map_or("", |s| s.bios.as_str())
+                    };
+                    if let Some(sp) = os_spec.filter(|s| !s.bios_date.is_empty()) {
+                        spec_row(
+                            &mut left_rows,
+                            "Video BIOS",
+                            format!("{vbios} ({})", sp.bios_date),
+                        );
+                    } else {
+                        spec_row(&mut left_rows, "Video BIOS", vbios);
+                    }
+                    if let Some(sp) = os_spec {
+                        spec_row(&mut left_rows, "Display mode", sp.current_mode.as_str());
+                        spec_row(&mut left_rows, "Refresh rate", sp.refresh.as_str());
+                        spec_row(&mut left_rows, "Status", sp.status.as_str());
+                    }
+
+                    let mut right_rows = Vec::new();
+                    if let Some(clk) = gpu.clock_graphics_mhz {
+                        let s = match gpu.clock_max_graphics_mhz {
+                            Some(max) => format!("{clk} MHz (Max {max} MHz)"),
+                            None => format!("{clk} MHz"),
+                        };
+                        spec_row(&mut right_rows, "Graphics clock", s);
+                    }
+                    if let Some(clk) = gpu.clock_sm_mhz {
+                        spec_row(&mut right_rows, "SM clock", format!("{clk} MHz"));
+                    }
+                    if let Some(clk) = gpu.clock_memory_mhz {
+                        let s = match gpu.clock_max_memory_mhz {
+                            Some(max) => format!("{clk} MHz (Max {max} MHz)"),
+                            None => format!("{clk} MHz"),
+                        };
+                        spec_row(&mut right_rows, "Memory clock", s);
+                    }
+                    if let Some(clk) = gpu.clock_video_mhz {
+                        spec_row(&mut right_rows, "Video clock", format!("{clk} MHz"));
+                    }
+                    if let Some(mv) = gpu.voltage_mv {
+                        spec_row(
+                            &mut right_rows,
+                            "Core voltage",
+                            format!("{mv:.1} mV ({:.3} V)", mv / 1000.0),
+                        );
+                    }
+                    if let Some(w) = gpu.power_draw_w {
+                        let mut p = format!("{w:.1} W");
+                        if let Some(lim) = gpu.power_limit_w {
+                            p.push_str(&format!(" / {lim:.0} W limit"));
+                        }
+                        if let Some(def) = gpu.power_default_limit_w {
+                            p.push_str(&format!(" (default {def:.0} W)"));
+                        }
+                        spec_row(&mut right_rows, "Power draw", p);
+                    }
+                    if let Some(mc) = gpu.temp_memory_c {
+                        spec_row(&mut right_rows, "Memory temp", format!("{mc:.1} °C"));
+                    }
+                    if let (Some(slow), Some(shut)) = (gpu.temp_slowdown_c, gpu.temp_shutdown_c) {
+                        spec_row(
+                            &mut right_rows,
+                            "Thermal limits",
+                            format!("Slowdown {slow} °C · Shutdown {shut} °C"),
+                        );
+                    }
+                    if let (Some(tx), Some(rx)) = (gpu.pcie_tx_kbps, gpu.pcie_rx_kbps) {
+                        spec_row(
+                            &mut right_rows,
+                            "PCIe traffic",
+                            format!("TX {tx} KB/s · RX {rx} KB/s"),
+                        );
+                    }
+                    for fan in &gpu.fans {
+                        let desc = match (fan.rpm, fan.duty_pct) {
+                            (Some(r), Some(p)) => format!("{r} RPM ({p}%)"),
+                            (Some(r), None) => format!("{r} RPM"),
+                            (None, Some(p)) => format!("{p}%"),
+                            (None, None) => continue,
+                        };
+                        spec_row(&mut right_rows, format!("Fan {}", fan.index + 1), desc);
+                    }
+
+                    if narrow || right_rows.is_empty() {
+                        left_rows.extend(right_rows);
+                        spec_grid(ui, &format!("gpu-tel-all-{idx}"), &left_rows);
+                    } else {
+                        ui.columns(2, |cols| {
+                            spec_grid(&mut cols[0], &format!("gpu-tel-l-{idx}"), &left_rows);
+                            spec_grid(&mut cols[1], &format!("gpu-tel-r-{idx}"), &right_rows);
+                        });
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        } else {
+            // Fallback for platforms/GPUs without structured NVML/NVAPI telemetry
+            glass_card(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
                     section_title(
                         ui,
-                        &format!("Adapter {} · {}", index + 1, gpu.name),
-                        Some("OS driver & BIOS"),
+                        "Graphics Adapters",
+                        Some("wgpu devices & OS graphics profile"),
                     );
-                    let mut rows = Vec::new();
-                    spec_row(&mut rows, "Vendor", gpu.vendor.as_str());
-                    spec_row(&mut rows, "Chipset", gpu.chipset.as_str());
-                    spec_row(&mut rows, "PCI vendor:device", gpu.device_id.as_str());
-                    spec_row(&mut rows, "Bus location", gpu.bus.as_str());
-                    if let Some(vram) = gpu.vram_bytes {
-                        spec_row(&mut rows, "Dedicated memory", decimal_bytes(vram));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        mono_badge(ui, &snapshot.gpu_backend, CYAN);
+                    });
+                });
+                ui.add_space(8.0);
+                if snapshot.gpus.is_empty() {
+                    empty_note(ui, "No graphics adapter reported.");
+                } else {
+                    for gpu in &snapshot.gpus {
+                        let f = egui::Frame::NONE
+                            .fill(INPUT)
+                            .stroke(Stroke::new(1.0_f32, BORDER))
+                            .corner_radius(CornerRadius::same(9))
+                            .inner_margin(egui::Margin::same(10));
+                        f.show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&gpu.name).size(12.5).strong().color(TEXT));
+                                if gpu.detail.contains("software") {
+                                    chip(ui, "SOFTWARE", AMBER);
+                                } else {
+                                    chip(ui, "HARDWARE", GREEN);
+                                }
+                            });
+                            ui.label(
+                                RichText::new(&gpu.detail)
+                                    .monospace()
+                                    .size(10.5)
+                                    .color(MUTED),
+                            );
+                        });
+                        ui.add_space(6.0);
                     }
-                    spec_row(&mut rows, "Driver", gpu.driver.as_str());
-                    spec_row(&mut rows, "Driver date", gpu.driver_date.as_str());
-                    spec_row(&mut rows, "Video BIOS", gpu.bios.as_str());
-                    spec_row(&mut rows, "BIOS date", gpu.bios_date.as_str());
-                    spec_row(&mut rows, "Display mode", gpu.current_mode.as_str());
-                    spec_row(&mut rows, "Refresh rate", gpu.refresh.as_str());
-                    spec_row(&mut rows, "Status", gpu.status.as_str());
-                    spec_grid(ui, &format!("gpu-spec-{index}"), &rows);
                 }
-            }
+                if let Some(sp) = specs {
+                    for (index, gpu) in sp.graphics.iter().enumerate() {
+                        ui.add_space(8.0);
+                        section_title(
+                            ui,
+                            &format!("Adapter {} · {}", index + 1, gpu.name),
+                            Some("OS driver & BIOS"),
+                        );
+                        let mut rows = Vec::new();
+                        spec_row(&mut rows, "Vendor", gpu.vendor.as_str());
+                        spec_row(&mut rows, "Chipset", gpu.chipset.as_str());
+                        spec_row(&mut rows, "PCI vendor:device", gpu.device_id.as_str());
+                        spec_row(&mut rows, "Bus location", gpu.bus.as_str());
+                        if let Some(vram) = gpu.vram_bytes {
+                            spec_row(&mut rows, "Dedicated memory", decimal_bytes(vram));
+                        }
+                        spec_row(&mut rows, "Driver", gpu.driver.as_str());
+                        spec_row(&mut rows, "Driver date", gpu.driver_date.as_str());
+                        spec_row(&mut rows, "Video BIOS", gpu.bios.as_str());
+                        spec_row(&mut rows, "BIOS date", gpu.bios_date.as_str());
+                        spec_row(&mut rows, "Display mode", gpu.current_mode.as_str());
+                        spec_row(&mut rows, "Refresh rate", gpu.refresh.as_str());
+                        spec_row(&mut rows, "Status", gpu.status.as_str());
+                        spec_grid(ui, &format!("gpu-spec-{index}"), &rows);
+                    }
+                }
+            });
+        }
 
+        // Dedicated GPU Sensors card (Core temp, Hot Spot temp, Fans, Power, Voltage, Clocks)
+        self.render_hardware_domain_sensors_card(
+            ui,
+            "gpu-domain",
+            "GPU Sensors",
+            "Core, Hot Spot, cooling, power & clocks · click a temperature to plot",
+            HardwareDomain::Gpu,
+            snapshot,
+            true,
+        );
+
+        // API Capabilities & Frame Analysis shortcut
+        ui.add_space(10.0);
+        glass_card(ui, |ui| {
+            ui.set_width(ui.available_width());
             if !snapshot.adapters.is_empty() {
-                ui.add_space(10.0);
-                egui::CollapsingHeader::new("wgpu API Capabilities & Limits")
-                    .default_open(true)
+                egui::CollapsingHeader::new("Graphics API Capabilities & Limits")
+                    .default_open(snapshot.gpu_telemetry.is_empty())
                     .show(ui, |ui| {
                         let mut rows = Vec::new();
                         for (index, adapter) in snapshot.adapters.iter().enumerate() {
@@ -448,14 +1138,15 @@ impl App {
                         }
                         spec_grid(ui, "gpu-caps", &rows);
                     });
+                ui.add_space(6.0);
             }
-            ui.add_space(6.0);
             if ghost_button(ui, "Open Frame Analysis").clicked() {
                 self.page = Page::Frames;
             }
         });
     }
 
+    // ---------------------------------------------------------------- Memory
     fn view_memory_dive(
         &mut self,
         ui: &mut egui::Ui,
@@ -463,12 +1154,79 @@ impl App {
         specs: Option<&SystemSpecs>,
         narrow: bool,
     ) {
+        // KPI Summary strip
+        let total_val = specs
+            .and_then(|sp| sp.memory.total_bytes)
+            .map(ram_size_text)
+            .or_else(|| {
+                (snapshot.memory_total > 0)
+                    .then(|| format!("{:.1} GiB", gib(snapshot.memory_total)))
+            })
+            .unwrap_or_else(|| "—".into());
+        let channel_val = specs
+            .map(|sp| sp.memory.channel_mode.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("—")
+            .to_owned();
+        let speed_mt = specs
+            .and_then(|sp| sp.memory.modules.first())
+            .and_then(|m| m.configured_mhz.or(m.speed_mhz));
+        let speed_val = speed_mt
+            .map(|s| format!("{s} MT/s"))
+            .unwrap_or_else(|| "—".into());
+        let speed_sub = speed_mt
+            .map(|s| format!("{} MHz real bus clock", s / 2))
+            .unwrap_or_default();
+        let slots_val = match specs.map(|sp| (sp.memory.slots_used, sp.memory.slots_total)) {
+            Some((Some(u), Some(t))) => format!("{u} / {t} DIMMs"),
+            _ => specs
+                .filter(|sp| !sp.memory.modules.is_empty())
+                .map(|sp| format!("{} Modules", sp.memory.modules.len()))
+                .unwrap_or_else(|| "Unified".into()),
+        };
+        let ecc_sub = match specs.and_then(|sp| sp.memory.ecc) {
+            Some(true) => "ECC Enabled".to_owned(),
+            Some(false) => "Non-ECC".to_owned(),
+            None => String::new(),
+        };
+        let used_sub = if snapshot.memory_total > 0 {
+            format!("{:.1} GiB available", gib(snapshot.memory_available))
+        } else {
+            String::new()
+        };
+        let mem_kpis = [
+            ("INSTALLED RAM", total_val, used_sub, VIOLET),
+            (
+                "CHANNEL MODE",
+                channel_val,
+                specs
+                    .and_then(|sp| sp.memory.modules.first())
+                    .map(|m| m.kind.clone())
+                    .unwrap_or_default(),
+                CYAN,
+            ),
+            ("MEMORY SPEED", speed_val, speed_sub, ACCENT),
+            ("SLOTS & ECC", slots_val, ecc_sub, GREEN),
+        ];
+        let cols = if narrow { 2 } else { 4 };
+        for row in mem_kpis.chunks(cols) {
+            ui.columns(cols, |col_uis| {
+                for ((lbl, val, sub, col), col_ui) in row.iter().zip(col_uis) {
+                    kpi_pod(col_ui, lbl, val, sub, *col);
+                }
+            });
+            if narrow {
+                ui.add_space(4.0);
+            }
+        }
+        ui.add_space(10.0);
+
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
                 "Memory Usage & DIMM Topology",
-                Some("scalable 1–16+ slots & unified memory"),
+                Some("Physical RAM, pagefile & per-DIMM SMBIOS specifications"),
             );
             ui.add_space(6.0);
             if snapshot.memory_total == 0 {
@@ -502,7 +1260,50 @@ impl App {
                 });
                 ui.add_space(4.0);
                 bar(ui, "mem-dive", frac, VIOLET, 7.0);
+
+                if snapshot.swap_total > 0 {
+                    let sfrac =
+                        (snapshot.swap_used as f32 / snapshot.swap_total as f32).clamp(0.0, 1.0);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "Swap / Pagefile: {:.1} / {:.1} GiB ({:.0}%)",
+                                gib(snapshot.swap_used),
+                                gib(snapshot.swap_total),
+                                sfrac * 100.0
+                            ))
+                            .monospace()
+                            .size(11.0)
+                            .color(TEXT_DIM),
+                        );
+                    });
+                    bar(ui, "mem-swap", sfrac, CYAN, 4.5);
+                }
             }
+
+            ui.add_space(8.0);
+            egui::CollapsingHeader::new("Recent memory history")
+                .default_open(false)
+                .show(ui, |ui| {
+                    telemetry_canvas(
+                        ui,
+                        "mem-dive-hist-canvas",
+                        96.0,
+                        &self.history,
+                        self.history_gap(),
+                        (0.0, 100.0),
+                        "%",
+                        None,
+                        &[TelemetrySeries {
+                            name: "RAM",
+                            color: VIOLET,
+                            fill_alpha: 54,
+                            read: &|s| s.memory,
+                        }],
+                    );
+                });
+
             ui.add_space(10.0);
             match specs {
                 Some(sp) => {
@@ -513,22 +1314,38 @@ impl App {
                             .default_open(sp.memory.modules.len() <= 4)
                             .show(ui, |ui| {
                                 for (index, module) in sp.memory.modules.iter().enumerate() {
-                                    let heading = if module.slot.is_empty() {
-                                        format!("Module {}", index + 1)
-                                    } else {
-                                        module.slot.clone()
-                                    };
+                                    let heading = module.display_slot(index);
                                     let size =
-                                        module.size_bytes.map(decimal_bytes).unwrap_or_default();
+                                        module.size_bytes.map(ram_size_text).unwrap_or_default();
                                     section_title(
                                         ui,
                                         &heading,
                                         (!size.is_empty()).then_some(size.as_str()),
                                     );
                                     let mut rows = Vec::new();
-                                    spec_row(&mut rows, "Type", module.kind.as_str());
+                                    spec_row(
+                                        &mut rows,
+                                        "Brand / Manufacturer",
+                                        module.manufacturer.as_str(),
+                                    );
+                                    spec_row(
+                                        &mut rows,
+                                        "Model / Part number",
+                                        module.part_number.as_str(),
+                                    );
+                                    spec_row(&mut rows, "Memory type", module.kind.as_str());
                                     spec_row(&mut rows, "Form factor", module.form_factor.as_str());
-                                    spec_row(&mut rows, "Bank", module.bank.as_str());
+                                    spec_row(&mut rows, "Channel / Bank", module.bank.as_str());
+                                    spec_row(&mut rows, "Slot locator", module.slot.as_str());
+                                    if let Some(rank) = module.rank {
+                                        let label = match rank {
+                                            1 => "1R (Single Rank)".to_owned(),
+                                            2 => "2R (Dual Rank)".to_owned(),
+                                            4 => "4R (Quad Rank)".to_owned(),
+                                            r => format!("{r}R"),
+                                        };
+                                        spec_row(&mut rows, "Rank", label);
+                                    }
                                     if let Some(speed) = module.speed_mhz {
                                         spec_row(&mut rows, "Rated speed", format!("{speed} MT/s"));
                                     }
@@ -536,15 +1353,21 @@ impl App {
                                         spec_row(
                                             &mut rows,
                                             "Configured speed",
-                                            format!("{speed} MT/s"),
+                                            format!("{speed} MT/s ({} MHz bus)", speed / 2),
                                         );
                                     }
                                     if let Some(mv) = module.configured_voltage_mv {
-                                        spec_row(
-                                            &mut rows,
-                                            "Voltage",
-                                            format!("{:.3} V", mv as f64 / 1000.0),
-                                        );
+                                        let v_str =
+                                            match (module.min_voltage_mv, module.max_voltage_mv) {
+                                                (Some(lo), Some(hi)) if lo != hi => format!(
+                                                    "{:.3} V (range {:.2}–{:.2} V)",
+                                                    mv as f64 / 1000.0,
+                                                    lo as f64 / 1000.0,
+                                                    hi as f64 / 1000.0
+                                                ),
+                                                _ => format!("{:.3} V", mv as f64 / 1000.0),
+                                            };
+                                        spec_row(&mut rows, "Voltage", v_str);
                                     }
                                     if let (Some(data), Some(total)) =
                                         (module.data_width, module.total_width)
@@ -559,13 +1382,7 @@ impl App {
                                             },
                                         );
                                     }
-                                    spec_row(
-                                        &mut rows,
-                                        "Manufacturer",
-                                        module.manufacturer.as_str(),
-                                    );
-                                    spec_row(&mut rows, "Part number", module.part_number.as_str());
-                                    spec_row(&mut rows, "Serial", module.serial.as_str());
+                                    spec_row(&mut rows, "Serial number", module.serial.as_str());
                                     spec_grid(ui, &format!("mem-mod-{index}"), &rows);
                                     ui.add_space(6.0);
                                 }
@@ -584,8 +1401,20 @@ impl App {
                 }
             }
         });
+
+        // Memory-domain thermal/voltage sensors (e.g., DDR5 PMIC / SPD5118 temps when exposed)
+        self.render_hardware_domain_sensors_card(
+            ui,
+            "mem-domain",
+            "Memory Thermal & Power Sensors",
+            "DIMM & memory controller readings",
+            HardwareDomain::Memory,
+            snapshot,
+            true,
+        );
     }
 
+    // ---------------------------------------------------------------- Storage
     fn storage_benchmark(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         compact_glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -599,7 +1428,6 @@ impl App {
                 .iter()
                 .filter(|d| temp.starts_with(&d.mount))
                 .max_by_key(|d| d.mount.len());
-            // An empty choice refers to the temporary folder on the current user's volume.
             if !self.disk_bench_mount.is_empty()
                 && !mounts.iter().any(|d| d.mount == self.disk_bench_mount)
             {
@@ -744,70 +1572,253 @@ impl App {
         ui: &mut egui::Ui,
         snapshot: &Snapshot,
         specs: Option<&SystemSpecs>,
+        narrow: bool,
     ) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                "Storage & Drive Health",
-                Some("Volumes & physical drives"),
+                "Physical Drives, NAND Flash & Live S.M.A.R.T.",
+                Some("Brand, flash type (SLC/MLC/TLC/QLC), controller, live temperature & health"),
             );
             ui.add_space(8.0);
             if let Some(sp) = specs {
-                if !sp.drives.is_empty() {
-                    for (idx, drive) in sp.drives.iter().enumerate() {
-                        let f = egui::Frame::NONE
-                            .fill(INPUT)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .corner_radius(CornerRadius::same(9))
-                            .inner_margin(egui::Margin::same(10));
-                        f.show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(
-                                    RichText::new(&drive.model).size(12.5).strong().color(TEXT),
+                if sp.drives.is_empty() {
+                    empty_note(ui, "No physical drive records reported by the OS.");
+                }
+                for (idx, drive) in sp.drives.iter().enumerate() {
+                    let live = match_live_health(drive, &snapshot.drive_health);
+                    let f = egui::Frame::NONE
+                        .fill(INPUT)
+                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .corner_radius(CornerRadius::same(9))
+                        .inner_margin(egui::Margin::same(11));
+                    f.show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        // Header row: Brand + Model + Protocol + Media + Capacity + Mapped Volumes + Temp + Health
+                        ui.horizontal_wrapped(|ui| {
+                            if !drive.brand.is_empty() {
+                                chip(ui, &drive.brand.to_uppercase(), CYAN);
+                            }
+                            ui.label(RichText::new(&drive.model).size(13.0).strong().color(TEXT));
+                            if !drive.protocol.is_empty() {
+                                mono_badge(ui, &drive.protocol, ACCENT);
+                            }
+                            if !drive.media_type.is_empty() {
+                                mono_badge(ui, &drive.media_type, VIOLET);
+                            }
+                            if let Some(cap) = drive.capacity_bytes {
+                                mono_badge(
+                                    ui,
+                                    &format!("{} ({:.0} GiB)", decimal_bytes(cap), gib(cap)),
+                                    TEXT_DIM,
                                 );
-                                if !drive.protocol.is_empty() {
-                                    mono_badge(ui, &drive.protocol, CYAN);
+                            }
+                            for vol in &drive.volumes {
+                                mono_badge(ui, vol, GREEN);
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if let Some(pct) = live.and_then(|h| h.health_percent()) {
+                                        let col = if pct >= 80 {
+                                            GREEN
+                                        } else if pct >= 40 {
+                                            AMBER
+                                        } else {
+                                            RED
+                                        };
+                                        chip(ui, &format!("{pct}% HEALTH"), col);
+                                    } else if !drive.smart.is_empty() {
+                                        chip(
+                                            ui,
+                                            &drive.smart.to_uppercase(),
+                                            smart_color(&drive.smart),
+                                        );
+                                    }
+                                    if let Some(temp) = live.and_then(|h| h.temperature_c) {
+                                        chip(ui, &format!("{temp:.1} °C"), temperature_color(temp));
+                                    }
+                                },
+                            );
+                        });
+
+                        // Flash Architecture & Hardware Specs grid
+                        ui.add_space(6.0);
+                        let mut spec_rows = Vec::new();
+                        if !drive.brand.is_empty() {
+                            spec_row(&mut spec_rows, "Brand", drive.brand.as_str());
+                        }
+                        if !drive.nand_type.is_empty() {
+                            spec_row(
+                                &mut spec_rows,
+                                "NAND Flash",
+                                format!("{} (model spec)", drive.nand_type),
+                            );
+                        } else if drive.media_type.eq_ignore_ascii_case("SSD") {
+                            spec_row(&mut spec_rows, "NAND Flash", "Not reported by firmware");
+                        }
+                        if !drive.controller.is_empty() {
+                            spec_row(
+                                &mut spec_rows,
+                                "Controller",
+                                format!("{} (model spec)", drive.controller),
+                            );
+                        }
+                        if !drive.dram_cache.is_empty() {
+                            spec_row(
+                                &mut spec_rows,
+                                "DRAM Cache",
+                                format!("{} (model spec)", drive.dram_cache),
+                            );
+                        }
+                        if !drive.form_factor.is_empty() {
+                            spec_row(&mut spec_rows, "Form factor", drive.form_factor.as_str());
+                        }
+                        if !drive.link.is_empty() {
+                            spec_row(&mut spec_rows, "Interface / Link", drive.link.as_str());
+                        }
+                        if let Some(trim) = drive.trim.or_else(|| live.and_then(|h| h.trim_enabled))
+                        {
+                            spec_row(
+                                &mut spec_rows,
+                                "TRIM",
+                                if trim { "Enabled" } else { "Disabled" },
+                            );
+                        }
+                        spec_row(&mut spec_rows, "Firmware", drive.firmware.as_str());
+                        spec_row(&mut spec_rows, "Serial number", drive.serial.as_str());
+                        spec_row(&mut spec_rows, "Location", drive.location.as_str());
+
+                        // Live SMART / NVMe Health rows
+                        let mut smart_rows = Vec::new();
+                        if let Some(h) = live {
+                            if let Some(temp) = h.temperature_c {
+                                let mut t = format!("{temp:.1} °C");
+                                if let (Some(w), Some(c)) = (h.warning_temp_c, h.critical_temp_c) {
+                                    t.push_str(&format!(" (Warn {w} °C · Crit {c} °C)"));
                                 }
-                                if let Some(cap) = drive.capacity_bytes {
-                                    mono_badge(ui, &decimal_bytes(cap), TEXT_DIM);
-                                }
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if !drive.smart.is_empty() {
-                                            let col = smart_color(&drive.smart);
-                                            chip(ui, &drive.smart.to_uppercase(), col);
-                                        }
+                                spec_row(&mut smart_rows, "Live temperature", t);
+                            }
+                            for (name, val) in &h.extra_temps_c {
+                                spec_row(
+                                    &mut smart_rows,
+                                    format!("Thermal {name}"),
+                                    format!("{val:.1} °C"),
+                                );
+                            }
+                            if let Some(used) = h.percentage_used {
+                                spec_row(
+                                    &mut smart_rows,
+                                    "Endurance / Wear",
+                                    format!(
+                                        "{}% remaining ({used}% rated wear used)",
+                                        100u8.saturating_sub(used)
+                                    ),
+                                );
+                            }
+                            if let Some(spare) = h.available_spare {
+                                let s = match h.available_spare_threshold {
+                                    Some(th) => format!("{spare}% (Threshold {th}%)"),
+                                    None => format!("{spare}%"),
+                                };
+                                spec_row(&mut smart_rows, "Available spare", s);
+                            }
+                            if let Some(written) = h.data_written_bytes {
+                                spec_row(
+                                    &mut smart_rows,
+                                    "Total written (TBW)",
+                                    decimal_bytes(written),
+                                );
+                            }
+                            if let Some(read) = h.data_read_bytes {
+                                spec_row(&mut smart_rows, "Total read", decimal_bytes(read));
+                            }
+                            if let Some(hours) = h.power_on_hours {
+                                spec_row(
+                                    &mut smart_rows,
+                                    "Power-on hours",
+                                    format_hours_with_days(hours),
+                                );
+                            }
+                            if let Some(cycles) = h.power_cycles {
+                                spec_row(&mut smart_rows, "Power cycles", cycles.to_string());
+                            }
+                            if let Some(unsafe_sd) = h.unsafe_shutdowns {
+                                spec_row(
+                                    &mut smart_rows,
+                                    "Unsafe shutdowns",
+                                    unsafe_sd.to_string(),
+                                );
+                            }
+                            if let Some(errs) = h.media_errors {
+                                spec_row(
+                                    &mut smart_rows,
+                                    "Media errors",
+                                    if errs == 0 {
+                                        "0 (Clean)".to_owned()
+                                    } else {
+                                        format!("{errs} ERRORS")
                                     },
                                 );
-                            });
-                            let mut meta = Vec::new();
-                            if !drive.firmware.is_empty() {
-                                meta.push(format!("FW {}", drive.firmware));
                             }
-                            if !drive.link.is_empty() {
-                                meta.push(drive.link.clone());
-                            }
-                            if let Some(true) = drive.trim {
-                                meta.push("TRIM".into());
-                            }
-                            if !meta.is_empty() {
-                                ui.label(
-                                    RichText::new(meta.join(" · "))
-                                        .monospace()
-                                        .size(10.5)
-                                        .color(MUTED),
+                            if let Some(cw) = h.critical_warning {
+                                spec_row(
+                                    &mut smart_rows,
+                                    "Critical warning",
+                                    if cw == 0 {
+                                        "None (0x00)".to_owned()
+                                    } else {
+                                        format!("ACTIVE (0x{cw:02X})")
+                                    },
                                 );
                             }
-                        });
-                        if idx + 1 < sp.drives.len() {
-                            ui.add_space(6.0);
                         }
+
+                        // Remaining health bar when available
+                        if let Some(pct) = live.and_then(|h| h.health_percent()) {
+                            let hcol = if pct >= 80 {
+                                GREEN
+                            } else if pct >= 40 {
+                                AMBER
+                            } else {
+                                RED
+                            };
+                            bar(
+                                ui,
+                                &format!("drive-health-{idx}"),
+                                pct as f32 / 100.0,
+                                hcol,
+                                4.5,
+                            );
+                            ui.add_space(5.0);
+                        }
+
+                        if narrow || smart_rows.is_empty() {
+                            spec_rows.extend(smart_rows);
+                            spec_grid(ui, &format!("drive-spec-{idx}"), &spec_rows);
+                        } else {
+                            ui.columns(2, |cols| {
+                                spec_grid(&mut cols[0], &format!("drive-hw-{idx}"), &spec_rows);
+                                spec_grid(&mut cols[1], &format!("drive-smart-{idx}"), &smart_rows);
+                            });
+                        }
+                    });
+                    if idx + 1 < sp.drives.len() {
+                        ui.add_space(8.0);
                     }
-                    ui.add_space(10.0);
                 }
+                ui.add_space(10.0);
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(
+                        RichText::new("Reading physical storage inventory…")
+                            .size(11.0)
+                            .color(MUTED),
+                    );
+                });
+                ui.add_space(8.0);
             }
 
             section_title(ui, "Mounted Volumes", Some("OS capacity & live I/O"));
@@ -832,6 +1843,12 @@ impl App {
                     );
                     mono_badge(ui, &d.kind.to_uppercase(), MUTED);
                     if let Some(h) = health {
+                        if !h.drive_brand.is_empty() {
+                            mono_badge(ui, &h.drive_brand, CYAN);
+                        }
+                        if !h.drive_model.is_empty() {
+                            ui.label(RichText::new(&h.drive_model).size(10.5).color(TEXT_DIM));
+                        }
                         if !h.smart.is_empty() {
                             chip(ui, &h.smart.to_uppercase(), smart_color(&h.smart));
                         }
@@ -859,15 +1876,32 @@ impl App {
                 ui.add_space(6.0);
             }
         });
+
+        // Storage-domain thermal sensors (live NVMe / SATA drive temperatures)
+        self.render_hardware_domain_sensors_card(
+            ui,
+            "storage-domain",
+            "Storage Thermal Sensors",
+            "Live drive temperatures · click to plot history",
+            HardwareDomain::Storage,
+            snapshot,
+            true,
+        );
     }
 
-    fn view_motherboard_dive(&mut self, ui: &mut egui::Ui, specs: Option<&SystemSpecs>) {
+    // ---------------------------------------------------------------- Motherboard
+    fn view_motherboard_dive(
+        &mut self,
+        ui: &mut egui::Ui,
+        snapshot: &Snapshot,
+        specs: Option<&SystemSpecs>,
+    ) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                "Mainboard, BIOS & Displays",
-                Some("read-only firmware & EDID"),
+                "Mainboard, Chipset & BIOS",
+                Some("Read-only firmware, chipset, displays & audio"),
             );
             match specs {
                 Some(specs) => {
@@ -875,12 +1909,12 @@ impl App {
                     spec_row(&mut board_rows, "System", specs.model_name.as_str());
                     spec_row(&mut board_rows, "Model ID", specs.model_id.as_str());
                     spec_row(&mut board_rows, "Chassis", specs.chassis.as_str());
-                    spec_row(&mut board_rows, "BIOS / UEFI", specs.firmware.as_str());
                     spec_row(&mut board_rows, "Board vendor", specs.board_vendor.as_str());
                     spec_row(&mut board_rows, "Board model", specs.board_model.as_str());
+                    spec_row(&mut board_rows, "Chipset", specs.board_chipset.as_str());
                     spec_row(
                         &mut board_rows,
-                        "Board version",
+                        "Board revision",
                         specs.board_version.as_str(),
                     );
                     spec_row(
@@ -888,6 +1922,8 @@ impl App {
                         "Board ID",
                         specs.board_id.as_deref().unwrap_or(""),
                     );
+                    spec_row(&mut board_rows, "BIOS / UEFI", specs.firmware.as_str());
+                    spec_row(&mut board_rows, "TPM", specs.tpm_version.as_str());
                     if let Some(bat) = &specs.battery {
                         spec_row(&mut board_rows, "Battery", bat.as_str());
                     }
@@ -900,8 +1936,15 @@ impl App {
                     } else {
                         for (idx, m) in specs.monitors.iter().enumerate() {
                             let mut rows = Vec::new();
-                            spec_row(&mut rows, "Manufacturer", m.manufacturer.as_str());
+                            spec_row(&mut rows, "Brand / Manufacturer", m.manufacturer.as_str());
                             spec_row(&mut rows, "Model", m.model.as_str());
+                            if let Some(diag) = m.diagonal_inches {
+                                let dims = match (m.width_cm, m.height_cm) {
+                                    (Some(w), Some(h)) => format!("{diag:.1}\" ({w} × {h} cm)"),
+                                    _ => format!("{diag:.1}\""),
+                                };
+                                spec_row(&mut rows, "Physical size", dims);
+                            }
                             spec_row(&mut rows, "Serial", m.serial.as_str());
                             if let Some(year) = m.year {
                                 let built = match m.week {
@@ -916,22 +1959,16 @@ impl App {
                     }
 
                     ui.add_space(10.0);
-                    section_title(ui, "Physical Network Adapters", None);
-                    if specs.network_adapters.is_empty() {
-                        empty_note(ui, "No physical network adapter reported.");
+                    section_title(ui, "Audio Devices", None);
+                    if specs.audio_devices.is_empty() {
+                        empty_note(ui, "No audio devices reported.");
                     } else {
-                        for a in &specs.network_adapters {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(RichText::new(&a.name).strong().size(11.5).color(TEXT));
-                                if a.status.eq_ignore_ascii_case("up") {
-                                    chip(ui, "UP", GREEN);
-                                }
-                                ui.label(
-                                    RichText::new(format!("{} · {}", a.description, a.speed))
-                                        .size(10.5)
-                                        .color(MUTED),
-                                );
-                            });
+                        for audio in &specs.audio_devices {
+                            ui.label(
+                                RichText::new(format!("· {audio}"))
+                                    .size(11.5)
+                                    .color(TEXT_DIM),
+                            );
                         }
                     }
                 }
@@ -947,8 +1984,20 @@ impl App {
                 }
             }
         });
+
+        // Motherboard & Chassis Sensors (ACPI thermal zones, VRM/Chipset temps, Chassis fans, Board voltages)
+        self.render_hardware_domain_sensors_card(
+            ui,
+            "mb-domain",
+            "Motherboard & Cooling Sensors",
+            "Board zones, VRM/chipset thermals, chassis fans & voltages",
+            HardwareDomain::Motherboard,
+            snapshot,
+            true,
+        );
     }
 
+    // ---------------------------------------------------------------- Drivers
     fn view_drivers_dive(&mut self, ui: &mut egui::Ui, specs: Option<&SystemSpecs>) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1045,23 +2094,58 @@ impl App {
         });
     }
 
+    // ---------------------------------------------------------------- Network
     fn view_network_dive(
         &mut self,
         ui: &mut egui::Ui,
         snapshot: &Snapshot,
         specs: Option<&SystemSpecs>,
     ) {
+        // Physical Network Adapters (belongs strictly in Network, NOT Motherboard)
+        if let Some(sp) = specs {
+            if !sp.network_adapters.is_empty() || sp.wifi_interface.is_some() {
+                glass_card(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    section_title(
+                        ui,
+                        "Physical Network Adapters",
+                        Some("Hardware NICs, link speeds & MAC addresses"),
+                    );
+                    if let Some(wifi) = &sp.wifi_interface {
+                        chip(ui, &format!("WI-FI: {wifi}"), CYAN);
+                        ui.add_space(4.0);
+                    }
+                    for a in &sp.network_adapters {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(&a.name).strong().size(11.5).color(TEXT));
+                            if a.status.eq_ignore_ascii_case("up") {
+                                chip(ui, "UP", GREEN);
+                            } else if !a.status.is_empty() {
+                                chip(ui, &a.status.to_uppercase(), MUTED);
+                            }
+                            if !a.speed.is_empty() {
+                                mono_badge(ui, &a.speed, CYAN);
+                            }
+                            if !a.mac.is_empty() {
+                                mono_badge(ui, &a.mac, MUTED);
+                            }
+                            if !a.description.is_empty() {
+                                ui.label(RichText::new(&a.description).size(10.5).color(TEXT_DIM));
+                            }
+                        });
+                    }
+                });
+                ui.add_space(10.0);
+            }
+        }
+
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                "Network Interfaces",
-                Some("live OS throughput counters"),
+                "Live Network Throughput",
+                Some("OS interface RX / TX counters"),
             );
-            if let Some(wifi) = specs.and_then(|s| s.wifi_interface.as_ref()) {
-                chip(ui, &format!("WI-FI: {wifi}"), CYAN);
-                ui.add_space(6.0);
-            }
             if snapshot.networks.is_empty() {
                 empty_note(ui, "No network interfaces reported.");
             }
@@ -1086,6 +2170,17 @@ impl App {
                 });
             }
         });
+
+        self.render_hardware_domain_sensors_card(
+            ui,
+            "net-domain",
+            "Network Hardware Sensors",
+            "NIC & wireless adapter thermals",
+            HardwareDomain::Network,
+            snapshot,
+            true,
+        );
+
         ui.add_space(10.0);
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1162,6 +2257,7 @@ impl App {
         });
     }
 
+    // ---------------------------------------------------------------- Bluetooth
     fn view_bluetooth_dive(&mut self, ui: &mut egui::Ui, specs: Option<&SystemSpecs>) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1248,22 +2344,34 @@ impl App {
 
         let narrow = self.compact_mode || ui.available_width() < 740.0;
         let mut sys_rows = Vec::new();
-        spec_row(&mut sys_rows, "Model", specs.model_name.as_str());
+        spec_row(&mut sys_rows, "System", specs.model_name.as_str());
         spec_row(&mut sys_rows, "Model ID", specs.model_id.as_str());
+        let board = [specs.board_vendor.as_str(), specs.board_model.as_str()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        spec_row(&mut sys_rows, "Mainboard", board);
+        spec_row(&mut sys_rows, "Chipset", specs.board_chipset.as_str());
         spec_row(
             &mut sys_rows,
             "OS",
             format!("{} {}", specs.os_name, specs.os_version),
         );
         spec_row(&mut sys_rows, "Kernel", specs.kernel.as_str());
-        spec_row(&mut sys_rows, "Firmware", specs.firmware.as_str());
+        spec_row(&mut sys_rows, "BIOS / UEFI", specs.firmware.as_str());
         spec_row(
             &mut sys_rows,
             "Uptime",
             uptime_text(sysinfo::System::uptime()),
         );
         if let Some(total) = specs.memory.total_bytes {
-            spec_row(&mut sys_rows, "Memory", decimal_bytes(total));
+            let mem = if specs.memory.channel_mode.is_empty() {
+                ram_size_text(total)
+            } else {
+                format!("{} · {}", ram_size_text(total), specs.memory.channel_mode)
+            };
+            spec_row(&mut sys_rows, "Memory", mem);
         }
         if let Some(bat) = &specs.battery {
             spec_row(&mut sys_rows, "Battery", bat.as_str());
@@ -1272,6 +2380,14 @@ impl App {
         let mut cpu_rows = Vec::new();
         spec_row(&mut cpu_rows, "Processor", specs.cpu.name.as_str());
         spec_row(&mut cpu_rows, "Vendor", vendor_text(&specs.cpu.vendor));
+        if !specs.cpu.codename.is_empty() {
+            let arch = if specs.cpu.lithography.is_empty() {
+                specs.cpu.codename.clone()
+            } else {
+                format!("{} · {}", specs.cpu.codename, specs.cpu.lithography)
+            };
+            spec_row(&mut cpu_rows, "Microarchitecture", arch);
+        }
         spec_row(
             &mut cpu_rows,
             "Architecture",
@@ -1300,25 +2416,25 @@ impl App {
         if narrow {
             glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                section_title(ui, "System", None);
+                section_title(ui, "System & Mainboard", Some("OS, chipset & firmware"));
                 spec_grid(ui, "det-sys", &sys_rows);
             });
             ui.add_space(10.0);
             glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                section_title(ui, "Processor", None);
+                section_title(ui, "Processor", Some("Architecture & cache summary"));
                 spec_grid(ui, "det-cpu", &cpu_rows);
             });
         } else {
             ui.columns(2, |cols| {
                 glass_card(&mut cols[0], |ui| {
                     ui.set_width(ui.available_width());
-                    section_title(ui, "System", Some("OS & firmware"));
+                    section_title(ui, "System & Mainboard", Some("OS, chipset & firmware"));
                     spec_grid(ui, "det-sys", &sys_rows);
                 });
                 glass_card(&mut cols[1], |ui| {
                     ui.set_width(ui.available_width());
-                    section_title(ui, "Processor", Some("CPU-Z summary"));
+                    section_title(ui, "Processor", Some("Architecture & cache summary"));
                     spec_grid(ui, "det-cpu", &cpu_rows);
                 });
             });
@@ -1327,39 +2443,116 @@ impl App {
         ui.add_space(10.0);
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "Memory Modules", Some("installed slots"));
+            section_title(
+                ui,
+                "Memory Modules",
+                Some("Installed slots & channel topology"),
+            );
             ui.add_space(6.0);
             memory_slots_view(ui, &specs.memory, narrow);
         });
 
         ui.add_space(10.0);
-        glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            section_title(ui, "Graphics & Storage", None);
-            let mut rows = Vec::new();
+        // Separate Graphics and Storage summary cards (strictly separated!)
+        let mut gpu_rows = Vec::new();
+        if !s.gpu_telemetry.is_empty() {
+            for (i, g) in s.gpu_telemetry.iter().enumerate() {
+                let mut parts = vec![g.name.clone()];
+                if let Some(vram) = g.vram_total_bytes {
+                    if !g.vram_type.is_empty() {
+                        parts.push(format!("{} {}", bytes(vram), g.vram_type));
+                    } else {
+                        parts.push(bytes(vram));
+                    }
+                }
+                if let Some(c) = g.temp_core_c {
+                    parts.push(format!("{c:.0} °C"));
+                }
+                if let Some(hs) = g.temp_hotspot_c {
+                    parts.push(format!("Hot Spot {hs:.0} °C"));
+                }
+                spec_row(&mut gpu_rows, format!("GPU {}", i + 1), parts.join(" · "));
+            }
+        } else {
             for (i, a) in s.adapters.iter().enumerate() {
                 spec_row(
-                    &mut rows,
-                    format!("GPU {i}"),
+                    &mut gpu_rows,
+                    format!("GPU {}", i + 1),
                     format!("{} ({})", a.name, a.backend),
                 );
             }
-            for (i, d) in specs.drives.iter().enumerate() {
-                spec_row(
-                    &mut rows,
-                    format!("Drive {}", i + 1),
-                    format!(
-                        "{} · {}",
-                        d.model,
-                        if d.smart.is_empty() { "—" } else { &d.smart }
-                    ),
-                );
+        }
+        let mut drive_rows = Vec::new();
+        for (i, d) in specs.drives.iter().enumerate() {
+            let live = match_live_health(d, &s.drive_health);
+            let mut parts = Vec::new();
+            if !d.brand.is_empty() {
+                parts.push(d.brand.clone());
             }
-            spec_grid(ui, "det-gs", &rows);
-        });
+            parts.push(d.model.clone());
+            if !d.protocol.is_empty() {
+                parts.push(d.protocol.clone());
+            }
+            if !d.nand_type.is_empty() {
+                parts.push(d.nand_type.clone());
+            }
+            if let Some(temp) = live.and_then(|h| h.temperature_c) {
+                parts.push(format!("{temp:.0} °C"));
+            }
+            if let Some(pct) = live.and_then(|h| h.health_percent()) {
+                parts.push(format!("{pct}% health"));
+            } else if !d.smart.is_empty() {
+                parts.push(d.smart.clone());
+            }
+            spec_row(
+                &mut drive_rows,
+                format!("Drive {}", i + 1),
+                parts.join(" · "),
+            );
+        }
 
-        ui.add_space(10.0);
-        self.smart_report_ui(ui);
+        if narrow {
+            glass_card(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_title(ui, "Graphics", None);
+                if gpu_rows.is_empty() {
+                    empty_note(ui, "No graphics adapter reported.");
+                } else {
+                    spec_grid(ui, "det-gpu", &gpu_rows);
+                }
+            });
+            ui.add_space(10.0);
+            glass_card(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_title(ui, "Storage", None);
+                if drive_rows.is_empty() {
+                    empty_note(ui, "No physical drive reported.");
+                } else {
+                    spec_grid(ui, "det-sto", &drive_rows);
+                }
+            });
+        } else {
+            ui.columns(2, |cols| {
+                glass_card(&mut cols[0], |ui| {
+                    ui.set_width(ui.available_width());
+                    section_title(ui, "Graphics", Some("Adapters & live thermals"));
+                    if gpu_rows.is_empty() {
+                        empty_note(ui, "No graphics adapter reported.");
+                    } else {
+                        spec_grid(ui, "det-gpu", &gpu_rows);
+                    }
+                });
+                glass_card(&mut cols[1], |ui| {
+                    ui.set_width(ui.available_width());
+                    section_title(ui, "Storage", Some("Drives, NAND & health"));
+                    if drive_rows.is_empty() {
+                        empty_note(ui, "No physical drive reported.");
+                    } else {
+                        spec_grid(ui, "det-sto", &drive_rows);
+                    }
+                });
+            });
+        }
 
         if !specs.unavailable.is_empty() {
             ui.add_space(10.0);
@@ -1421,8 +2614,8 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                "S.M.A.R.T. diagnostics",
-                Some("Read with smartmontools or import JSON"),
+                "Deep S.M.A.R.T. Attribute Reader",
+                Some("On-demand ATA/NVMe dump via smartmontools or imported JSON"),
             );
             ui.add_enabled_ui(self.smart_update.is_none(), |ui| {
                 ui.horizontal_wrapped(|ui| {

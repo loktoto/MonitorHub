@@ -1,4 +1,4 @@
-//! Optional temperature alerts, in the spirit of HWiNFO/HWMonitor thresholds.
+//! Optional sustained temperature alerts with hysteresis recovery.
 //!
 //! The alert is advisory only: it never changes fan speed, clocks or test
 //! behaviour. It requires a fresh, trusted reading and a sustained breach so a

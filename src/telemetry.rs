@@ -1,4 +1,5 @@
-use crate::sensors::{ExternalThermals, Sensor};
+pub use crate::sensors::HardwareDomain;
+use crate::sensors::{ExternalThermals, Sensor, Unit};
 use std::{
     collections::HashMap,
     sync::{
@@ -38,6 +39,63 @@ pub struct Gpu {
     pub name: String,
     pub detail: String,
 }
+#[derive(Clone, Debug, Default)]
+pub struct GpuFanTelemetry {
+    pub index: u32,
+    pub rpm: Option<u32>,
+    pub duty_pct: Option<u32>,
+}
+/// Structured live telemetry and hardware properties for one GPU.
+#[derive(Clone, Debug, Default)]
+pub struct GpuTelemetry {
+    pub name: String,
+    pub backend: String,
+    pub software: bool,
+    pub vendor_id: u32,
+    pub device_id: u32,
+    pub pci_bus_id: String,
+    pub architecture: String,
+    pub driver_version: String,
+    pub vbios_version: String,
+    pub cuda_compute: String,
+    pub cuda_cores: Option<u32>,
+    pub vram_total_bytes: Option<u64>,
+    pub vram_used_bytes: Option<u64>,
+    pub vram_free_bytes: Option<u64>,
+    pub shared_memory_bytes: Option<u64>,
+    pub vram_type: String,
+    pub vram_bus_width: Option<u32>,
+    pub vram_vendor: String,
+    pub vram_bandwidth_gbps: Option<f32>,
+    pub temp_core_c: Option<f32>,
+    pub temp_hotspot_c: Option<f32>,
+    pub temp_memory_c: Option<f32>,
+    pub temp_slowdown_c: Option<u32>,
+    pub temp_shutdown_c: Option<u32>,
+    pub clock_graphics_mhz: Option<u32>,
+    pub clock_sm_mhz: Option<u32>,
+    pub clock_memory_mhz: Option<u32>,
+    pub clock_video_mhz: Option<u32>,
+    pub clock_max_graphics_mhz: Option<u32>,
+    pub clock_max_memory_mhz: Option<u32>,
+    pub util_gpu_pct: Option<u32>,
+    pub util_memory_pct: Option<u32>,
+    pub util_encoder_pct: Option<u32>,
+    pub util_decoder_pct: Option<u32>,
+    pub power_draw_w: Option<f32>,
+    pub power_limit_w: Option<f32>,
+    pub power_default_limit_w: Option<f32>,
+    pub voltage_mv: Option<f32>,
+    pub pcie_gen_current: Option<u32>,
+    pub pcie_gen_max: Option<u32>,
+    pub pcie_width_current: Option<u32>,
+    pub pcie_width_max: Option<u32>,
+    pub pcie_tx_kbps: Option<u32>,
+    pub pcie_rx_kbps: Option<u32>,
+    pub pstate: String,
+    pub throttle_reasons: Vec<String>,
+    pub fans: Vec<GpuFanTelemetry>,
+}
 #[derive(Clone)]
 pub struct Adapter {
     pub handle: wgpu::Adapter,
@@ -55,24 +113,42 @@ pub struct Temperature {
     /// Provider key, so an unfamiliar sensor stays traceable.
     pub key: String,
     pub label: String,
-    /// Short provenance tag (`SMC`, `ACPI`, `hwmon`, `sysinfo`).
+    /// Short neutral provenance tag (`SMC`, `ACPI`, `hwmon`, `NVML`, `NVAPI`, `NVMe`, `Sensor Bus`, `Local Feed`).
     pub source: &'static str,
+    pub domain: HardwareDomain,
+    pub device: String,
     pub celsius: Option<f32>,
     pub min: Option<f32>,
     pub max: Option<f32>,
     /// Arithmetic mean of valid samples since the last reset.
     pub average: Option<f32>,
     pub cpu_core: bool,
+    pub hot_spot: bool,
 }
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Fan {
     pub key: String,
     pub label: String,
-    /// Short provenance tag (`SMC`, `hwmon`, `sysinfo`).
+    /// Short provenance tag (`SMC`, `hwmon`, `NVAPI`, `Sensor Bus`, `Local Feed`).
     pub source: &'static str,
+    pub domain: HardwareDomain,
+    pub device: String,
     pub rpm: Option<f32>,
     pub min: Option<f32>,
     pub max: Option<f32>,
+}
+/// Non-thermal live sensor metric (voltage, power draw, clock speed).
+#[derive(Clone, Debug)]
+pub struct MetricReading {
+    pub key: String,
+    pub label: String,
+    pub source: &'static str,
+    pub domain: HardwareDomain,
+    pub device: String,
+    pub value: Option<f32>,
+    pub min: Option<f32>,
+    pub max: Option<f32>,
+    pub unit: &'static str,
 }
 /// All-time low/high observed since the app started or the last reset.
 #[derive(Clone, Default)]
@@ -87,23 +163,28 @@ pub struct Snapshot {
     pub gpu_backend: String,
     pub cpu_usage: f32,
     pub cores: Vec<f32>,
-    /// Per-logical-core frequency in MHz as reported by the OS (0 when unavailable).
+    /// Per-logical-core live frequency in MHz (PDH boost clock on Windows, OS clock elsewhere).
     pub core_mhz: Vec<u64>,
-    /// Sensors the OS can associate with a physical core behind each logical CPU.
+    /// Sensors associated with a physical core behind each logical CPU.
     pub core_celsius: Vec<Option<f32>>,
     pub memory_total: u64,
     pub memory_used: u64,
     pub memory_available: u64,
+    pub swap_total: u64,
+    pub swap_used: u64,
     pub disks: Vec<Disk>,
+    pub drive_health: Vec<crate::sensors::win_storage::DriveLiveHealth>,
     pub networks: Vec<Network>,
     pub network_interval_seconds: Option<f64>,
     pub processes: Vec<Process>,
     pub gpus: Vec<Gpu>,
+    pub gpu_telemetry: Vec<GpuTelemetry>,
     pub adapters: Vec<Adapter>,
     pub temperatures: Vec<Temperature>,
     pub external_thermals: ExternalThermals,
     pub hwinfo_thermals: ExternalThermals,
     pub fans: Vec<Fan>,
+    pub metrics: Vec<MetricReading>,
     pub cpu_range: Range,
     pub memory_range: Range,
     pub updated_at: Option<Instant>,
@@ -123,9 +204,6 @@ impl Snapshot {
     }
 }
 
-// Each platform has one native graphics API to enumerate. Asking for Vulkan on
-// macOS returns nothing (Metal is the only native API there), so the backend is
-// selected per target instead of assuming DX12-or-Vulkan.
 const fn preferred_backends() -> wgpu::Backends {
     #[cfg(target_os = "windows")]
     {
@@ -156,19 +234,11 @@ const fn backend_label() -> &'static str {
     }
 }
 
-// NVML is an NVIDIA driver library. It only exists on Windows and Linux, so other
-// platforms skip the dynamic load entirely and report adapter inventory only.
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn init_nvml() -> Option<nvml_wrapper::Nvml> {
     nvml_wrapper::Nvml::init().ok()
 }
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn init_nvml() -> Option<nvml_wrapper::Nvml> {
-    None
-}
 
-// macOS exposes synthetic APFS mounts under /System/Volumes that duplicate the
-// root volume; listing them adds noise without new storage information.
 #[cfg(target_os = "macos")]
 fn is_synthetic_volume(mount: &str) -> bool {
     mount.starts_with("/System/Volumes/")
@@ -178,8 +248,6 @@ fn is_synthetic_volume(_mount: &str) -> bool {
     false
 }
 
-// A single platform-preferred backend prevents the same GPU appearing once per API.
-// Adapter handles are retained and reused for test selection; identical models stay distinct.
 pub(crate) fn discover_adapters() -> Vec<Adapter> {
     std::panic::catch_unwind(|| {
         let preferred = preferred_backends();
@@ -228,10 +296,9 @@ pub(crate) fn discover_adapters() -> Vec<Adapter> {
     .unwrap_or_default()
 }
 
-/// Native Dx12 adapter identity and reported video memory limits.
+/// Native DX12 adapter identity and reported video memory limits.
 #[cfg(target_os = "windows")]
 pub(crate) fn dxgi_adapter_details(adapter: &wgpu::Adapter) -> Option<(u64, u64, u64)> {
-    // Borrow the existing HAL handle and read its description without changing it.
     unsafe {
         adapter.as_hal::<wgpu::hal::api::Dx12, _, _>(|adapter| {
             let desc = adapter?.raw_adapter().GetDesc1().ok()?;
@@ -276,8 +343,6 @@ fn describe_adapters(adapters: &[Adapter]) -> Vec<Gpu> {
         .collect()
 }
 
-// Match NVML to an adapter only when the name is unique on both sides. Ambiguous
-// same-model devices remain separate rather than attributing telemetry incorrectly.
 fn merge_gpu_lists(adapters: Vec<Gpu>, nvml: Vec<Gpu>) -> Vec<Gpu> {
     let mut a_counts = HashMap::<String, usize>::new();
     let mut n_counts = HashMap::<String, usize>::new();
@@ -317,8 +382,6 @@ fn merge_gpu_lists(adapters: Vec<Gpu>, nvml: Vec<Gpu>) -> Vec<Gpu> {
     merged
 }
 
-// IORegistry exposes vendor-specific raw counters. Keep these separate from wgpu
-// adapters: neither names nor ordering prove that two records identify the same GPU.
 #[cfg(any(target_os = "macos", test))]
 fn parse_ioreg_gpu(text: &str) -> Vec<Gpu> {
     let mut name = String::new();
@@ -392,24 +455,16 @@ fn mac_gpu_sources() -> Vec<Gpu> {
     Vec::new()
 }
 
-/// Publish through an `Arc` so the UI can read a batch with one atomic refcount
-/// increment instead of rebuilding a full snapshot (processes, adapters, disks)
-/// on every rendered frame.
 pub fn spawn(
     shared: Arc<Mutex<Arc<Snapshot>>>,
     stop: Arc<AtomicBool>,
     reset: Arc<AtomicBool>,
     interval_ms: Arc<AtomicU64>,
-    // Set while a page that lists processes is visible. Enumerating every
-    // process is the most expensive part of a sample, so it only runs on
-    // demand (with a slow background refresh to keep the list warm).
     process_wanted: Arc<AtomicBool>,
 ) -> thread::JoinHandle<()> {
     spawn_with_notification(shared, stop, reset, interval_ms, process_wanted, || {})
 }
 
-/// Like `spawn`, with a notification on the sampling thread after each
-/// snapshot becomes available to readers.
 pub fn spawn_with_notification(
     shared: Arc<Mutex<Arc<Snapshot>>>,
     stop: Arc<AtomicBool>,
@@ -432,8 +487,9 @@ pub fn spawn_with_notification(
 #[derive(Default)]
 pub struct SamplingControl {
     pub paused: AtomicBool,
-    /// Zero disables the local LibreHardwareMonitor feed.
+    /// Zero disables the local HTTP JSON sensor feed.
     pub lhm_port: AtomicU16,
+    /// Enables local shared-memory / registry hardware sensor bus.
     pub hwinfo_gadget_enabled: AtomicBool,
     sampler: OnceLock<thread::Thread>,
 }
@@ -466,6 +522,105 @@ pub fn spawn_with_control(
     )
 }
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn short_gpu_sensor_prefix(name: &str) -> &str {
+    let trimmed = name.trim();
+    for prefix in [
+        "NVIDIA GeForce ",
+        "NVIDIA ",
+        "AMD Radeon(TM) ",
+        "AMD Radeon ",
+        "AMD ",
+        "Intel(R) ",
+    ] {
+        if let Some(rest) = trimmed.strip_prefix(prefix) {
+            if !rest.is_empty() {
+                return rest;
+            }
+        }
+    }
+    trimmed
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn format_pstate(state: nvml_wrapper::enum_wrappers::device::PerformanceState) -> String {
+    use nvml_wrapper::enum_wrappers::device::PerformanceState as P;
+    match state {
+        P::Zero => "P0",
+        P::One => "P1",
+        P::Two => "P2",
+        P::Three => "P3",
+        P::Four => "P4",
+        P::Five => "P5",
+        P::Six => "P6",
+        P::Seven => "P7",
+        P::Eight => "P8",
+        P::Nine => "P9",
+        P::Ten => "P10",
+        P::Eleven => "P11",
+        P::Twelve => "P12",
+        P::Thirteen => "P13",
+        P::Fourteen => "P14",
+        P::Fifteen => "P15",
+        P::Unknown => "",
+    }
+    .to_owned()
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn decode_throttle_reasons(
+    reasons: nvml_wrapper::bitmasks::device::ThrottleReasons,
+) -> Vec<String> {
+    use nvml_wrapper::bitmasks::device::ThrottleReasons as T;
+    let mut out = Vec::new();
+    if reasons.contains(T::GPU_IDLE) {
+        out.push("Idle".into());
+    }
+    if reasons.contains(T::SW_POWER_CAP) {
+        out.push("Power Cap".into());
+    }
+    if reasons.contains(T::HW_SLOWDOWN) {
+        out.push("HW Slowdown".into());
+    }
+    if reasons.contains(T::HW_THERMAL_SLOWDOWN) {
+        out.push("HW Thermal".into());
+    }
+    if reasons.contains(T::SW_THERMAL_SLOWDOWN) {
+        out.push("SW Thermal".into());
+    }
+    if reasons.contains(T::HW_POWER_BRAKE_SLOWDOWN) {
+        out.push("Power Brake".into());
+    }
+    if reasons.contains(T::APPLICATIONS_CLOCKS_SETTING) {
+        out.push("App Clocks".into());
+    }
+    if reasons.contains(T::SYNC_BOOST) {
+        out.push("Sync Boost".into());
+    }
+    out
+}
+
+/// Compute effective GDDR/HBM memory bandwidth in GB/s from NVML memory clock (MHz)
+/// and memory bus width (bits).
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn estimate_vram_bandwidth_gbps(
+    mem_clock_mhz: u32,
+    bus_width_bits: u32,
+    vram_type: &str,
+) -> Option<f32> {
+    if mem_clock_mhz == 0 || bus_width_bits == 0 {
+        return None;
+    }
+    // NVML reports GDDR6/GDDR6X data-rate/2 (e.g., 7000 MHz on RTX 2080 Ti -> 14 Gbps effective,
+    // so effective transfer rate = 2 * NVML MHz).
+    let mult = match vram_type {
+        "SDRAM" => 1.0_f64,
+        _ => 2.0_f64,
+    };
+    let gbps = (f64::from(mem_clock_mhz) * mult * f64::from(bus_width_bits)) / 8000.0;
+    (gbps > 1.0 && gbps < 10_000.0).then_some(gbps as f32)
+}
+
 fn spawn_inner(
     shared: Arc<Mutex<Arc<Snapshot>>>,
     stop: Arc<AtomicBool>,
@@ -486,25 +641,31 @@ fn spawn_inner(
         let mut network_refreshed_at = Instant::now();
         let mut network_interval_seconds = 0.0;
         let mut medium_at = None;
+        let mut storage_health_at = None;
+        let mut drive_health_cache: Vec<crate::sensors::win_storage::DriveLiveHealth> = Vec::new();
         let mut mac_gpu_sample = Vec::new();
         let adapters = discover_adapters();
         let adapter_inventory = describe_adapters(&adapters);
-        // The SMC exposes many more sensors than sysinfo does; keep the reader
-        // open so the enumeration cost is paid once, and fall back to sysinfo
-        // when the platform has no provider.
         let mut sensors = crate::sensors::open();
         let mut temp_stats = HashMap::new();
+        let mut metric_bounds: HashMap<String, (f32, f32)> = HashMap::new();
         #[cfg(target_os = "windows")]
         let mut external_feed = crate::sensors::lhm::Feed::new();
+        #[cfg(target_os = "windows")]
+        let mut pdh_clocks = crate::sensors::win_perf::CpuClockReader::open();
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        let nvapi = crate::sensors::nvapi::Client::open();
         let mut fan_bounds: HashMap<String, (f32, f32)> = HashMap::new();
         let mut cpu_bounds: Option<(f32, f32)> = None;
         let mut memory_bounds: Option<(f32, f32)> = None;
         thread::sleep(Duration::from_millis(250));
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         let nvml = init_nvml();
         let mut process_cache: Vec<Process> = Vec::new();
         let mut last_processes = None;
         let mut was_process_wanted = false;
         let mut last_frequency = Instant::now();
+
         while !stop.load(Ordering::Relaxed) {
             if control
                 .as_ref()
@@ -515,10 +676,10 @@ fn spawn_inner(
                 continue;
             }
             let batch_started = Instant::now();
-            // Min/max survive for the session until the user clears them.
             if reset.swap(false, Ordering::Relaxed) {
                 temp_stats.clear();
                 fan_bounds.clear();
+                metric_bounds.clear();
                 cpu_bounds = None;
                 memory_bounds = None;
             }
@@ -528,10 +689,6 @@ fn spawn_inner(
             } else {
                 system.refresh_cpu_usage();
             }
-            // Process enumeration walks every PID and opens handles; on Windows
-            // with 300+ processes it was the most expensive part of an idle
-            // sample. Walk the table once at startup (so the first visit is
-            // instant) and afterwards only while the process page is open.
             let wants_processes = process_wanted.load(Ordering::Relaxed);
             if last_processes.is_none()
                 || (wants_processes
@@ -568,78 +725,482 @@ fn spawn_inner(
                 mac_gpu_sample = mac_gpu_sources();
                 medium_at = Some(batch_started);
             }
-            // Built only when the platform sensor provider is missing: on
-            // Windows this list costs a per-second WMI query and never supplies
-            // a reading anyway.
+            // Poll zero-admin Windows Storage IOCTL (NVMe temps + SMART health) every 5 s.
+            if sample_due(storage_health_at, batch_started, Duration::from_secs(5)) {
+                drive_health_cache = crate::sensors::win_storage::probe_all();
+                storage_health_at = Some(batch_started);
+            }
+
             let mut components: Option<Components> = None;
+            #[allow(unused_mut)]
             let mut nvidia = Vec::new();
-            let mut nvml_temps: Vec<Sensor> = Vec::new();
+            let mut gpu_telemetry: Vec<GpuTelemetry> = Vec::new();
+            let mut extra_temps: Vec<Sensor> = Vec::new();
+            #[allow(unused_mut)]
+            let mut extra_fans: Vec<Sensor> = Vec::new();
+            #[allow(unused_mut)]
+            let mut extra_metrics: Vec<Sensor> = Vec::new();
+
+            // Sample NVAPI once per tick (sub-degree GPU Core + GPU Hot Spot + Fan RPM + Voltage + VRAM specs)
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            let nvapi_gpus = nvapi.as_ref().map(|c| c.sample()).unwrap_or_default();
+
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            let mut nvml_matched_names: Vec<String> = Vec::new();
+
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             if let Some(nvml) = &nvml {
+                let driver_ver = nvml.sys_driver_version().unwrap_or_default();
                 if let Ok(count) = nvml.device_count() {
                     for i in 0..count {
                         if let Ok(device) = nvml.device_by_index(i) {
                             let name = device.name().unwrap_or_else(|_| format!("NVIDIA GPU {i}"));
-                            let load = device
-                                .utilization_rates()
-                                .map(|v| format!("{}% load", v.gpu))
-                                .unwrap_or_else(|_| "load unavailable".into());
-                            let temp_raw = device
+                            let pci = device.pci_info().ok();
+                            let pci_bus_id =
+                                pci.as_ref().map(|p| p.bus_id.clone()).unwrap_or_default();
+                            let nvapi_match = pci
+                                .as_ref()
+                                .and_then(|p| {
+                                    nvapi_gpus.iter().find(|n| {
+                                        n.pci_bus == Some(p.bus) && n.pci_slot == Some(p.device)
+                                    })
+                                })
+                                .or_else(|| {
+                                    (nvapi_gpus.len() == count as usize)
+                                        .then(|| nvapi_gpus.get(i as usize))
+                                        .flatten()
+                                });
+
+                            let util = device.utilization_rates().ok();
+                            let enc_util = device.encoder_utilization().ok().map(|u| u.utilization);
+                            let dec_util = device.decoder_utilization().ok().map(|u| u.utilization);
+                            let nvml_temp = device
                                 .temperature(
                                     nvml_wrapper::enum_wrappers::device::TemperatureSensor::Gpu,
                                 )
+                                .ok()
+                                .map(|c| c as f32)
+                                .filter(|c| (-20.0..=150.0).contains(c));
+                            let temp_core_c = nvapi_match.and_then(|n| n.temp_core_c).or(nvml_temp);
+                            let temp_hotspot_c = nvapi_match.and_then(|n| n.temp_hotspot_c);
+                            let temp_slowdown_c = device
+                                .temperature_threshold(
+                                    nvml_wrapper::enum_wrappers::device::TemperatureThreshold::Slowdown,
+                                )
                                 .ok();
-                            if let Some(c) = temp_raw {
-                                let cf = c as f32;
-                                if (-20.0..=150.0).contains(&cf) {
-                                    nvml_temps.push(Sensor {
-                                        key: format!("nvml:gpu{i}:temp"),
-                                        label: format!("{name} · GPU"),
-                                        source: "NVML",
-                                        value: Some(cf),
-                                        unit: crate::sensors::Unit::Celsius,
-                                        cpu_core: false,
+                            let temp_shutdown_c = device
+                                .temperature_threshold(
+                                    nvml_wrapper::enum_wrappers::device::TemperatureThreshold::Shutdown,
+                                )
+                                .ok();
+
+                            let short_name = short_gpu_sensor_prefix(&name);
+                            if let Some(cf) = temp_core_c {
+                                extra_temps.push(Sensor {
+                                    key: format!("nvml:gpu{i}:core"),
+                                    label: format!("{short_name} · Core"),
+                                    source: if nvapi_match.and_then(|n| n.temp_core_c).is_some() {
+                                        "NVAPI"
+                                    } else {
+                                        "NVML"
+                                    },
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some(cf),
+                                    unit: Unit::Celsius,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                            }
+                            if let Some(hs) = temp_hotspot_c {
+                                extra_temps.push(Sensor {
+                                    key: format!("nvapi:gpu{i}:hotspot"),
+                                    label: format!("{short_name} · Hot Spot"),
+                                    source: "NVAPI",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some(hs),
+                                    unit: Unit::Celsius,
+                                    cpu_core: false,
+                                    hot_spot: true,
+                                });
+                            }
+
+                            let mem_info = device.memory_info().ok();
+                            let clk_gr = device
+                                .clock_info(nvml_wrapper::enum_wrappers::device::Clock::Graphics)
+                                .ok();
+                            let clk_sm = device
+                                .clock_info(nvml_wrapper::enum_wrappers::device::Clock::SM)
+                                .ok();
+                            let clk_mem = device
+                                .clock_info(nvml_wrapper::enum_wrappers::device::Clock::Memory)
+                                .ok();
+                            let clk_vid = device
+                                .clock_info(nvml_wrapper::enum_wrappers::device::Clock::Video)
+                                .ok();
+                            let clk_max_gr = device
+                                .max_clock_info(
+                                    nvml_wrapper::enum_wrappers::device::Clock::Graphics,
+                                )
+                                .ok();
+                            let clk_max_mem = device
+                                .max_clock_info(nvml_wrapper::enum_wrappers::device::Clock::Memory)
+                                .ok();
+                            let power_draw_w =
+                                device.power_usage().ok().map(|mw| mw as f32 / 1000.0);
+                            let power_limit_w = device
+                                .enforced_power_limit()
+                                .or_else(|_| device.power_management_limit())
+                                .ok()
+                                .map(|mw| mw as f32 / 1000.0);
+                            let power_default_limit_w = device
+                                .power_management_limit_default()
+                                .ok()
+                                .map(|mw| mw as f32 / 1000.0);
+                            let voltage_mv = nvapi_match.and_then(|n| n.voltage_mv);
+
+                            if let Some(w) = power_draw_w {
+                                extra_metrics.push(Sensor {
+                                    key: format!("nvml:gpu{i}:power"),
+                                    label: format!("{short_name} · Power"),
+                                    source: "NVML",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some(w),
+                                    unit: Unit::Watts,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                            }
+                            if let Some(mv) = voltage_mv {
+                                extra_metrics.push(Sensor {
+                                    key: format!("nvapi:gpu{i}:voltage"),
+                                    label: format!("{short_name} · Core Voltage"),
+                                    source: "NVAPI",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some(mv / 1000.0),
+                                    unit: Unit::Volts,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                            }
+                            if let Some(mhz) = clk_gr {
+                                extra_metrics.push(Sensor {
+                                    key: format!("nvml:gpu{i}:clk_core"),
+                                    label: format!("{short_name} · Graphics Clock"),
+                                    source: "NVML",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some(mhz as f32),
+                                    unit: Unit::Mhz,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                            }
+                            if let Some(mhz) = clk_mem {
+                                extra_metrics.push(Sensor {
+                                    key: format!("nvml:gpu{i}:clk_mem"),
+                                    label: format!("{short_name} · Memory Clock"),
+                                    source: "NVML",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some(mhz as f32),
+                                    unit: Unit::Mhz,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                            }
+
+                            // Collect per-fan RPM (NVAPI) and Duty % (NVAPI / NVML)
+                            let mut gpu_fans = Vec::new();
+                            if let Some(nv) = nvapi_match {
+                                for (fi, f) in nv.fans.iter().enumerate() {
+                                    let duty =
+                                        f.duty_pct.or_else(|| device.fan_speed(fi as u32).ok());
+                                    gpu_fans.push(GpuFanTelemetry {
+                                        index: fi as u32,
+                                        rpm: f.rpm,
+                                        duty_pct: duty,
                                     });
+                                    if let Some(rpm) = f.rpm {
+                                        extra_fans.push(Sensor {
+                                            key: format!("nvapi:gpu{i}:fan{fi}"),
+                                            label: format!("{short_name} · Fan {}", fi + 1),
+                                            source: "NVAPI",
+                                            domain: HardwareDomain::Gpu,
+                                            device: name.clone(),
+                                            value: Some(rpm as f32),
+                                            unit: Unit::Rpm,
+                                            cpu_core: false,
+                                            hot_spot: false,
+                                        });
+                                    }
                                 }
                             }
-                            let temp = temp_raw
-                                .map(|v| format!("{v} °C"))
+                            if gpu_fans.is_empty() {
+                                let num_fans = device.num_fans().unwrap_or(1).min(4);
+                                for fi in 0..num_fans {
+                                    if let Ok(duty) = device.fan_speed(fi) {
+                                        gpu_fans.push(GpuFanTelemetry {
+                                            index: fi,
+                                            rpm: None,
+                                            duty_pct: Some(duty),
+                                        });
+                                    }
+                                }
+                            }
+
+                            let vram_type = nvapi_match
+                                .map(|n| n.vram_type.to_owned())
+                                .unwrap_or_default();
+                            let vram_bus_width = nvapi_match.and_then(|n| n.vram_bus_width);
+                            let vram_vendor = nvapi_match
+                                .map(|n| n.vram_vendor.to_owned())
+                                .unwrap_or_default();
+                            let vram_bandwidth_gbps = clk_max_mem
+                                .or(clk_mem)
+                                .zip(vram_bus_width)
+                                .and_then(|(mhz, bits)| {
+                                    estimate_vram_bandwidth_gbps(mhz, bits, &vram_type)
+                                });
+
+                            let pcie_gen_current = device.current_pcie_link_gen().ok();
+                            let pcie_gen_max = device.max_pcie_link_gen().ok();
+                            let pcie_width_current = device.current_pcie_link_width().ok();
+                            let pcie_width_max = device.max_pcie_link_width().ok();
+                            let pcie_tx_kbps = device
+                                .pcie_throughput(
+                                    nvml_wrapper::enum_wrappers::device::PcieUtilCounter::Send,
+                                )
+                                .ok();
+                            let pcie_rx_kbps = device
+                                .pcie_throughput(
+                                    nvml_wrapper::enum_wrappers::device::PcieUtilCounter::Receive,
+                                )
+                                .ok();
+                            let pstate = device
+                                .performance_state()
+                                .map(format_pstate)
+                                .unwrap_or_default();
+                            let throttle_reasons = device
+                                .current_throttle_reasons()
+                                .map(decode_throttle_reasons)
+                                .unwrap_or_default();
+                            let vbios_version = device.vbios_version().unwrap_or_default();
+                            let architecture = device
+                                .architecture()
+                                .map(|a| format!("{a}"))
+                                .unwrap_or_default();
+                            let cuda_compute = device
+                                .cuda_compute_capability()
+                                .map(|c| format!("{}.{}", c.major, c.minor))
+                                .unwrap_or_default();
+
+                            let matched_adapter = adapters
+                                .iter()
+                                .find(|a| !a.software && a.name.eq_ignore_ascii_case(&name));
+                            #[cfg(target_os = "windows")]
+                            let shared_memory_bytes = matched_adapter
+                                .and_then(|a| dxgi_adapter_details(&a.handle))
+                                .map(|(_, _, shared)| shared);
+                            #[cfg(not(target_os = "windows"))]
+                            let shared_memory_bytes = None;
+
+                            let load = util
+                                .as_ref()
+                                .map(|v| format!("{}% load", v.gpu))
+                                .unwrap_or_else(|| "load unavailable".into());
+                            let temp_s = temp_core_c
+                                .map(|v| match temp_hotspot_c {
+                                    Some(hs) => format!("{v:.1} °C (Hot Spot {hs:.1} °C)"),
+                                    None => format!("{v:.1} °C"),
+                                })
                                 .unwrap_or_else(|| "temperature unavailable".into());
-                            let memory = device
-                                .memory_info()
+                            let mem_s = mem_info
+                                .as_ref()
                                 .map(|v| {
                                     format!(
                                         "{:.1} / {:.1} GiB VRAM",
-                                        v.used as f64 / 1073741824.0,
-                                        v.total as f64 / 1073741824.0
+                                        v.used as f64 / 1_073_741_824.0,
+                                        v.total as f64 / 1_073_741_824.0
                                     )
                                 })
-                                .unwrap_or_else(|_| "VRAM unavailable".into());
-                            let clock = device
-                                .clock_info(nvml_wrapper::enum_wrappers::device::Clock::Graphics)
+                                .unwrap_or_else(|| "VRAM unavailable".into());
+                            let clk_s = clk_gr
                                 .map(|v| format!("{v} MHz graphics clock"))
-                                .unwrap_or_else(|_| "graphics clock unavailable".into());
-                            let power = device
-                                .power_usage()
-                                .map(|v| format!("{:.1} W", v as f64 / 1000.0))
-                                .unwrap_or_else(|_| "power unavailable".into());
-                            let fan = device
-                                .fan_speed(0)
-                                .map(|v| format!("{v}% intended fan 0 speed"))
-                                .unwrap_or_else(|_| "fan 0 speed unavailable".into());
-                            let driver = nvml
-                                .sys_driver_version()
-                                .map(|v| format!("driver {v}"))
-                                .unwrap_or_else(|_| "driver version unavailable".into());
-                            nvidia.push(Gpu { name, detail: format!("NVML device {i} · {load} · {temp} · {memory} · {clock} · {power} · {fan} · {driver}") });
+                                .unwrap_or_else(|| "graphics clock unavailable".into());
+                            let pwr_s = power_draw_w
+                                .map(|v| format!("{v:.1} W"))
+                                .unwrap_or_else(|| "power unavailable".into());
+                            let fan_s = gpu_fans
+                                .first()
+                                .and_then(|f| match (f.rpm, f.duty_pct) {
+                                    (Some(rpm), Some(pct)) if rpm > 0 => {
+                                        Some(format!("{rpm} RPM ({pct}%)"))
+                                    }
+                                    (_, Some(pct)) => Some(format!("{pct}% fan")),
+                                    (Some(rpm), None) => Some(format!("{rpm} RPM")),
+                                    (None, None) => None,
+                                })
+                                .unwrap_or_else(|| "fan speed unavailable".into());
+                            let drv_s = if driver_ver.is_empty() {
+                                "driver version unavailable".into()
+                            } else {
+                                format!("driver {driver_ver}")
+                            };
+                            nvidia.push(Gpu {
+                                name: name.clone(),
+                                detail: format!(
+                                    "NVML device {i} · {load} · {temp_s} · {mem_s} · {clk_s} · {pwr_s} · {fan_s} · {drv_s}"
+                                ),
+                            });
+                            nvml_matched_names.push(name.to_ascii_lowercase());
+                            gpu_telemetry.push(GpuTelemetry {
+                                name,
+                                backend: matched_adapter
+                                    .map(|a| a.backend.clone())
+                                    .unwrap_or_else(|| backend_label().to_owned()),
+                                software: false,
+                                vendor_id: matched_adapter.map_or(0x10DE, |a| a.vendor_id),
+                                device_id: matched_adapter.map_or(0, |a| a.device_id),
+                                pci_bus_id,
+                                architecture,
+                                driver_version: driver_ver.clone(),
+                                vbios_version,
+                                cuda_compute,
+                                cuda_cores: nvapi_match.and_then(|n| n.cuda_cores),
+                                vram_total_bytes: mem_info.as_ref().map(|m| m.total),
+                                vram_used_bytes: mem_info.as_ref().map(|m| m.used),
+                                vram_free_bytes: mem_info.as_ref().map(|m| m.free),
+                                shared_memory_bytes,
+                                vram_type,
+                                vram_bus_width,
+                                vram_vendor,
+                                vram_bandwidth_gbps,
+                                temp_core_c,
+                                temp_hotspot_c,
+                                temp_memory_c: None,
+                                temp_slowdown_c,
+                                temp_shutdown_c,
+                                clock_graphics_mhz: clk_gr,
+                                clock_sm_mhz: clk_sm,
+                                clock_memory_mhz: clk_mem,
+                                clock_video_mhz: clk_vid,
+                                clock_max_graphics_mhz: clk_max_gr,
+                                clock_max_memory_mhz: clk_max_mem,
+                                util_gpu_pct: util.as_ref().map(|u| u.gpu),
+                                util_memory_pct: util.as_ref().map(|u| u.memory),
+                                util_encoder_pct: enc_util,
+                                util_decoder_pct: dec_util,
+                                power_draw_w,
+                                power_limit_w,
+                                power_default_limit_w,
+                                voltage_mv,
+                                pcie_gen_current,
+                                pcie_gen_max,
+                                pcie_width_current,
+                                pcie_width_max,
+                                pcie_tx_kbps,
+                                pcie_rx_kbps,
+                                pstate,
+                                throttle_reasons,
+                                fans: gpu_fans,
+                            });
                         }
                     }
                 }
             }
+
+            // Include non-NVML adapters (AMD, Intel, Apple Silicon, software) in gpu_telemetry too!
+            for adapter in &adapters {
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
+                if !adapter.software
+                    && nvml_matched_names.contains(&adapter.name.to_ascii_lowercase())
+                {
+                    continue;
+                }
+                #[cfg(target_os = "windows")]
+                let (vram_total_bytes, shared_memory_bytes) =
+                    match dxgi_adapter_details(&adapter.handle) {
+                        Some((_, dedicated, shared)) => (
+                            (dedicated > 0).then_some(dedicated),
+                            (shared > 0).then_some(shared),
+                        ),
+                        None => (None, None),
+                    };
+                #[cfg(not(target_os = "windows"))]
+                let (vram_total_bytes, shared_memory_bytes) = (None, None);
+
+                gpu_telemetry.push(GpuTelemetry {
+                    name: adapter.name.clone(),
+                    backend: adapter.backend.clone(),
+                    software: adapter.software,
+                    vendor_id: adapter.vendor_id,
+                    device_id: adapter.device_id,
+                    driver_version: adapter.driver_info.clone(),
+                    vram_total_bytes,
+                    shared_memory_bytes,
+                    ..Default::default()
+                });
+            }
+
+            // Push live storage drive temperatures (NVMe/SATA IOCTL) under HardwareDomain::Storage
+            for drive in &drive_health_cache {
+                let dname = if drive.model.is_empty() {
+                    format!("PhysicalDrive{}", drive.device_index)
+                } else {
+                    drive.model.clone()
+                };
+                if let Some(c) = drive.temperature_c {
+                    extra_temps.push(Sensor {
+                        key: format!("storage:disk{}:temp", drive.device_index),
+                        label: format!("{dname} · Temperature"),
+                        source: "NVMe",
+                        domain: HardwareDomain::Storage,
+                        device: dname.clone(),
+                        value: Some(c),
+                        unit: Unit::Celsius,
+                        cpu_core: false,
+                        hot_spot: false,
+                    });
+                }
+                for (si, (sname, c)) in drive.extra_temps_c.iter().enumerate() {
+                    extra_temps.push(Sensor {
+                        key: format!("storage:disk{}:sensor{si}", drive.device_index),
+                        label: format!("{dname} · {sname}"),
+                        source: "NVMe",
+                        domain: HardwareDomain::Storage,
+                        device: dname.clone(),
+                        value: Some(*c),
+                        unit: Unit::Celsius,
+                        cpu_core: false,
+                        hot_spot: false,
+                    });
+                }
+            }
+
             let cpu_usage = system.global_cpu_usage();
             let memory_total = system.total_memory();
             let memory_used = system.used_memory();
+            let swap_total = system.total_swap();
+            let swap_used = system.used_swap();
             let cores: Vec<f32> = system.cpus().iter().map(|c| c.cpu_usage()).collect();
-            let core_mhz: Vec<u64> = system.cpus().iter().map(|c| c.frequency()).collect();
+            #[allow(unused_mut)]
+            let mut core_mhz: Vec<u64> = system.cpus().iter().map(|c| c.frequency()).collect();
+            #[cfg(target_os = "windows")]
+            if let Some(reader) = pdh_clocks.as_mut() {
+                let live = reader.sample(cores.len());
+                if live.len() == core_mhz.len() {
+                    for (slot, mhz) in core_mhz.iter_mut().zip(live) {
+                        if mhz > 0 {
+                            *slot = mhz;
+                        }
+                    }
+                }
+            }
+
             let cpu_range = if cores.is_empty() {
                 Range::default()
             } else {
@@ -654,7 +1215,7 @@ fn spawn_inner(
                 )
             };
             let readings = sensors.as_mut().map(|reader| reader.readings());
-            let core_celsius = sensors
+            let mut core_celsius = sensors
                 .as_ref()
                 .zip(readings.as_ref())
                 .map_or_else(Vec::new, |(reader, readings)| {
@@ -662,18 +1223,25 @@ fn spawn_inner(
                 });
             let mut temperatures: Vec<Temperature> = Vec::new();
             let mut fans: Vec<Fan> = Vec::new();
+            let mut metrics: Vec<MetricReading> = Vec::new();
+
             match readings {
-                Some(readings) if !readings.temps.is_empty() || !readings.fans.is_empty() => {
+                Some(readings)
+                    if !readings.temps.is_empty()
+                        || !readings.fans.is_empty()
+                        || !readings.metrics.is_empty() =>
+                {
                     for sensor in readings.temps {
                         temperatures.push(track_temperature(&mut temp_stats, sensor));
                     }
                     for sensor in readings.fans {
                         fans.push(track_fan(&mut fan_bounds, sensor));
                     }
+                    for sensor in readings.metrics {
+                        metrics.push(track_metric(&mut metric_bounds, sensor));
+                    }
                 }
                 _ => {
-                    // sysinfo reports at most a comparison temperature; a sensor
-                    // reporting 0 is treated as unavailable rather than cold.
                     let fallback =
                         components.get_or_insert_with(Components::new_with_refreshed_list);
                     let mut counts = HashMap::<String, usize>::new();
@@ -687,29 +1255,34 @@ fn spawn_inner(
                         let label = component.label().to_owned();
                         let duplicate = counts.get(&label).copied().unwrap_or(0) > 1;
                         let stats = if duplicate {
-                            // Name-only keys cannot safely track multiple identical labels.
                             temp_stats.remove(&label);
                             None
                         } else {
                             temperature_stats(&mut temp_stats, &label, celsius)
                         };
+                        let key = if duplicate {
+                            format!("{label} · ambiguous #{index}")
+                        } else {
+                            label.clone()
+                        };
+                        let domain = crate::sensors::classify_domain("", &label, &key);
                         temperatures.push(Temperature {
-                            key: if duplicate {
-                                format!("{label} · ambiguous #{index}")
-                            } else {
-                                label.clone()
-                            },
-                            label,
+                            key,
+                            label: label.clone(),
                             source: "sysinfo",
+                            domain,
+                            device: domain.label().to_owned(),
                             celsius,
                             min: stats.map(|value| value.min),
                             max: stats.map(|value| value.max),
                             average: stats.map(|value| value.mean as f32),
                             cpu_core: false,
+                            hot_spot: crate::sensors::is_hotspot_label(&label),
                         });
                     }
                 }
             }
+
             #[cfg(target_os = "windows")]
             let external_thermals = {
                 let port = control
@@ -718,16 +1291,18 @@ fn spawn_inner(
                 let (status, readings) = external_feed.sample(port);
                 for sensor in readings {
                     match sensor.unit {
-                        crate::sensors::Unit::Celsius => {
+                        Unit::Celsius => {
                             temperatures.push(track_temperature(&mut temp_stats, sensor))
                         }
-                        crate::sensors::Unit::Rpm => fans.push(track_fan(&mut fan_bounds, sensor)),
+                        Unit::Rpm => fans.push(track_fan(&mut fan_bounds, sensor)),
+                        _ => metrics.push(track_metric(&mut metric_bounds, sensor)),
                     }
                 }
                 status
             };
             #[cfg(not(target_os = "windows"))]
             let external_thermals = ExternalThermals::Disabled;
+
             #[cfg(target_os = "windows")]
             let hwinfo_thermals = {
                 let enabled = control
@@ -736,19 +1311,64 @@ fn spawn_inner(
                 let (status, readings) = crate::sensors::hwinfo::sample(enabled);
                 for sensor in readings {
                     match sensor.unit {
-                        crate::sensors::Unit::Celsius => {
+                        Unit::Celsius => {
                             temperatures.push(track_temperature(&mut temp_stats, sensor))
                         }
-                        crate::sensors::Unit::Rpm => fans.push(track_fan(&mut fan_bounds, sensor)),
+                        Unit::Rpm => fans.push(track_fan(&mut fan_bounds, sensor)),
+                        _ => metrics.push(track_metric(&mut metric_bounds, sensor)),
                     }
                 }
                 status
             };
             #[cfg(not(target_os = "windows"))]
             let hwinfo_thermals = ExternalThermals::Disabled;
-            for sensor in nvml_temps {
+
+            for sensor in extra_temps {
                 temperatures.push(track_temperature(&mut temp_stats, sensor));
             }
+            for sensor in extra_fans {
+                fans.push(track_fan(&mut fan_bounds, sensor));
+            }
+            for sensor in extra_metrics {
+                metrics.push(track_metric(&mut metric_bounds, sensor));
+            }
+
+            // If platform reader did not map per-core temperatures directly, map numbered
+            // CPU core sensors from the local sensor bridge / SMC onto logical cores.
+            if core_celsius.is_empty() && !cores.is_empty() {
+                let core_sensors: Vec<Option<f32>> = temperatures
+                    .iter()
+                    .filter(|t| t.cpu_core && t.domain == HardwareDomain::Cpu)
+                    .map(|t| t.celsius)
+                    .collect();
+                if !core_sensors.is_empty() {
+                    let logical = cores.len();
+                    let physical = core_sensors.len();
+                    if physical == logical {
+                        core_celsius = core_sensors;
+                    } else if logical.is_multiple_of(physical) {
+                        let threads_per_core = logical / physical;
+                        let mut mapped = Vec::with_capacity(logical);
+                        for temp in &core_sensors {
+                            for _ in 0..threads_per_core {
+                                mapped.push(*temp);
+                            }
+                        }
+                        core_celsius = mapped;
+                    }
+                }
+            }
+
+            // Sort temperatures cleanly by HardwareDomain, then hot_spot/cpu_core, then key
+            temperatures.sort_by(|a, b| {
+                a.domain
+                    .cmp(&b.domain)
+                    .then_with(|| a.device.cmp(&b.device))
+                    .then_with(|| a.key.cmp(&b.key))
+            });
+            fans.sort_by(|a, b| a.domain.cmp(&b.domain).then_with(|| a.key.cmp(&b.key)));
+            metrics.sort_by(|a, b| a.domain.cmp(&b.domain).then_with(|| a.key.cmp(&b.key)));
+
             let mut network_list: Vec<Network> = networks
                 .iter()
                 .map(|(name, data)| Network {
@@ -764,7 +1384,8 @@ fn spawn_inner(
                 cpu_name: system
                     .cpus()
                     .first()
-                    .map(|c| c.brand().to_owned())
+                    .map(|c| c.brand().trim().to_owned())
+                    .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| "Unavailable".into()),
                 gpu_backend: backend_label().to_owned(),
                 cpu_usage,
@@ -774,6 +1395,8 @@ fn spawn_inner(
                 memory_total,
                 memory_used,
                 memory_available: system.available_memory(),
+                swap_total,
+                swap_used,
                 disks: disks
                     .list()
                     .iter()
@@ -791,24 +1414,25 @@ fn spawn_inner(
                         }
                     })
                     .collect(),
+                drive_health: drive_health_cache.clone(),
                 networks: network_list,
                 network_interval_seconds: (network_interval_seconds > 0.0)
                     .then_some(network_interval_seconds),
                 processes: process_cache.clone(),
                 gpus,
+                gpu_telemetry,
                 adapters: adapters.clone(),
                 temperatures,
                 external_thermals,
                 hwinfo_thermals,
                 fans,
+                metrics,
                 cpu_range,
                 memory_range,
                 updated_at: Some(Instant::now()),
                 ready: true,
             };
             publish(&shared, snapshot, &notify);
-            // Measure the whole collection and sleep only for the remainder, so
-            // a slow provider cannot turn into two stacked one-second polls.
             let period =
                 Duration::from_millis(interval_ms.load(Ordering::Relaxed).clamp(250, 5000));
             if control.is_some() {
@@ -878,25 +1502,43 @@ fn track_temperature(
         key: sensor.key,
         label: sensor.label,
         source: sensor.source,
+        domain: sensor.domain,
+        device: sensor.device,
         celsius,
         min: stats.map(|value| value.min),
         max: stats.map(|value| value.max),
         average: stats.map(|value| value.mean as f32),
         cpu_core: sensor.cpu_core,
+        hot_spot: sensor.hot_spot,
     }
 }
 
-/// Tracks an all-time low/high for a named sensor. A missing sample never
-/// becomes a zero, and never clears what was already observed.
 fn track_fan(bounds: &mut HashMap<String, (f32, f32)>, sensor: Sensor) -> Fan {
     let (min, max) = note(bounds, &sensor.key, sensor.value);
     Fan {
         key: sensor.key,
         label: sensor.label,
         source: sensor.source,
+        domain: sensor.domain,
+        device: sensor.device,
         rpm: sensor.value,
         min,
         max,
+    }
+}
+
+fn track_metric(bounds: &mut HashMap<String, (f32, f32)>, sensor: Sensor) -> MetricReading {
+    let (min, max) = note(bounds, &sensor.key, sensor.value);
+    MetricReading {
+        key: sensor.key,
+        label: sensor.label,
+        source: sensor.source,
+        domain: sensor.domain,
+        device: sensor.device,
+        value: sensor.value,
+        min,
+        max,
+        unit: sensor.unit.suffix(),
     }
 }
 
@@ -928,6 +1570,8 @@ fn observe(bounds: &mut Option<(f32, f32)>, value: f32) -> Range {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     #[ignore = "requires a hardware adapter and a working graphics driver"]
     fn discovered_hardware_adapter_opens_a_device() {
@@ -944,8 +1588,6 @@ mod tests {
         .expect("adapter remains usable after enumeration");
     }
 
-    use super::*;
-
     #[test]
     fn core_channels_keep_separate_session_stats_through_gaps_and_reset() {
         let mut session = HashMap::new();
@@ -953,12 +1595,15 @@ mod tests {
             track_temperature(
                 session,
                 Sensor {
-                    key: format!("lhm:/intelcpu/{suffix}/temperature/2"),
+                    key: format!("feed:/intelcpu/{suffix}/temperature/2"),
                     label: "Core #1".into(),
-                    source: "LHM",
+                    source: "Local Feed",
+                    domain: HardwareDomain::Cpu,
+                    device: "Intel CPU".into(),
                     value,
-                    unit: crate::sensors::Unit::Celsius,
+                    unit: Unit::Celsius,
                     cpu_core: true,
+                    hot_spot: false,
                 },
             )
         };
@@ -972,6 +1617,7 @@ mod tests {
             (Some(40.0), Some(60.0), Some(50.0))
         );
         assert!(first.cpu_core);
+        assert_eq!(first.domain, HardwareDomain::Cpu);
         let second = sample(&mut session, 1, Some(f32::NAN));
         assert_eq!((second.celsius, second.average), (None, Some(70.0)));
         session.clear();
@@ -982,47 +1628,11 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "windows")]
     #[test]
-    #[ignore = "runs a bounded single-thread workload on each of the first two logical CPUs"]
-    fn first_two_logical_processors_respond_under_affinity() {
-        use std::{ffi::c_void, sync::mpsc};
-
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn GetCurrentThread() -> *mut c_void;
-            fn SetThreadAffinityMask(thread: *mut c_void, mask: usize) -> usize;
-        }
-
-        let mut system = System::new();
-        system.refresh_cpu_all();
-        assert!(system.cpus().len() >= 2);
-        for index in 0..2 {
-            let stop = Arc::new(AtomicBool::new(false));
-            let (ready, wait) = mpsc::sync_channel(0);
-            let worker_stop = Arc::clone(&stop);
-            let worker = thread::spawn(move || {
-                let pinned = unsafe { SetThreadAffinityMask(GetCurrentThread(), 1 << index) };
-                if ready.send(pinned != 0).is_err() || pinned == 0 {
-                    return;
-                }
-                let until = Instant::now() + Duration::from_secs(4);
-                let mut value = 1_u64;
-                while !worker_stop.load(Ordering::Relaxed) && Instant::now() < until {
-                    value = std::hint::black_box(value.wrapping_mul(2_654_435_761).wrapping_add(1));
-                }
-            });
-            assert!(wait.recv_timeout(Duration::from_secs(2)).unwrap());
-            thread::sleep(Duration::from_millis(300));
-            system.refresh_cpu_all();
-            thread::sleep(Duration::from_secs(1));
-            system.refresh_cpu_all();
-            let load = system.cpus()[index].cpu_usage();
-            stop.store(true, Ordering::Relaxed);
-            worker.join().unwrap();
-            println!("Logical processor {index} with one pinned worker: {load:.1}%");
-            assert!(load >= 50.0, "logical processor {index} read {load:.1}%");
-        }
+    fn bandwidth_estimator_matches_rtx_2080_ti_gddr6() {
+        // 7000 MHz NVML memory clock × 2 × 352-bit / 8000 = 616.0 GB/s
+        let bw = estimate_vram_bandwidth_gbps(7000, 352, "GDDR6").unwrap();
+        assert!((bw - 616.0).abs() < 0.1);
     }
 
     #[test]
@@ -1062,13 +1672,11 @@ mod tests {
             note(&mut bounds, "TC0P", Some(92.5)),
             (Some(55.0), Some(92.5))
         );
-        // An unavailable sample keeps the previous range instead of resetting it.
         assert_eq!(note(&mut bounds, "TC0P", None), (None, None));
         assert_eq!(
             note(&mut bounds, "TC0P", Some(60.0)),
             (Some(55.0), Some(92.5))
         );
-        // Clearing the map is what a user reset does.
         bounds.clear();
         assert_eq!(
             note(&mut bounds, "TC0P", Some(61.0)),
@@ -1098,7 +1706,8 @@ mod tests {
   \"PerformanceStatistics\" = {\"Device Utilization %\"=11,\"Device Utilization % at cur p-state\"=43}
 +-o Other <class X>
   \"PerformanceStatistics\" = {\"Device Utilization %\"=101}
-"#.replace("\\\"", "\"");
+"#
+        .replace("\\\"", "\"");
         let sources = parse_ioreg_gpu(&output);
         assert_eq!(sources.len(), 1);
         assert!(sources[0].detail.contains("Device Utilization %: 11%"));

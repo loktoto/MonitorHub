@@ -492,7 +492,30 @@ pub fn short_cpu_name(name: &str) -> String {
     if let Some((head, _)) = text.split_once(" CPU @") {
         text = head.to_string();
     }
-    text
+    if let Some(idx) = text.find("-Core Processor") {
+        if let Some(space) = text[..idx].rfind(' ') {
+            text.truncate(space);
+        }
+    } else if let Some(rest) = text.strip_suffix(" Processor") {
+        text = rest.to_string();
+    }
+    text.trim().to_string()
+}
+
+pub fn ram_size_text(v: u64) -> String {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    const MIB: u64 = 1024 * 1024;
+    if v >= GIB {
+        if v.is_multiple_of(GIB) {
+            format!("{} GiB", v / GIB)
+        } else {
+            format!("{:.1} GiB", v as f64 / GIB as f64)
+        }
+    } else if v >= MIB {
+        format!("{} MiB", v / MIB)
+    } else {
+        bytes(v)
+    }
 }
 
 pub fn vendor_text(vendor: &str) -> &str {
@@ -506,7 +529,14 @@ pub fn vendor_text(vendor: &str) -> &str {
 pub fn decimal_bytes(v: u64) -> String {
     const BASE: f64 = 1000.0;
     let value = v as f64;
-    if value >= BASE * BASE * BASE {
+    if value >= BASE * BASE * BASE * BASE {
+        let tb = value / (BASE * BASE * BASE * BASE);
+        if tb >= 10.0 {
+            format!("{tb:.1} TB")
+        } else {
+            format!("{tb:.2} TB")
+        }
+    } else if value >= BASE * BASE * BASE {
         format!("{:.1} GB", value / (BASE * BASE * BASE))
     } else if value >= BASE * BASE {
         format!("{:.0} MB", value / (BASE * BASE))

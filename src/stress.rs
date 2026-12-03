@@ -96,7 +96,7 @@ impl RunMode {
     }
 }
 
-/// Selectable CPU stability workloads inspired by Prime95 / OCCT.
+/// Selectable CPU stability workloads (ALU integer, FP64 FMA, and cache-stride blend).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
 pub enum CpuWorkload {
     /// Deterministic 64-bit integer LCG verified against a fixed known answer.

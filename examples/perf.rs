@@ -36,6 +36,7 @@ fn main() {
             max: Some(78.0),
             average: Some(61.0),
             cpu_core: i < 64,
+            ..Default::default()
         })
         .collect();
     let shared = Arc::new(snapshot.clone());

@@ -335,7 +335,7 @@ impl App {
             });
     }
 
-    /// Switch cleanly between narrow HWMonitor Compact Mode (~416×650) and
+    /// Switch cleanly between narrow Compact Mode (~416×650) and
     /// Expanded Workspace (remembered size) without ever forcing fullscreen.
     pub fn toggle_compact_mode(&mut self, ctx: &egui::Context) {
         let monitor = ctx.input(|i| i.viewport().monitor_size);

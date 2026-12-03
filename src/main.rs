@@ -52,7 +52,7 @@ fn main() -> eframe::Result {
     };
     // Never force maximized/fullscreen: launch as a sleek, resizable desktop
     // window that fits beside other apps (and shrinks cleanly to ~420x680 in
-    // Compact HWMonitor Mode).
+    // Compact Mode).
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Hardware Hub")
@@ -1052,7 +1052,13 @@ mod tests {
                     max: Some(48.0),
                     average: Some(42.0),
                     cpu_core: n < 64,
+                    domain: if n < 64 {
+                        telemetry::HardwareDomain::Cpu
+                    } else {
+                        telemetry::HardwareDomain::Motherboard
+                    },
                     source: "fixture",
+                    ..Default::default()
                 })
                 .collect(),
             ..Snapshot::default()
@@ -1170,9 +1176,9 @@ mod tests {
                 key: "fan".into(),
                 label: "Fan".into(),
                 source: "fixture",
+                domain: telemetry::HardwareDomain::Motherboard,
                 rpm: Some(1420.0),
-                min: None,
-                max: None,
+                ..Default::default()
             }],
             ..Default::default()
         });
@@ -1535,16 +1541,22 @@ mod tests {
                     max: Some(61.0),
                     average: Some(44.0),
                     cpu_core: n < 16,
+                    domain: if n < 16 {
+                        telemetry::HardwareDomain::Cpu
+                    } else {
+                        telemetry::HardwareDomain::Motherboard
+                    },
                     source: "fixture",
+                    ..Default::default()
                 })
                 .collect(),
             fans: vec![Fan {
                 key: "fan0".into(),
                 label: "QA fan".into(),
                 source: "fixture",
+                domain: telemetry::HardwareDomain::Motherboard,
                 rpm: Some(1_420.0),
-                min: None,
-                max: None,
+                ..Default::default()
             }],
             disks: vec![Disk {
                 total: 512 << 30,
@@ -2852,5 +2864,453 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn rich_hardware_fixture() -> (Arc<Snapshot>, Arc<SystemSpecs>) {
+        use hardware_hub::sensors::win_storage::DriveLiveHealth;
+        use hardware_hub::telemetry::{
+            Disk, Fan, GpuFanTelemetry, GpuTelemetry, HardwareDomain, MetricReading, Network,
+            Temperature,
+        };
+
+        let drive_health = DriveLiveHealth {
+            device_index: 2,
+            model: "ADATA SX8200PNP".into(),
+            vendor: "ADATA".into(),
+            firmware: "32B3T8EA".into(),
+            serial: "2K1120001234".into(),
+            trim_enabled: Some(true),
+            solid_state: Some(true),
+            temperature_c: Some(48.9),
+            warning_temp_c: Some(75),
+            critical_temp_c: Some(80),
+            percentage_used: Some(6),
+            available_spare: Some(100),
+            available_spare_threshold: Some(10),
+            data_read_bytes: Some(81_800_000_000_000),
+            data_written_bytes: Some(35_200_000_000_000),
+            power_cycles: Some(3130),
+            power_on_hours: Some(14322),
+            unsafe_shutdowns: Some(392),
+            media_errors: Some(0),
+            critical_warning: Some(0),
+            extra_temps_c: vec![("Sensor 1".into(), 51.0)],
+        };
+
+        let snapshot = Arc::new(Snapshot {
+            updated_at: Some(Instant::now()),
+            ready: true,
+            cpu_name: "AMD Ryzen 7 3700X 8-Core Processor".into(),
+            gpu_backend: "DX12".into(),
+            cpu_usage: 24.5,
+            cores: vec![20.0; 16],
+            core_mhz: vec![4_180; 16],
+            core_celsius: vec![Some(52.0); 16],
+            memory_total: 16 << 30,
+            memory_used: 7 << 30,
+            memory_available: 9 << 30,
+            swap_total: 4 << 30,
+            swap_used: 1 << 30,
+            disks: vec![Disk {
+                name: "C:".into(),
+                mount: "C:\\".into(),
+                kind: "SSD".into(),
+                total: 950 << 30,
+                available: 400 << 30,
+                read: 1024,
+                written: 2048,
+            }],
+            drive_health: vec![drive_health.clone()],
+            networks: vec![Network {
+                name: "Ethernet".into(),
+                received: 8192,
+                transmitted: 4096,
+            }],
+            network_interval_seconds: Some(1.0),
+            gpu_telemetry: vec![GpuTelemetry {
+                name: "NVIDIA GeForce RTX 2080 Ti".into(),
+                backend: "DX12".into(),
+                software: false,
+                vendor_id: 0x10DE,
+                device_id: 0x1E07,
+                pci_bus_id: "0000:08:00.0".into(),
+                architecture: "Turing".into(),
+                driver_version: "616.56".into(),
+                vbios_version: "90.02.17.00.DB".into(),
+                cuda_compute: "7.5".into(),
+                cuda_cores: Some(4352),
+                vram_total_bytes: Some(22 << 30),
+                vram_used_bytes: Some(4 << 30),
+                vram_free_bytes: Some(18 << 30),
+                vram_type: "GDDR6".into(),
+                vram_bus_width: Some(352),
+                vram_vendor: "Samsung".into(),
+                vram_bandwidth_gbps: Some(616.0),
+                temp_core_c: Some(50.5),
+                temp_hotspot_c: Some(64.2),
+                temp_slowdown_c: Some(89),
+                temp_shutdown_c: Some(94),
+                clock_graphics_mhz: Some(1545),
+                clock_memory_mhz: Some(7000),
+                util_gpu_pct: Some(18),
+                util_memory_pct: Some(8),
+                power_draw_w: Some(48.5),
+                power_limit_w: Some(250.0),
+                voltage_mv: Some(706.2),
+                pcie_gen_current: Some(3),
+                pcie_gen_max: Some(3),
+                pcie_width_current: Some(8),
+                pcie_width_max: Some(16),
+                pstate: "P5".into(),
+                fans: vec![GpuFanTelemetry {
+                    index: 0,
+                    rpm: Some(1150),
+                    duty_pct: Some(38),
+                }],
+                ..Default::default()
+            }],
+            temperatures: vec![
+                Temperature {
+                    key: "cpu:core0".into(),
+                    label: "CPU Core 0".into(),
+                    source: "Sensor Bus",
+                    domain: HardwareDomain::Cpu,
+                    device: "AMD Ryzen 7 3700X".into(),
+                    celsius: Some(52.0),
+                    cpu_core: true,
+                    ..Default::default()
+                },
+                Temperature {
+                    key: "nvapi:0:core".into(),
+                    label: "RTX 2080 Ti Core".into(),
+                    source: "NVAPI",
+                    domain: HardwareDomain::Gpu,
+                    device: "NVIDIA GeForce RTX 2080 Ti".into(),
+                    celsius: Some(50.5),
+                    ..Default::default()
+                },
+                Temperature {
+                    key: "nvapi:0:hotspot".into(),
+                    label: "RTX 2080 Ti Hot Spot".into(),
+                    source: "NVAPI",
+                    domain: HardwareDomain::Gpu,
+                    device: "NVIDIA GeForce RTX 2080 Ti".into(),
+                    celsius: Some(64.2),
+                    hot_spot: true,
+                    ..Default::default()
+                },
+                Temperature {
+                    key: "nvme:2:temp".into(),
+                    label: "ADATA SX8200PNP".into(),
+                    source: "NVMe",
+                    domain: HardwareDomain::Storage,
+                    device: "ADATA SX8200PNP".into(),
+                    celsius: Some(48.9),
+                    ..Default::default()
+                },
+                Temperature {
+                    key: "TZ00".into(),
+                    label: "Board ACPI Thermal Zone".into(),
+                    source: "ACPI",
+                    domain: HardwareDomain::Motherboard,
+                    device: "X570 I AORUS PRO WIFI".into(),
+                    celsius: Some(32.0),
+                    ..Default::default()
+                },
+            ],
+            fans: vec![Fan {
+                key: "nvapi:0:fan0".into(),
+                label: "GPU Fan 1".into(),
+                source: "NVAPI",
+                domain: HardwareDomain::Gpu,
+                device: "NVIDIA GeForce RTX 2080 Ti".into(),
+                rpm: Some(1150.0),
+                ..Default::default()
+            }],
+            metrics: vec![MetricReading {
+                key: "nvapi:0:volt".into(),
+                label: "GPU Core Voltage".into(),
+                source: "NVAPI",
+                domain: HardwareDomain::Gpu,
+                device: "NVIDIA GeForce RTX 2080 Ti".into(),
+                value: Some(0.706),
+                min: Some(0.680),
+                max: Some(1.050),
+                unit: "V",
+            }],
+            ..Default::default()
+        });
+
+        let specs = Arc::new(SystemSpecs {
+            os_name: "Windows".into(),
+            os_version: "11 Pro".into(),
+            board_vendor: "Gigabyte Technology Co., Ltd.".into(),
+            board_model: "X570 I AORUS PRO WIFI".into(),
+            board_chipset: "AMD X570".into(),
+            firmware: "F36 · 2022-12-26".into(),
+            cpu: specs::CpuSpec {
+                name: "AMD Ryzen 7 3700X 8-Core Processor".into(),
+                vendor: "AuthenticAMD".into(),
+                architecture: "x86_64".into(),
+                codename: "Zen 2 (Matisse)".into(),
+                lithography: "7 nm".into(),
+                physical_cores: Some(8),
+                logical_cores: Some(16),
+                base_mhz: Some(3600),
+                max_mhz: Some(4400),
+                ext_clock_mhz: Some(100),
+                socket: "AM4".into(),
+                l1_instruction_bytes: Some(256 * 1024),
+                l1_data_bytes: Some(256 * 1024),
+                l2_bytes: Some(4 * 1024 * 1024),
+                l3_bytes: Some(32 * 1024 * 1024),
+                cache_line_bytes: Some(64),
+                instructions: "SSE4.2, AVX2, FMA3, AES-NI, AMD-V".into(),
+                virtualization: Some(true),
+                ..Default::default()
+            },
+            memory: specs::MemoryProfile {
+                total_bytes: Some(16 << 30),
+                ecc: Some(false),
+                slots_total: Some(2),
+                slots_used: Some(2),
+                channel_mode: "Dual Channel".into(),
+                modules: vec![
+                    specs::MemoryModule {
+                        slot: "DIMM 1".into(),
+                        bank: "P0 CHANNEL A".into(),
+                        size_bytes: Some(8 << 30),
+                        kind: "DDR4".into(),
+                        speed_mhz: Some(3600),
+                        configured_mhz: Some(3600),
+                        manufacturer: "ADATA".into(),
+                        part_number: "DDR4 3600 2OZ".into(),
+                        rank: Some(1),
+                        configured_voltage_mv: Some(1200),
+                        ..Default::default()
+                    },
+                    specs::MemoryModule {
+                        slot: "DIMM 1".into(),
+                        bank: "P0 CHANNEL B".into(),
+                        size_bytes: Some(8 << 30),
+                        kind: "DDR4".into(),
+                        speed_mhz: Some(3600),
+                        configured_mhz: Some(3600),
+                        manufacturer: "ADATA".into(),
+                        part_number: "DDR4 3600 2OZ".into(),
+                        rank: Some(1),
+                        configured_voltage_mv: Some(1200),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+            drives: vec![specs::DriveSpec {
+                model: "ADATA SX8200PNP".into(),
+                brand: "ADATA / XPG".into(),
+                firmware: "32B3T8EA".into(),
+                protocol: "NVMe".into(),
+                media_type: "SSD".into(),
+                nand_type: "3D TLC NAND (Dynamic SLC Cache)".into(),
+                controller: "Silicon Motion SM2262EN".into(),
+                dram_cache: "DDR3L DRAM Cache".into(),
+                form_factor: "M.2 2280".into(),
+                volumes: vec!["C:\\".into()],
+                device_index: Some(2),
+                trim: Some(true),
+                smart: "Healthy".into(),
+                serial: "2K1120001234".into(),
+                capacity_bytes: Some(1_024_209_543_168),
+                health: Some(drive_health),
+                ..Default::default()
+            }],
+            monitors: vec![specs::MonitorSpec {
+                manufacturer: "Xiaomi".into(),
+                model: "Mi Monitor".into(),
+                width_cm: Some(80),
+                height_cm: Some(33),
+                diagonal_inches: Some(34.1),
+                ..Default::default()
+            }],
+            audio_devices: vec!["Realtek High Definition Audio".into()],
+            network_adapters: vec![specs::NetworkAdapterSpec {
+                name: "Ethernet".into(),
+                description: "Intel I211 Gigabit Network Connection".into(),
+                status: "Up".into(),
+                speed: "1 Gbps".into(),
+                mac: "AA:BB:CC:DD:EE:FF".into(),
+            }],
+            ..Default::default()
+        });
+
+        (snapshot, specs)
+    }
+
+    #[test]
+    fn ui_never_displays_competitor_brand_names() {
+        const BANNED: &[&str] = &[
+            "hwmonitor",
+            "hwinfo",
+            "cpu-z",
+            "gpu-z",
+            "crystaldisk",
+            "librehardware",
+            "openhardware",
+            "presentmon",
+            "prime95",
+            "furmark",
+            "memtest",
+            "occt",
+            "aida64",
+            "afterburner",
+            "cinebench",
+            "speccy",
+            "core temp",
+        ];
+        let (snapshot, specs) = rich_hardware_fixture();
+        for (width, height, compact) in [(416.0, 1200.0, true), (1280.0, 2200.0, false)] {
+            let ctx = egui::Context::default();
+            install_theme(&ctx);
+            set_reduce_motion(&ctx, true);
+            let mut app = qa_app(compact, &snapshot, &specs);
+            app.libre_monitor_enabled = true;
+            app.hwinfo_gadget_enabled = true;
+            for page in Page::ALL {
+                app.page = page;
+                let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+                for (text, _) in qa_labels(&output) {
+                    let lower = text.to_ascii_lowercase();
+                    for banned in BANNED {
+                        assert!(
+                            !lower.contains(banned),
+                            "Banned brand {banned:?} leaked on {page:?} ({width}x{height}): {text:?}"
+                        );
+                    }
+                }
+            }
+            // Also verify Help overlay and Quick-Jump Palette
+            app.show_help = true;
+            let help_out = qa_frame(&ctx, &mut app, width, height, vec![]);
+            for (text, _) in qa_labels(&help_out) {
+                let lower = text.to_ascii_lowercase();
+                for banned in BANNED {
+                    assert!(
+                        !lower.contains(banned),
+                        "Banned brand {banned:?} leaked in Help overlay: {text:?}"
+                    );
+                }
+            }
+            app.show_help = false;
+            app.open_palette();
+            let pal_out = qa_frame(&ctx, &mut app, width, height, vec![]);
+            for (text, _) in qa_labels(&pal_out) {
+                let lower = text.to_ascii_lowercase();
+                for banned in BANNED {
+                    assert!(
+                        !lower.contains(banned),
+                        "Banned brand {banned:?} leaked in Quick Jump palette: {text:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hardware_components_stay_in_their_own_pages() {
+        let (snapshot, specs) = rich_hardware_fixture();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let render_page_text = |app: &mut App, page: Page| -> Vec<String> {
+            app.page = page;
+            let output = qa_frame(&ctx, app, 1280.0, 2600.0, vec![]);
+            qa_labels(&output).into_iter().map(|(t, _)| t).collect()
+        };
+
+        // CPU page: has CPU architecture/caches, NEVER shows misplaced Memory Slots Preview
+        let cpu_text = render_page_text(&mut app, Page::Cpu);
+        assert!(cpu_text.iter().any(|t| t.contains("Zen 2 (Matisse)")));
+        assert!(cpu_text.iter().any(|t| t.contains("7 nm")));
+        assert!(!cpu_text.iter().any(|t| t.contains("Memory Slots Preview")));
+
+        // GPU page: shows Hot Spot, Core Temp, GDDR6, 352-bit, Samsung, CUDA cores, PCIe link
+        let gpu_text = render_page_text(&mut app, Page::Gpu);
+        for needle in [
+            "HOT SPOT TEMP",
+            "64.2 °C",
+            "GDDR6",
+            "352-bit",
+            "Samsung",
+            "4352",
+            "Gen 3 x8",
+        ] {
+            assert!(
+                gpu_text.iter().any(|t| t.contains(needle)),
+                "GPU page missing {needle:?}"
+            );
+        }
+
+        // Memory page: shows Dual Channel, ADATA brand, DDR4 3600 2OZ model, 1R rank
+        let mem_text = render_page_text(&mut app, Page::Memory);
+        for needle in ["Dual Channel", "ADATA", "DDR4 3600 2OZ", "1R"] {
+            assert!(
+                mem_text.iter().any(|t| t.contains(needle)),
+                "Memory page missing {needle:?}"
+            );
+        }
+
+        // Storage page: shows Brand, 3D TLC NAND, Controller, Live temp, Health %, TBW, POH
+        let sto_text = render_page_text(&mut app, Page::Storage);
+        for needle in [
+            "ADATA / XPG",
+            "3D TLC NAND",
+            "SM2262EN",
+            "48.9 °C",
+            "94% HEALTH",
+            "35.2 TB",
+            "14322 h",
+        ] {
+            assert!(
+                sto_text.iter().any(|t| t.contains(needle)),
+                "Storage page missing {needle:?}"
+            );
+        }
+
+        // Motherboard page: shows Chipset, Display size, Audio, NEVER shows Physical Network Adapters
+        let mb_text = render_page_text(&mut app, Page::Motherboard);
+        for needle in [
+            "AMD X570",
+            "Xiaomi",
+            "34.1\"",
+            "Realtek High Definition Audio",
+        ] {
+            assert!(
+                mb_text.iter().any(|t| t.contains(needle)),
+                "Motherboard page missing {needle:?}"
+            );
+        }
+        assert!(
+            !mb_text
+                .iter()
+                .any(|t| t.contains("Physical Network Adapters")),
+            "Network adapters must not live on Motherboard page"
+        );
+
+        // Network page: owns Physical Network Adapters
+        let net_text = render_page_text(&mut app, Page::Network);
+        assert!(net_text
+            .iter()
+            .any(|t| t.contains("Physical Network Adapters")));
+        assert!(net_text.iter().any(|t| t.contains("Intel I211")));
+
+        // Details page: does NOT duplicate SMART diagnostics scanner
+        let det_text = render_page_text(&mut app, Page::Details);
+        assert!(
+            !det_text
+                .iter()
+                .any(|t| t.contains("Deep S.M.A.R.T. Attribute Reader")),
+            "Details page must not duplicate the Storage S.M.A.R.T. reader"
+        );
     }
 }

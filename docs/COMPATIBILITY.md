@@ -1,14 +1,15 @@
 # Platform compatibility
 
-Platform coverage varies by device, driver and permissions. See the [testing record](TESTING.md) for validation of specific revisions.
+Platform coverage varies by device, driver, and user permissions. Every sensor is classified under its owning hardware subsystem, and unavailable readings stay visibly omitted rather than estimated. See the [testing record](TESTING.md) for validation across platforms.
 
 | Area | Windows | macOS | Linux |
 | --- | --- | --- | --- |
 | Native graphics discovery | DX12 | Metal | Vulkan |
-| CPU/RAM/volume telemetry | OS-reported | OS-reported | OS-reported |
-| Temperature sources | ACPI; optional local LHM / HWiNFO feed | AppleSMC where available | readable hwmon/sysfs |
-| NVIDIA NVML | Optional driver | Not loaded | Optional driver |
-| SMART | Optional smartctl, device/permission dependent | Optional smartctl, device/permission dependent | Optional smartctl, device/permission dependent |
-| Preview package targets | x64 / ARM64 | Intel / Apple silicon | x64 / ARM64 |
+| CPU identity, caches & instructions | Direct CPUID + OS CIM/WMI + PDH live boost clocks | Direct CPUID (Intel) / sysctl (Apple silicon) | Direct CPUID (x86_64) + `/proc/cpuinfo` & sysfs |
+| GPU telemetry (Core, Hot Spot, Fans, Voltage, VRAM) | Native NVAPI + NVML (NVIDIA) + DXGI/wgpu | IORegistry + Metal/wgpu | NVML (NVIDIA) + `hwmon` (`amdgpu`/`i915`/`xe`) + Vulkan/wgpu |
+| Memory DIMM specs (Brand, Model, Rank, Speed, Voltage) | SMBIOS via CIM/WMI + JEDEC vendor decode | `system_profiler` / unified memory | `dmidecode` / sysfs + `hwmon` (`spd5118`/`jc42`) |
+| Storage health & live drive temperature | Zero-admin native Storage IOCTL (NVMe S.M.A.R.T. Log + temperature + TRIM) + optional `smartctl` | `diskutil` + `system_profiler` + optional `smartctl` | sysfs + `hwmon` (`nvme`/`drivetemp`) + optional `smartctl` |
+| Platform temperatures & fans | ACPI board zones + native GPU/NVMe + optional local sensor bus / JSON telemetry feed | Direct AppleSMC via IOKit | Direct `/sys/class/hwmon` (no root required) |
+| Release targets | x64 / ARM64 | Intel / Apple silicon | x64 / ARM64 |
 
-No in-game overlay or live PresentMon capture; saved compatible CSV analysis only. No guaranteed AMD/Intel GPU thermal coverage, full RAM/VRAM certification, driver updating or hardware fan/clock control. OS inventory can be incomplete. See [full manual](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/README.md) and [capability inventory](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/docs/capabilities.md); some historical inventory limits predate later changes, so check source when evaluating exact resource ceilings.
+Hardware Hub performs offline frame-time CSV analysis only (no in-game hook or overlay) and strictly read-only telemetry (no fan curve writes, voltage writes, or overclocking).

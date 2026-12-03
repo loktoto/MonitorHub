@@ -26,7 +26,7 @@ impl Default for OverviewOpen {
     fn default() -> Self {
         Self {
             // The first screen shows the live picture: load, liquid core tiles,
-            // the chart and the HWMonitor sensor tree.
+            // the chart and the hardware-grouped sensor tree.
             activity: true,
             cores: true,
             sensors: true,
@@ -44,12 +44,12 @@ impl Default for OverviewOpen {
 pub struct Settings {
     /// Page label, e.g. "CPU" or "Thermals / fans". Unknown labels fall back to Overview.
     pub page: String,
-    /// Compact HWMonitor-style narrow window mode (~440px wide) vs Expanded Workspace.
+    /// Compact narrow window mode (~440px wide) vs Expanded Workspace.
     pub compact_mode: bool,
     /// Last non-fullscreen expanded window dimensions (logical points).
     pub window_width: f32,
     pub window_height: f32,
-    /// High-density Pro (HWMonitor) mode vs calm Simple mode.
+    /// High-density telemetry mode vs calm default mode.
     pub pro_density: bool,
     /// Disable eased animations when enabled.
     pub reduce_motion: bool,

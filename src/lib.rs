@@ -9,6 +9,7 @@ pub mod sensors;
 pub mod settings;
 pub mod smart;
 pub mod specs;
+pub mod storage_db;
 pub mod stress;
 pub mod system_report;
 pub mod telemetry;
