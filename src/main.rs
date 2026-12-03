@@ -1481,4 +1481,641 @@ mod tests {
         }
         assert_eq!(app.page, Page::Storage);
     }
+
+    fn qa_snapshot() -> Arc<Snapshot> {
+        use hardware_hub::telemetry::{Disk, Fan, Network, Process, Temperature};
+        Arc::new(Snapshot {
+            updated_at: Some(Instant::now()),
+            ready: true,
+            cpu_name: "QA fixture CPU".into(),
+            cpu_usage: 42.0,
+            cores: (0..16).map(|n| (n * 6 % 100) as f32).collect(),
+            core_mhz: vec![3_200; 16],
+            core_celsius: vec![Some(52.0); 16],
+            memory_total: 32 << 30,
+            memory_used: 10 << 30,
+            memory_available: 22 << 30,
+            processes: (0..200)
+                .map(|pid| Process {
+                    name: format!("qa-process-{pid}"),
+                    pid,
+                    cpu_usage: (pid % 17) as f32,
+                    memory: ((pid + 1) as u64) << 20,
+                })
+                .collect(),
+            temperatures: (0..24)
+                .map(|n| Temperature {
+                    key: format!("QA{n}"),
+                    label: format!("QA sensor {n}"),
+                    celsius: Some(38.0 + (n % 9) as f32),
+                    min: Some(31.0),
+                    max: Some(61.0),
+                    average: Some(44.0),
+                    cpu_core: n < 16,
+                    source: "fixture",
+                })
+                .collect(),
+            fans: vec![Fan {
+                key: "fan0".into(),
+                label: "QA fan".into(),
+                source: "fixture",
+                rpm: Some(1_420.0),
+                min: None,
+                max: None,
+            }],
+            disks: vec![Disk {
+                total: 512 << 30,
+                available: 231 << 30,
+                ..Default::default()
+            }],
+            networks: vec![Network {
+                received: 4096,
+                transmitted: 2048,
+                ..Default::default()
+            }],
+            network_interval_seconds: Some(2.0),
+            ..Default::default()
+        })
+    }
+
+    fn qa_specs() -> Arc<SystemSpecs> {
+        Arc::new(SystemSpecs {
+            drivers: (0..80)
+                .map(|n| specs::DriverSpec {
+                    name: format!("QA Driver {n}"),
+                    class_name: "Display".into(),
+                    ..Default::default()
+                })
+                .collect(),
+            memory: specs::MemoryProfile {
+                modules: (0..4)
+                    .map(|n| specs::MemoryModule {
+                        slot: format!("DIMM{n}"),
+                        kind: "DDR5".into(),
+                        size_bytes: Some(8 << 30),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            },
+            ..SystemSpecs::default()
+        })
+    }
+
+    fn qa_app(compact: bool, snapshot: &Arc<Snapshot>, specs: &Arc<SystemSpecs>) -> App {
+        let mut app = App::from_settings(Settings::default(), compact);
+        app.dark_titlebar_ticks = 3;
+        app.show_widget = false;
+        *app.snapshot.lock().unwrap() = Arc::clone(snapshot);
+        *app.specs.lock().unwrap() = Some(Arc::clone(specs));
+        app
+    }
+
+    fn qa_frame(
+        ctx: &egui::Context,
+        app: &mut App,
+        width: f32,
+        height: f32,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, height),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        )
+    }
+
+    fn qa_labels(output: &egui::FullOutput) -> Vec<(String, egui::Pos2)> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Pos2)>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, out)),
+                egui::Shape::Text(text) => out.push((
+                    text.galley.job.text.clone(),
+                    text.visual_bounding_rect().center(),
+                )),
+                _ => {}
+            }
+        }
+        let mut labels = Vec::new();
+        for clipped in &output.shapes {
+            walk(&clipped.shape, &mut labels);
+        }
+        labels
+    }
+
+    fn qa_click_pos(
+        ctx: &egui::Context,
+        app: &mut App,
+        width: f32,
+        height: f32,
+        pos: egui::Pos2,
+    ) -> egui::FullOutput {
+        let mut last = qa_frame(ctx, app, width, height, vec![]);
+        for pressed in [true, false] {
+            last = qa_frame(
+                ctx,
+                app,
+                width,
+                height,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        last
+    }
+
+    fn qa_click_label(
+        ctx: &egui::Context,
+        app: &mut App,
+        width: f32,
+        height: f32,
+        label: &str,
+    ) -> Option<egui::FullOutput> {
+        let output = qa_frame(ctx, app, width, height, vec![]);
+        let pos = qa_labels(&output)
+            .into_iter()
+            .find(|(text, pos)| {
+                text == label && pos.x >= 0.0 && pos.y >= 0.0 && pos.x <= width && pos.y <= height
+            })
+            .map(|(_, pos)| pos)?;
+        Some(qa_click_pos(ctx, app, width, height, pos))
+    }
+
+    #[test]
+    fn every_page_survives_extreme_resizes_with_empty_and_rich_data() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let sizes = [
+            (360.0, 400.0, true),
+            (416.0, 650.0, true),
+            (640.0, 420.0, true),
+            (819.0, 500.0, false),
+            (820.0, 600.0, false),
+            (1120.0, 720.0, false),
+            (1440.0, 900.0, false),
+            (2560.0, 1440.0, false),
+        ];
+        for rich in [true, false] {
+            let snap = if rich {
+                Arc::clone(&snapshot)
+            } else {
+                Arc::new(Snapshot::default())
+            };
+            let sp = if rich {
+                Arc::clone(&specs)
+            } else {
+                Arc::new(SystemSpecs::default())
+            };
+            for (width, height, compact) in sizes {
+                let ctx = egui::Context::default();
+                install_theme(&ctx);
+                set_reduce_motion(&ctx, true);
+                let mut app = qa_app(compact, &snap, &sp);
+                for page in Page::ALL {
+                    app.page = page;
+                    let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+                    assert!(
+                        !output.shapes.is_empty(),
+                        "{page:?} rendered nothing at {width}x{height} (rich={rich})"
+                    );
+                    assert!(
+                        output
+                            .shapes
+                            .iter()
+                            .all(|clipped| !has_duplicate_widget(&clipped.shape)),
+                        "{page:?} reused a widget ID at {width}x{height} (rich={rich})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_safe_control_on_every_page_responds() {
+        const SAFE: &[&str] = &[
+            "Reset statistics",
+            "View all",
+            "Reset",
+            "Reset alert",
+            "Acknowledge",
+            "Open Stress Lab",
+            "Open Frame Analysis",
+            "All Reports",
+            "Earlier checks",
+            "Evidence & system context",
+            "Recent CPU history",
+            "Export sensors to CSV",
+            "Import report from file",
+            "Detailed Per-Slot Specifications",
+            "Memory Modules",
+            "Clear",
+        ];
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        for (width, height, compact) in [(416.0, 650.0, true), (1120.0, 720.0, false)] {
+            let ctx = egui::Context::default();
+            install_theme(&ctx);
+            set_reduce_motion(&ctx, true);
+            let mut app = qa_app(compact, &snapshot, &specs);
+            for page in Page::ALL {
+                app.page = page;
+                let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+                let labels = qa_labels(&output);
+                for label in SAFE {
+                    if !labels.iter().any(|(text, _)| text == label) {
+                        continue;
+                    }
+                    let clicked = qa_click_label(&ctx, &mut app, width, height, label);
+                    assert!(clicked.is_some(), "could not click {label:?} on {page:?}");
+                    let after = qa_frame(&ctx, &mut app, width, height, vec![]);
+                    assert!(
+                        !after.shapes.is_empty(),
+                        "{page:?} went blank after clicking {label:?}"
+                    );
+                    assert!(
+                        after
+                            .shapes
+                            .iter()
+                            .all(|clipped| !has_duplicate_widget(&clipped.shape)),
+                        "{page:?} reused a widget ID after clicking {label:?}"
+                    );
+                    app.page = page;
+                    let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn expanded_sidebar_navigates_to_every_page() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let (width, height) = (1120.0, 1000.0);
+        for page in Page::ALL {
+            let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+            let pos = qa_labels(&output)
+                .into_iter()
+                .find(|(text, pos)| text == page.nav_label() && pos.x < 200.0)
+                .map(|(_, pos)| pos)
+                .unwrap_or_else(|| panic!("sidebar entry {:?} is not visible", page.nav_label()));
+            let _ = qa_click_pos(&ctx, &mut app, width, height, pos);
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            assert_eq!(app.page, page, "sidebar did not open {page:?}");
+        }
+    }
+
+    #[test]
+    fn stress_button_runs_to_completion_and_reports_export() {
+        use hardware_hub::stress::Status;
+
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let (width, height) = (1120.0, 720.0);
+        app.page = Page::Tests;
+        app.kind = Kind::Cpu;
+        app.stress_mode = RunMode::Timed;
+        app.seconds = 1;
+        app.workers = 1;
+        app.auto_stop_on_heat = false;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some(),
+            "Start control missing"
+        );
+        assert!(
+            app.state.lock().unwrap().running,
+            "clicking Start did not launch a check"
+        );
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+            let state = app.state.lock().unwrap();
+            if !state.running && !state.results.is_empty() {
+                break;
+            }
+        }
+        let result = app
+            .state
+            .lock()
+            .unwrap()
+            .results
+            .last()
+            .cloned()
+            .expect("stress check did not record a result");
+        assert_eq!(result.kind, Kind::Cpu);
+        assert_eq!(result.status, Status::Completed);
+        assert_eq!(result.error_count, 0);
+        assert!(result.verified_units.unwrap_or(0) > 0);
+
+        app.page = Page::Reports;
+        let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+        let labels = qa_labels(&output);
+        assert!(labels.iter().any(|(text, _)| text == "COMPLETED"));
+
+        let dir = std::env::temp_dir().join(format!(
+            "hardware-hub-qa-{}-{}",
+            std::process::id(),
+            Instant::now().elapsed().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let report = dir.join("qa-report.txt");
+        app.report = report.to_string_lossy().into_owned();
+        app.report_format = Format::Text;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Export Results").is_some(),
+            "Export Results control missing"
+        );
+        assert!(report.exists(), "Export Results did not write a file");
+        assert!(std::fs::metadata(&report).unwrap().len() > 0);
+
+        let cert = dir.join("qa-certificate.txt");
+        app.certificate_path = cert.to_string_lossy().into_owned();
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Save Run Summary").is_some(),
+            "Save Run Summary control missing"
+        );
+        assert!(cert.exists(), "Save Run Summary did not write a file");
+
+        let system_txt = dir.join("qa-system.txt");
+        app.system_report_path = system_txt.to_string_lossy().into_owned();
+        app.system_report_format = Format::Text;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Export System Report").is_some(),
+            "Export System Report control missing"
+        );
+        assert!(system_txt.exists(), "system report was not written");
+        assert!(std::fs::metadata(&system_txt).unwrap().len() > 0);
+
+        let system_json = dir.join("qa-system.json");
+        app.system_report_path = system_json.to_string_lossy().into_owned();
+        app.system_report_format = Format::Json;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Export System Report").is_some(),
+            "Export System Report control missing for JSON"
+        );
+        assert!(system_json.exists(), "JSON system report was not written");
+
+        let copy = qa_click_label(&ctx, &mut app, width, height, "Copy Summary")
+            .expect("Copy Summary control missing");
+        assert!(
+            copy.platform_output.commands.iter().any(|command| matches!(
+                command,
+                egui::OutputCommand::CopyText(text)
+                    if text.contains("Hardware Hub Verification")
+            )),
+            "Copy Summary did not queue a clipboard command"
+        );
+
+        let _ = std::fs::remove_file(report);
+        let _ = std::fs::remove_file(cert);
+        let _ = std::fs::remove_file(system_txt);
+        let _ = std::fs::remove_file(system_json);
+        let _ = std::fs::remove_dir(dir);
+    }
+
+    #[test]
+    fn stress_cockpit_controls_update_the_configuration() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let (width, height) = (1120.0, 900.0);
+        app.page = Page::Tests;
+        app.workers = 1;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+
+        for (label, kind) in [
+            ("GPU", Kind::Gpu),
+            ("Memory", Kind::Memory),
+            ("File I/O", Kind::Disk),
+            ("CPU + RAM", Kind::Combined),
+            ("CPU", Kind::Cpu),
+        ] {
+            assert!(
+                qa_click_label(&ctx, &mut app, width, height, label).is_some(),
+                "stress kind {label:?} missing"
+            );
+            assert_eq!(app.kind, kind, "stress kind {label:?} did not select");
+        }
+
+        for (label, workers) in [("1T", 1), ("Half", 8), ("All Logical", 16)] {
+            assert!(
+                qa_click_label(&ctx, &mut app, width, height, label).is_some(),
+                "thread preset {label:?} missing"
+            );
+            assert_eq!(app.workers, workers, "thread preset {label:?} failed");
+        }
+
+        for (label, mode) in [
+            ("Continuous", RunMode::Continuous),
+            ("Pass count", RunMode::Passes),
+            ("Timed", RunMode::Timed),
+        ] {
+            assert!(
+                qa_click_label(&ctx, &mut app, width, height, label).is_some(),
+                "run mode {label:?} missing"
+            );
+            assert_eq!(app.stress_mode, mode, "run mode {label:?} failed");
+        }
+
+        for (label, seconds) in [("5m", 300), ("30m", 1_800), ("4h", 14_400)] {
+            assert!(
+                qa_click_label(&ctx, &mut app, width, height, label).is_some(),
+                "duration preset {label:?} missing"
+            );
+            assert_eq!(app.seconds, seconds, "duration preset {label:?} failed");
+        }
+
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Thermal auto-stop").is_some(),
+            "thermal auto-stop toggle missing"
+        );
+        assert!(app.auto_stop_on_heat, "thermal auto-stop did not flip");
+    }
+
+    #[test]
+    fn network_check_reaches_a_local_listener() {
+        use std::io::Read;
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accept = std::thread::spawn(move || {
+            for _ in 0..4 {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let mut buffer = [0u8; 1];
+                        let _ = stream.read(&mut buffer);
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let (width, height) = (1120.0, 900.0);
+        app.page = Page::Network;
+        app.network_target = format!("127.0.0.1:{port}");
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Start check").is_some(),
+            "TCP start control missing"
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let mut result = None;
+        while Instant::now() < deadline {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+            let state = app.network_check.lock().unwrap().clone();
+            if !state.running && state.attempted > 0 {
+                result = Some(state);
+                break;
+            }
+        }
+        let state = result.expect("TCP check did not finish");
+        assert!(
+            state.succeeded > 0,
+            "TCP check did not connect: {}/{} succeeded, error: {:?}",
+            state.succeeded,
+            state.attempted,
+            state.last_error
+        );
+        assert!(state.last_error.is_none(), "TCP check reported an error");
+        let _ = accept.join();
+    }
+
+    #[test]
+    fn toolbar_menu_help_palette_and_compact_toggle_work() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let (width, height) = (1120.0, 720.0);
+
+        let copy = qa_click_label(&ctx, &mut app, width, height, "Copy Specs")
+            .expect("Copy Specs control missing");
+        assert!(
+            copy.platform_output.commands.iter().any(|command| matches!(
+                command,
+                egui::OutputCommand::CopyText(text)
+                    if text.contains("Hardware Hub Summary")
+            )),
+            "Copy Specs did not queue a clipboard command"
+        );
+
+        assert!(qa_click_label(&ctx, &mut app, width, height, "View").is_some());
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Reduce motion").is_some(),
+            "Reduce motion menu item missing"
+        );
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(app.reduce_motion, "Reduce motion did not flip");
+
+        let menu = qa_frame(&ctx, &mut app, width, height, vec![]);
+        if !qa_labels(&menu)
+            .iter()
+            .any(|(text, _)| text == "Keyboard shortcuts")
+        {
+            assert!(qa_click_label(&ctx, &mut app, width, height, "View").is_some());
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        }
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Keyboard shortcuts").is_some(),
+            "Keyboard shortcuts menu item missing"
+        );
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(app.show_help, "Keyboard shortcuts did not open help");
+        let _ = qa_frame(
+            &ctx,
+            &mut app,
+            width,
+            height,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(!app.show_help, "Escape did not close help");
+
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Compact").is_some());
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(app.compact_mode, "Compact control did not switch mode");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Search").is_some());
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(app.show_palette, "Search did not open the palette");
+        let _ = qa_frame(
+            &ctx,
+            &mut app,
+            width,
+            height,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(!app.show_palette, "Escape did not close the palette");
+    }
+
+    #[test]
+    fn dense_overview_renders_without_id_collisions() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        for (width, height, compact) in [(416.0, 650.0, true), (1120.0, 720.0, false)] {
+            let ctx = egui::Context::default();
+            install_theme(&ctx);
+            set_reduce_motion(&ctx, true);
+            let mut app = qa_app(compact, &snapshot, &specs);
+            app.page = Page::Overview;
+            app.pro_density = true;
+            let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+            assert!(!output.shapes.is_empty());
+            assert!(output
+                .shapes
+                .iter()
+                .all(|clipped| !has_duplicate_widget(&clipped.shape)));
+        }
+    }
 }
