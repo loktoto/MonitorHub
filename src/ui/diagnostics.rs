@@ -17,7 +17,7 @@ use std::{path::PathBuf, sync::mpsc};
 
 impl App {
     pub fn view_processes(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Live Processes", Some("virtualized · OS-reported"));
             ui.add_space(6.0);
@@ -85,7 +85,7 @@ impl App {
 
     pub fn view_frames(&mut self, ui: &mut egui::Ui) {
         self.poll_frame_analysis();
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Frame Analysis", Some("PresentMon CSV"));
             ui.add_space(6.0);
@@ -219,7 +219,7 @@ impl App {
             .unwrap_or_default();
 
         if records.is_empty() {
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
                     ui.add_space(14.0);
@@ -259,7 +259,7 @@ impl App {
         }
         if records.len() >= 2 {
             ui.add_space(10.0);
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_title(ui, "Compare Runs", Some("side by side · this session"));
                 ui.add_space(6.0);
@@ -342,7 +342,7 @@ impl App {
 
         ui.add_space(10.0);
         // Session test results export
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Export session results", Some("never overwrites"));
             ui.add_space(6.0);
@@ -389,20 +389,24 @@ impl App {
         r: &hardware_hub::stress::ResultRecord,
         peak: Option<f32>,
     ) {
-        card_frame().show(ui, |ui| {
+        let tone = status_color(&r.status);
+        let inner = glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                chip(
-                    ui,
-                    &r.status.to_string().to_uppercase(),
-                    status_color(&r.status),
-                );
+                pill(ui, &r.status.to_string().to_uppercase(), tone);
                 ui.label(
                     RichText::new(kind_label(r.kind))
-                        .size(12.5)
+                        .family(display_font())
+                        .size(14.0)
                         .strong()
                         .color(TEXT),
                 );
+                if let Some(units) = r.verified_units {
+                    mono_badge(ui, &format!("{units} {}", r.verified_unit), ACCENT);
+                }
+                if let Some(p) = peak {
+                    mono_badge(ui, &format!("Peak {p:.0} °C"), temperature_color(p));
+                }
                 ui.label(
                     RichText::new(format!(
                         "{:.1}s · {}",
@@ -414,7 +418,7 @@ impl App {
                     .color(MUTED),
                 );
             });
-            ui.add_space(4.0);
+            ui.add_space(5.0);
             ui.label(RichText::new(&r.detail).size(11.5).color(TEXT_DIM));
             ui.label(
                 RichText::new(config_summary(&r.config))
@@ -423,10 +427,10 @@ impl App {
                     .color(MUTED),
             );
             error_details(ui, &r.errors, r.error_count);
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             ui.push_id(format!("cert-{idx}"), |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    text_field(ui, &mut self.certificate_path, "Run summary path", 320.0);
+                    text_field(ui, &mut self.certificate_path, "Run summary path", 290.0);
                     if ghost_button(ui, "Save Run Summary").clicked() {
                         self.message = match report::export_certificate(
                             std::path::Path::new(&self.certificate_path),
@@ -436,6 +440,19 @@ impl App {
                             Ok(()) => format!("Saved {}", self.certificate_path),
                             Err(e) => format!("Export failed: {e}"),
                         };
+                    }
+                    if ghost_button(ui, "Copy Summary").clicked() {
+                        let summary = format!(
+                            "Hardware Hub Verification · {} [{}]\n{} ({:.1}s · {})\nConfig: {}",
+                            kind_label(r.kind),
+                            r.status.to_string().to_uppercase(),
+                            r.detail,
+                            r.elapsed,
+                            timestamp_text(r.timestamp),
+                            config_summary(&r.config)
+                        );
+                        ui.ctx().copy_text(summary);
+                        self.message = "Copied run verification summary to clipboard.".into();
                     }
                 });
             });
@@ -458,11 +475,19 @@ impl App {
                 });
             });
         });
+        if ui.is_rect_visible(inner.response.rect) {
+            paint_specular_rim(
+                ui.painter(),
+                inner.response.rect,
+                13.0,
+                tint_alpha(tone, 110),
+            );
+        }
         ui.add_space(8.0);
     }
 
     fn inventory_export(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "System inventory report", Some("local export"));
             ui.add_space(6.0);
@@ -584,6 +609,7 @@ mod tests {
         .unwrap();
         let mut app = App::from_settings(crate::Settings::default(), true);
         let ctx = egui::Context::default();
+        crate::ui::theme::install_theme(&ctx);
         app.frame_path = path.to_string_lossy().into_owned();
         app.begin_frame_analysis(&ctx);
         let deadline = Instant::now() + Duration::from_secs(5);

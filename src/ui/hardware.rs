@@ -4,9 +4,8 @@
 use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
 use eframe::egui::{self, CornerRadius, RichText, Stroke};
-use egui_plot::{Line, Plot, PlotPoints};
 use hardware_hub::{
-    diskbench, history, netcheck, smart,
+    diskbench, netcheck, smart,
     specs::{self, SystemSpecs},
     stress::Kind,
     telemetry::Snapshot,
@@ -63,7 +62,7 @@ impl App {
             ui.add_space(10.0);
             let running = self.state.lock().map(|s| s.running).unwrap_or(false);
             if running && self.kind != kind {
-                card_frame().show(ui, |ui| {
+                glass_card(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!(
@@ -97,7 +96,7 @@ impl App {
         narrow: bool,
     ) {
         // Header identity pills (CPU-Z style)
-        compact_card_frame().show(ui, |ui| {
+        compact_glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 let name = specs
@@ -132,7 +131,7 @@ impl App {
 
         // Top Bento: Identity & Caches (left) + Liquid Core Topology (right)
         let draw_identity = |ui: &mut egui::Ui| {
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_title(ui, "Identity & Clocks", Some("CPU-Z style"));
                 ui.add_space(6.0);
@@ -257,7 +256,7 @@ impl App {
         };
 
         let draw_topology = |ui: &mut egui::Ui| {
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let hint = format!("{} logical processors", snapshot.cores.len());
                 section_title(ui, "CPU Thread Activity", Some(&hint));
@@ -267,28 +266,22 @@ impl App {
                 egui::CollapsingHeader::new("Recent CPU history")
                     .default_open(!narrow)
                     .show(ui, |ui| {
-                        Plot::new("cpu-dive-hist")
-                            .height(105.0)
-                            .include_y(0.0)
-                            .include_y(100.0)
-                            .allow_drag(false)
-                            .allow_zoom(false)
-                            .allow_scroll(false)
-                            .show_x(false)
-                            .show(ui, |plot| {
-                                for pts in history::segments_with_gap(
-                                    &self.history,
-                                    self.started,
-                                    self.history_gap(),
-                                    |s| s.cpu,
-                                ) {
-                                    plot.line(
-                                        Line::new(PlotPoints::from(pts))
-                                            .color(ACCENT)
-                                            .width(1.9_f32),
-                                    );
-                                }
-                            });
+                        telemetry_canvas(
+                            ui,
+                            "cpu-dive-hist-canvas",
+                            110.0,
+                            &self.history,
+                            self.history_gap(),
+                            (0.0, 100.0),
+                            "%",
+                            None,
+                            &[TelemetrySeries {
+                                name: "CPU",
+                                color: ACCENT,
+                                fill_alpha: 60,
+                                read: &|s| s.cpu,
+                            }],
+                        );
                     });
             });
         };
@@ -308,7 +301,7 @@ impl App {
         if let Some(sp) = specs {
             if !narrow && !sp.memory.modules.is_empty() {
                 ui.add_space(10.0);
-                card_frame().show(ui, |ui| {
+                glass_card(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         section_title(
@@ -339,7 +332,7 @@ impl App {
         specs: Option<&SystemSpecs>,
         _narrow: bool,
     ) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 section_title(
@@ -470,7 +463,7 @@ impl App {
         specs: Option<&SystemSpecs>,
         narrow: bool,
     ) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
@@ -594,7 +587,7 @@ impl App {
     }
 
     fn storage_benchmark(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
-        compact_card_frame().show(ui, |ui| {
+        compact_glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Drive benchmark", Some("Queue depth 1"));
             let progress = self.disk_benchmark.as_ref().map(diskbench::Run::progress);
@@ -752,7 +745,7 @@ impl App {
         snapshot: &Snapshot,
         specs: Option<&SystemSpecs>,
     ) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
@@ -869,7 +862,7 @@ impl App {
     }
 
     fn view_motherboard_dive(&mut self, ui: &mut egui::Ui, specs: Option<&SystemSpecs>) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
@@ -957,7 +950,7 @@ impl App {
     }
 
     fn view_drivers_dive(&mut self, ui: &mut egui::Ui, specs: Option<&SystemSpecs>) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
@@ -1058,7 +1051,7 @@ impl App {
         snapshot: &Snapshot,
         specs: Option<&SystemSpecs>,
     ) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
@@ -1094,7 +1087,7 @@ impl App {
             }
         });
         ui.add_space(10.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
@@ -1170,7 +1163,7 @@ impl App {
     }
 
     fn view_bluetooth_dive(&mut self, ui: &mut egui::Ui, specs: Option<&SystemSpecs>) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Bluetooth Controller", Some("read-only OS snapshot"));
             let (running, attempted, refreshed) = self
@@ -1243,7 +1236,7 @@ impl App {
     pub fn view_details(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         let specs: Option<Arc<SystemSpecs>> = self.specs.lock().ok().and_then(|held| held.clone());
         let Some(specs) = specs else {
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -1305,25 +1298,25 @@ impl App {
         }
 
         if narrow {
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_title(ui, "System", None);
                 spec_grid(ui, "det-sys", &sys_rows);
             });
             ui.add_space(10.0);
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_title(ui, "Processor", None);
                 spec_grid(ui, "det-cpu", &cpu_rows);
             });
         } else {
             ui.columns(2, |cols| {
-                card_frame().show(&mut cols[0], |ui| {
+                glass_card(&mut cols[0], |ui| {
                     ui.set_width(ui.available_width());
                     section_title(ui, "System", Some("OS & firmware"));
                     spec_grid(ui, "det-sys", &sys_rows);
                 });
-                card_frame().show(&mut cols[1], |ui| {
+                glass_card(&mut cols[1], |ui| {
                     ui.set_width(ui.available_width());
                     section_title(ui, "Processor", Some("CPU-Z summary"));
                     spec_grid(ui, "det-cpu", &cpu_rows);
@@ -1332,7 +1325,7 @@ impl App {
         }
 
         ui.add_space(10.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Memory Modules", Some("installed slots"));
             ui.add_space(6.0);
@@ -1340,7 +1333,7 @@ impl App {
         });
 
         ui.add_space(10.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Graphics & Storage", None);
             let mut rows = Vec::new();
@@ -1370,7 +1363,7 @@ impl App {
 
         if !specs.unavailable.is_empty() {
             ui.add_space(10.0);
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 egui::CollapsingHeader::new(format!(
                     "Platform Limits ({} notes)",
@@ -1424,7 +1417,7 @@ impl App {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
@@ -1591,7 +1584,7 @@ impl App {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 section_title(ui, "Recent Checks", Some("this session"));

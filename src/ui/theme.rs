@@ -5,44 +5,46 @@ use eframe::egui::{self, Color32, CornerRadius, Stroke};
 use hardware_hub::stress::Status;
 
 // ---------------------------------------------------------------- surface tokens
-// Hardware Hub dark hierarchy: canvas < rail/chrome < card < elevated hover.
-pub const BG: Color32 = Color32::from_rgb(12, 17, 22);
-pub const RAIL: Color32 = Color32::from_rgb(16, 22, 29);
-pub const PANEL: Color32 = Color32::from_rgb(18, 25, 33);
-pub const CARD: Color32 = Color32::from_rgb(23, 31, 40);
-pub const CARD_HI: Color32 = Color32::from_rgb(34, 45, 56);
-pub const BORDER: Color32 = Color32::from_rgb(51, 65, 78);
-pub const HAIRLINE: Color32 = Color32::from_rgb(39, 51, 63);
-pub const INPUT: Color32 = Color32::from_rgb(14, 20, 27);
-pub const TRACK: Color32 = Color32::from_rgb(55, 69, 82);
+// Optical Obsidian dark hierarchy: void canvas < rail < chrome panel < glass card < hover sheen.
+pub const BG: Color32 = Color32::from_rgb(8, 12, 17);
+pub const RAIL: Color32 = Color32::from_rgb(11, 16, 23);
+pub const PANEL: Color32 = Color32::from_rgb(13, 19, 27);
+pub const CARD: Color32 = Color32::from_rgb(17, 25, 35);
+pub const CARD_TOP: Color32 = Color32::from_rgb(23, 33, 46);
+pub const CARD_HI: Color32 = Color32::from_rgb(27, 39, 53);
+pub const BORDER: Color32 = Color32::from_rgb(39, 54, 71);
+pub const SPECULAR: Color32 = Color32::from_rgba_premultiplied(24, 24, 24, 24);
+pub const HAIRLINE: Color32 = Color32::from_rgb(26, 37, 49);
+pub const INPUT: Color32 = Color32::from_rgb(10, 15, 22);
+pub const TRACK: Color32 = Color32::from_rgb(35, 49, 64);
 
 // ---------------------------------------------------------------- text tokens
-pub const TEXT: Color32 = Color32::from_rgb(239, 246, 248);
-pub const TEXT_DIM: Color32 = Color32::from_rgb(193, 205, 213);
-pub const MUTED: Color32 = Color32::from_rgb(151, 169, 184);
+pub const TEXT: Color32 = Color32::from_rgb(242, 247, 252);
+pub const TEXT_DIM: Color32 = Color32::from_rgb(188, 203, 216);
+pub const MUTED: Color32 = Color32::from_rgb(132, 151, 169);
 
 // ---------------------------------------------------------------- semantic palette
-pub const ACCENT: Color32 = Color32::from_rgb(95, 230, 201);
-pub const CYAN: Color32 = Color32::from_rgb(108, 201, 255);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgb(29, 62, 63);
-pub const ACTION_INK: Color32 = Color32::from_rgb(11, 14, 20);
-pub const GREEN: Color32 = Color32::from_rgb(133, 224, 161);
-pub const AMBER: Color32 = Color32::from_rgb(255, 194, 108);
-pub const RED: Color32 = Color32::from_rgb(255, 124, 120);
-pub const VIOLET: Color32 = Color32::from_rgb(186, 163, 255);
+pub const ACCENT: Color32 = Color32::from_rgb(78, 242, 202);
+pub const CYAN: Color32 = Color32::from_rgb(88, 213, 255);
+pub const ACCENT_SOFT: Color32 = Color32::from_rgb(19, 52, 52);
+pub const ACTION_INK: Color32 = Color32::from_rgb(6, 12, 16);
+pub const GREEN: Color32 = Color32::from_rgb(98, 235, 156);
+pub const AMBER: Color32 = Color32::from_rgb(255, 190, 92);
+pub const RED: Color32 = Color32::from_rgb(255, 104, 118);
+pub const VIOLET: Color32 = Color32::from_rgb(174, 146, 255);
 
 /// Subtle rounded row tint.
-pub const STRIPE: Color32 = Color32::from_rgba_premultiplied(8, 9, 12, 10);
+pub const STRIPE: Color32 = Color32::from_rgba_premultiplied(7, 10, 14, 12);
 
 // ---------------------------------------------------------------- motion tokens
-pub const MOTION_FAST: f32 = 0.11;
-pub const MOTION_MEDIUM: f32 = 0.18;
+pub const MOTION_FAST: f32 = 0.10;
+pub const MOTION_MEDIUM: f32 = 0.16;
 
 // ---------------------------------------------------------------- typography ramp
-pub const TYPE_OVERLINE: f32 = 10.0;
-pub const TYPE_TITLE: f32 = 29.0;
+pub const TYPE_OVERLINE: f32 = 9.5;
+pub const TYPE_TITLE: f32 = 26.0;
 pub const TYPE_SUBTITLE: f32 = 12.0;
-pub const TYPE_BODY: f32 = 13.0;
+pub const TYPE_BODY: f32 = 12.5;
 
 pub fn display_font() -> egui::FontFamily {
     egui::FontFamily::Name("Inter Display".into())
@@ -89,25 +91,25 @@ pub fn install_theme(ctx: &egui::Context) {
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, HAIRLINE);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT_DIM);
     visuals.widgets.inactive.weak_bg_fill = CARD_HI;
-    visuals.widgets.inactive.bg_fill = TRACK;
+    visuals.widgets.inactive.bg_fill = INPUT;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT_DIM);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(7);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
     visuals.widgets.hovered.weak_bg_fill = CARD_HI;
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(56, 62, 76);
+    visuals.widgets.hovered.bg_fill = CARD_HI;
     visuals.widgets.hovered.bg_stroke =
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 58));
+        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(78, 242, 202, 110));
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(7);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
     visuals.widgets.active.weak_bg_fill = ACCENT_SOFT;
     visuals.widgets.active.bg_fill = ACCENT;
     visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, TEXT);
-    visuals.widgets.active.corner_radius = CornerRadius::same(7);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, ACTION_INK);
+    visuals.widgets.active.corner_radius = CornerRadius::same(8);
     style.text_styles = [
         (
             egui::TextStyle::Heading,
-            egui::FontId::new(19.0, display_font()),
+            egui::FontId::new(18.0, display_font()),
         ),
         (egui::TextStyle::Body, egui::FontId::proportional(TYPE_BODY)),
         (egui::TextStyle::Button, egui::FontId::proportional(12.0)),
@@ -115,34 +117,34 @@ pub fn install_theme(ctx: &egui::Context) {
         (egui::TextStyle::Monospace, egui::FontId::monospace(11.5)),
     ]
     .into();
-    style.spacing.item_spacing = egui::vec2(8.0, 7.0);
-    style.spacing.button_padding = egui::vec2(11.0, 5.5);
+    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.spacing.slider_width = 160.0;
     style.spacing.slider_rail_height = 4.0;
-    style.spacing.interact_size.y = 25.0;
+    style.spacing.interact_size.y = 24.0;
     style.spacing.icon_width = 15.0;
     style.spacing.icon_width_inner = 8.0;
-    style.spacing.scroll.bar_width = 8.0;
+    style.spacing.scroll.bar_width = 6.0;
     style.spacing.scroll.bar_inner_margin = 2.0;
     style.spacing.scroll.bar_outer_margin = 2.0;
     style.spacing.menu_margin = egui::Margin::same(8);
     style.animation_time = MOTION_FAST;
-    visuals.window_corner_radius = CornerRadius::same(12);
-    visuals.menu_corner_radius = CornerRadius::same(9);
+    visuals.window_corner_radius = CornerRadius::same(13);
+    visuals.menu_corner_radius = CornerRadius::same(10);
     visuals.window_stroke = Stroke::new(1.0_f32, BORDER);
     visuals.window_shadow = egui::epaint::Shadow {
-        offset: [0, 12],
-        blur: 32,
+        offset: [0, 14],
+        blur: 36,
         spread: 0,
-        color: Color32::from_black_alpha(110),
+        color: Color32::from_black_alpha(135),
     };
     visuals.popup_shadow = egui::epaint::Shadow {
         offset: [0, 8],
         blur: 24,
         spread: 0,
-        color: Color32::from_black_alpha(90),
+        color: Color32::from_black_alpha(110),
     };
-    visuals.widgets.open.corner_radius = CornerRadius::same(7);
+    visuals.widgets.open.corner_radius = CornerRadius::same(8);
     ctx.set_style(style);
 }
 
@@ -178,18 +180,18 @@ pub fn card_frame() -> egui::Frame {
     egui::Frame {
         fill: CARD,
         stroke: Stroke::new(1.0_f32, BORDER),
-        corner_radius: CornerRadius::same(12),
+        corner_radius: CornerRadius::same(13),
         inner_margin: egui::Margin {
-            left: 16,
-            right: 16,
-            top: 14,
-            bottom: 14,
+            left: 15,
+            right: 15,
+            top: 13,
+            bottom: 13,
         },
         shadow: egui::epaint::Shadow {
-            offset: [0, 4],
-            blur: 6,
+            offset: [0, 6],
+            blur: 16,
             spread: 0,
-            color: Color32::from_black_alpha(28),
+            color: Color32::from_black_alpha(52),
         },
         ..Default::default()
     }
@@ -199,19 +201,122 @@ pub fn compact_card_frame() -> egui::Frame {
     egui::Frame {
         fill: CARD,
         stroke: Stroke::new(1.0_f32, BORDER),
-        corner_radius: CornerRadius::same(10),
+        corner_radius: CornerRadius::same(11),
         inner_margin: egui::Margin {
-            left: 12,
-            right: 12,
-            top: 10,
-            bottom: 10,
+            left: 11,
+            right: 11,
+            top: 9,
+            bottom: 9,
+        },
+        shadow: egui::epaint::Shadow {
+            offset: [0, 3],
+            blur: 10,
+            spread: 0,
+            color: Color32::from_black_alpha(36),
         },
         ..Default::default()
     }
 }
 
+/// Paint an optical 1px top specular light-catch rim along a card rect.
+pub fn paint_specular_rim(painter: &egui::Painter, rect: egui::Rect, radius: f32, color: Color32) {
+    let inset = radius.max(6.0);
+    if rect.width() > inset * 2.0 {
+        painter.hline(
+            (rect.left() + inset)..=(rect.right() - inset),
+            rect.top() + 0.75,
+            Stroke::new(1.0_f32, color),
+        );
+    }
+}
+
+/// Render an optical glass card with a subtle top specular rim highlight.
+pub fn glass_card<R>(
+    ui: &mut egui::Ui,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let inner = card_frame().show(ui, add_contents);
+    if ui.is_rect_visible(inner.response.rect) {
+        paint_specular_rim(ui.painter(), inner.response.rect, 13.0, SPECULAR);
+    }
+    inner
+}
+
+/// Render a compact optical glass card with a subtle top specular rim highlight.
+pub fn compact_glass_card<R>(
+    ui: &mut egui::Ui,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let inner = compact_card_frame().show(ui, add_contents);
+    if ui.is_rect_visible(inner.response.rect) {
+        paint_specular_rim(ui.painter(), inner.response.rect, 11.0, SPECULAR);
+    }
+    inner
+}
+
+/// Split a headline reading (e.g. `"39%"`, `"45 °C"`, `"8.0 GB"`) into a single
+/// `LayoutJob` with a bold Display numeric stem and a refined unit suffix, while
+/// keeping `galley.job.text` intact for screen readers and unit tests.
+pub fn split_metric_galley(
+    ui: &egui::Ui,
+    text: &str,
+    main_size: f32,
+    main_color: Color32,
+    unit_color: Color32,
+) -> std::sync::Arc<egui::Galley> {
+    let split_at = text
+        .char_indices()
+        .find(|&(idx, ch)| {
+            idx > 0
+                && !ch.is_ascii_digit()
+                && ch != '.'
+                && ch != ','
+                && ch != '-'
+                && ch != '+'
+                && ch != '<'
+        })
+        .map(|(idx, _)| idx);
+
+    let mut job = egui::text::LayoutJob::default();
+    match split_at {
+        Some(idx) if text.as_bytes()[0].is_ascii_digit() || text.starts_with('<') => {
+            let (num, unit) = text.split_at(idx);
+            job.append(
+                num,
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::new(main_size, display_font()),
+                    color: main_color,
+                    ..Default::default()
+                },
+            );
+            job.append(
+                unit,
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::proportional((main_size * 0.50).clamp(11.0, 17.0)),
+                    color: unit_color,
+                    ..Default::default()
+                },
+            );
+        }
+        _ => {
+            job.append(
+                text,
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::new(main_size, display_font()),
+                    color: main_color,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    ui.fonts(|fonts| fonts.layout_job(job))
+}
+
 pub fn tint(color: Color32) -> Color32 {
-    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 38)
+    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 36)
 }
 
 pub fn tint_alpha(color: Color32, alpha: u8) -> Color32 {
@@ -228,8 +333,8 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 pub fn badge_ink(color: Color32) -> Color32 {
-    if [ACCENT, RED, VIOLET].contains(&color) {
-        lerp_color(color, TEXT, 0.28)
+    if [ACCENT, CYAN, GREEN, RED, VIOLET, AMBER].contains(&color) {
+        lerp_color(color, TEXT, 0.24)
     } else {
         color
     }

@@ -75,8 +75,13 @@ impl App {
     }
 
     fn stress_mode_bar(&mut self, ui: &mut egui::Ui) {
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.x = 5.0;
+        let dock = egui::Frame::NONE
+            .fill(INPUT)
+            .stroke(Stroke::new(1.0_f32, BORDER))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(egui::Margin::same(4));
+        dock.show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
             ui.spacing_mut().button_padding.x = 3.0;
             ui.columns(STRESS_KINDS.len(), |cols| {
                 for (col, (kind, _, hint)) in cols.iter_mut().zip(STRESS_KINDS) {
@@ -94,9 +99,21 @@ impl App {
                             .size(11.5)
                             .color(if selected { ACCENT } else { TEXT_DIM }),
                     )
-                    .fill(if selected { ACCENT_SOFT } else { CARD })
-                    .stroke(Stroke::new(1.0_f32, if selected { ACCENT } else { BORDER }))
-                    .min_size(Vec2::new(col.available_width(), 32.0));
+                    .fill(if selected {
+                        ACCENT_SOFT
+                    } else {
+                        Color32::TRANSPARENT
+                    })
+                    .stroke(Stroke::new(
+                        1.0_f32,
+                        if selected {
+                            tint_alpha(ACCENT, 140)
+                        } else {
+                            Color32::TRANSPARENT
+                        },
+                    ))
+                    .corner_radius(CornerRadius::same(7))
+                    .min_size(Vec2::new(col.available_width(), 28.0));
                     if col
                         .vertical_centered(|ui| ui.add(button))
                         .inner
@@ -148,14 +165,10 @@ impl App {
         logical_cores: usize,
         safe_mem_max: usize,
     ) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                section_title(
-                    ui,
-                    "Check settings",
-                    None,
-                );
+                section_title(ui, "Check settings", None);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if running {
                         chip(ui, "LOCKED", AMBER);
@@ -379,14 +392,23 @@ impl App {
 
             ui.add_space(8.0);
             ui.add_enabled_ui(!running, |ui| {
-                toggle(ui, &mut self.auto_stop_on_heat, "Thermal auto-stop")
-                    .on_hover_text("Stops this check after consecutive fresh readings above the set limit.");
+                toggle(ui, &mut self.auto_stop_on_heat, "Thermal auto-stop").on_hover_text(
+                    "Stops this check after consecutive fresh readings above the set limit.",
+                );
                 if self.auto_stop_on_heat {
                     ui.horizontal_wrapped(|ui| {
                         ui.label("Limit");
-                        ui.add(egui::DragValue::new(&mut self.alert_celsius).range(30.0..=125.0).suffix(" °C"));
+                        ui.add(
+                            egui::DragValue::new(&mut self.alert_celsius)
+                                .range(30.0..=125.0)
+                                .suffix(" °C"),
+                        );
                         ui.label("Hold");
-                        ui.add(egui::DragValue::new(&mut self.alert_hold_secs).range(1..=120).suffix(" s"));
+                        ui.add(
+                            egui::DragValue::new(&mut self.alert_hold_secs)
+                                .range(1..=120)
+                                .suffix(" s"),
+                        );
                     });
                     if !s.temperatures.iter().any(|sensor| sensor.celsius.is_some()) {
                         ui.colored_label(AMBER, "Waiting for a temperature reading.");
@@ -582,7 +604,7 @@ impl App {
         fixed: Option<Kind>,
         running: bool,
     ) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             if running {
                 let heat_limit = self
@@ -601,7 +623,7 @@ impl App {
                     })
                     .unwrap_or_default();
 
-                // Update EMA throughput
+                // Update EMA throughput with instant first-batch fallback so RATE never stalls at 0.00/s
                 let now = Instant::now();
                 if live.units != self.last_live_units {
                     if self.last_live_units > 0 {
@@ -615,11 +637,19 @@ impl App {
                         } else {
                             self.rate_ema * 0.65 + inst * 0.35
                         };
+                    } else if elapsed > 0.05 {
+                        self.rate_ema = live.units as f64 / f64::from(elapsed);
                     }
                     self.last_live_units = live.units;
                     self.last_live_at = now;
                 }
-                let rate = self.rate_ema;
+                let rate = if self.rate_ema > 0.0 {
+                    self.rate_ema
+                } else if live.units > 0 && elapsed > 0.05 {
+                    live.units as f64 / f64::from(elapsed)
+                } else {
+                    0.0
+                };
 
                 // Header with unmistakable 0 ERRORS · VERIFIED badge
                 ui.horizontal(|ui| {
@@ -633,11 +663,9 @@ impl App {
                         },
                     );
                 });
-                ui.add_space(8.0);
+                ui.add_space(6.0);
 
-                ui.label(RichText::new(&live.phase).size(12.0).color(TEXT_DIM));
-
-                // Upper cockpit row: Circular Progress Gauge + 3 Tabular KPI Tiles
+                // Upper cockpit row: Precision Reactor Arc Gauge + 3 Optical KPI Pods
                 let run_mode = active_cfg
                     .as_ref()
                     .map(|c| c.run_mode)
@@ -675,94 +703,140 @@ impl App {
                     }
                 };
 
-                let layout = if ui.available_width() < 480.0 {
-                    egui::Layout::top_down(egui::Align::Min)
+                let rate_str = if rate >= 10.0 {
+                    format!("{rate:.0}/s")
                 } else {
-                    egui::Layout::left_to_right(egui::Align::Center)
+                    format!("{rate:.2}/s")
                 };
-                ui.with_layout(layout, |ui| {
-                    circular_progress(
-                        ui,
-                        "stress-ring",
-                        ring_frac,
-                        &ring_main,
-                        &ring_sub,
-                        86.0,
-                        if live.errors > 0 { RED } else { ACCENT },
-                    );
-                    ui.add_space(10.0);
-                    ui.vertical(|ui| {
-                        ui.columns(3, |kpis| {
-                            draw_kpi_box(
-                                &mut kpis[0],
-                                "WORK",
-                                &live.units.to_string(),
-                                live.unit_label,
-                                ACCENT,
-                            );
-                            let rate_str = if rate >= 10.0 {
-                                format!("{rate:.0}/s")
-                            } else {
-                                format!("{rate:.2}/s")
-                            };
-                            draw_kpi_box(
-                                &mut kpis[1],
-                                "RATE",
-                                &rate_str,
-                                &format!("{:.1}s elapsed", elapsed),
-                                CYAN,
-                            );
-                            let (peak_val, peak_sub, peak_col) = match self.run_peak_c {
-                                Some(p) => {
-                                    let (lbl, col) = thermal_safety(p, heat_limit);
-                                    (format!("{p:.0} °C"), lbl.to_owned(), col)
-                                }
-                                None if s.temperatures.is_empty() => {
-                                    ("—".into(), "no sensor".into(), MUTED)
-                                }
-                                None => ("—".into(), "awaiting sample".into(), MUTED),
-                            };
-                            draw_kpi_box(&mut kpis[2], "PEAK TEMP", &peak_val, &peak_sub, peak_col);
-                        });
-                        ui.add_space(6.0);
-                        ui.horizontal_wrapped(|ui| {
+                let (peak_val, peak_sub, peak_col) = match self.run_peak_c {
+                    Some(p) => {
+                        let (lbl, col) = thermal_safety(p, heat_limit);
+                        (format!("{p:.0} °C"), lbl.to_owned(), col)
+                    }
+                    None if s.temperatures.is_empty() => ("—".into(), "no sensor".into(), MUTED),
+                    None => ("—".into(), "awaiting sample".into(), MUTED),
+                };
+
+                let render_badges = |ui: &mut egui::Ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        mono_badge(
+                            ui,
+                            &format!("CPU {:.0}%", s.cpu_usage),
+                            load_color(s.cpu_usage / 100.0),
+                        );
+                        if s.memory_total > 0 {
                             mono_badge(
                                 ui,
-                                &format!("CPU {:.0}%", s.cpu_usage),
-                                load_color(s.cpu_usage / 100.0),
+                                &format!(
+                                    "RAM {:.0}%",
+                                    s.memory_used as f32 * 100.0 / s.memory_total as f32
+                                ),
+                                VIOLET,
                             );
-                            if s.memory_total > 0 {
-                                mono_badge(
-                                    ui,
-                                    &format!(
-                                        "RAM {:.0}%",
-                                        s.memory_used as f32 * 100.0 / s.memory_total as f32
+                        }
+                        if let Some(rule) = self.run_thermal_rule {
+                            let (text, color) = if self.run_peak_c.is_some() {
+                                (
+                                    format!(
+                                        "AUTO-STOP {:.0} °C · {} s",
+                                        rule.celsius,
+                                        rule.hold.as_secs()
                                     ),
-                                    VIOLET,
-                                );
-                            }
-                            if let Some(rule) = self.run_thermal_rule {
-                                let (text, color) = if self.run_peak_c.is_some() {
-                                    (
-                                        format!(
-                                            "AUTO-STOP {:.0} °C · {} s",
-                                            rule.celsius,
-                                            rule.hold.as_secs()
-                                        ),
-                                        GREEN,
-                                    )
-                                } else {
-                                    ("AUTO-STOP · AWAITING SENSOR".into(), AMBER)
-                                };
-                                pill(ui, &text, color);
-                            }
+                                    GREEN,
+                                )
+                            } else {
+                                ("AUTO-STOP · AWAITING SENSOR".into(), AMBER)
+                            };
+                            pill(ui, &text, color);
+                        }
+                    });
+                };
+
+                if ui.available_width() < 480.0 {
+                    // Balanced Compact Reactor Header: Ring on left + Live Phase & Telemetry Stack on right
+                    ui.horizontal(|ui| {
+                        circular_progress(
+                            ui,
+                            "stress-ring",
+                            ring_frac,
+                            &ring_main,
+                            &ring_sub,
+                            92.0,
+                            if live.errors > 0 { RED } else { ACCENT },
+                        );
+                        ui.add_space(10.0);
+                        ui.vertical(|ui| {
+                            ui.add_space(10.0);
+                            ui.label(RichText::new(&live.phase).size(12.5).strong().color(TEXT));
+                            ui.add_space(6.0);
+                            render_badges(ui);
                         });
                     });
-                });
+                    ui.add_space(8.0);
+                    ui.columns(3, |kpis| {
+                        draw_kpi_box(
+                            &mut kpis[0],
+                            "WORK",
+                            &live.units.to_string(),
+                            live.unit_label,
+                            ACCENT,
+                        );
+                        draw_kpi_box(
+                            &mut kpis[1],
+                            "RATE",
+                            &rate_str,
+                            &format!("{elapsed:.1}s elapsed"),
+                            CYAN,
+                        );
+                        draw_kpi_box(&mut kpis[2], "PEAK TEMP", &peak_val, &peak_sub, peak_col);
+                    });
+                } else {
+                    ui.label(RichText::new(&live.phase).size(12.0).color(TEXT_DIM));
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        circular_progress(
+                            ui,
+                            "stress-ring",
+                            ring_frac,
+                            &ring_main,
+                            &ring_sub,
+                            96.0,
+                            if live.errors > 0 { RED } else { ACCENT },
+                        );
+                        ui.add_space(12.0);
+                        ui.vertical(|ui| {
+                            ui.columns(3, |kpis| {
+                                draw_kpi_box(
+                                    &mut kpis[0],
+                                    "WORK",
+                                    &live.units.to_string(),
+                                    live.unit_label,
+                                    ACCENT,
+                                );
+                                draw_kpi_box(
+                                    &mut kpis[1],
+                                    "RATE",
+                                    &rate_str,
+                                    &format!("{elapsed:.1}s elapsed"),
+                                    CYAN,
+                                );
+                                draw_kpi_box(
+                                    &mut kpis[2],
+                                    "PEAK TEMP",
+                                    &peak_val,
+                                    &peak_sub,
+                                    peak_col,
+                                );
+                            });
+                            ui.add_space(7.0);
+                            render_badges(ui);
+                        });
+                    });
+                }
 
                 // Prime95-style per-worker health matrix when >1 worker
                 if live.worker_ok.len() > 1 {
-                    ui.add_space(8.0);
+                    ui.add_space(9.0);
                     draw_worker_dots(ui, &live.worker_ok);
                 }
 
@@ -773,7 +847,7 @@ impl App {
                     &self.history,
                     self.history_gap(),
                     self.run_thermal_rule.map(|rule| rule.celsius),
-                    112.0,
+                    118.0,
                 );
             } else {
                 // Idle state: show last run verdict or clean ready card
@@ -839,12 +913,31 @@ impl App {
                     None => {
                         if let Some((sensor, temp)) = hottest_reading(s) {
                             let label = &sensor.label;
-                            ui.label(
-                                RichText::new(format!("{temp:.1} °C"))
-                                    .family(display_font())
-                                    .size(30.0)
-                                    .color(TEXT),
-                            );
+                            ui.horizontal(|ui| {
+                                let galley = split_metric_galley(
+                                    ui,
+                                    &format!("{temp:.1} °C"),
+                                    32.0,
+                                    TEXT,
+                                    TEXT_DIM,
+                                );
+                                let (rect, _) =
+                                    ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+                                ui.painter().galley(rect.min, galley, TEXT);
+                                ui.add_space(8.0);
+                                let headroom = self.alert_celsius - temp;
+                                chip(
+                                    ui,
+                                    &format!("Headroom {headroom:+.0}°C"),
+                                    if headroom <= 0.0 {
+                                        RED
+                                    } else if headroom <= 12.0 {
+                                        AMBER
+                                    } else {
+                                        GREEN
+                                    },
+                                );
+                            });
                             ui.label(
                                 RichText::new(format!("Hottest sensor · {label}")).color(TEXT_DIM),
                             );
@@ -857,7 +950,7 @@ impl App {
                     &self.history,
                     self.history_gap(),
                     self.auto_stop_on_heat.then_some(self.alert_celsius),
-                    136.0,
+                    142.0,
                 );
             }
         });
@@ -868,16 +961,16 @@ fn draw_kpi_box(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: C
     let f = egui::Frame::NONE
         .fill(INPUT)
         .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(egui::Margin::same(8));
-    f.show(ui, |ui| {
+        .corner_radius(CornerRadius::same(9))
+        .inner_margin(egui::Margin::same(9));
+    let inner = f.show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(label).size(9.0).strong().color(MUTED));
+        ui.label(RichText::new(label).size(8.5).strong().color(MUTED));
         ui.add(
             egui::Label::new(
                 RichText::new(value)
-                    .monospace()
-                    .size(15.0)
+                    .family(display_font())
+                    .size(16.5)
                     .strong()
                     .color(color),
             )
@@ -885,6 +978,14 @@ fn draw_kpi_box(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: C
         );
         ui.add(egui::Label::new(RichText::new(sub).size(9.5).color(TEXT_DIM)).truncate());
     });
+    if ui.is_rect_visible(inner.response.rect) {
+        paint_specular_rim(
+            ui.painter(),
+            inner.response.rect,
+            9.0,
+            tint_alpha(color, 55),
+        );
+    }
 }
 
 fn draw_worker_dots(ui: &mut egui::Ui, health: &[bool]) {
@@ -897,13 +998,15 @@ fn draw_worker_dots(ui: &mut egui::Ui, health: &[bool]) {
         );
         let shown = health.len().min(32);
         let (rect, resp) =
-            ui.allocate_exact_size(Vec2::new(shown as f32 * 11.0, 14.0), egui::Sense::hover());
+            ui.allocate_exact_size(Vec2::new(shown as f32 * 11.5, 14.0), egui::Sense::hover());
         if ui.is_rect_visible(rect) {
             let p = ui.painter();
             for (i, &ok) in health.iter().take(shown).enumerate() {
-                let c = Pos2::new(rect.left() + i as f32 * 11.0 + 4.5, rect.center().y);
-                let r = Rect::from_center_size(c, Vec2::splat(7.5));
-                p.rect_filled(r, CornerRadius::same(2), if ok { GREEN } else { RED });
+                let c = Pos2::new(rect.left() + i as f32 * 11.5 + 4.5, rect.center().y);
+                let col = if ok { GREEN } else { RED };
+                p.circle_filled(c, 5.2, tint_alpha(col, 32));
+                let r = Rect::from_center_size(c, Vec2::splat(7.2));
+                p.rect_filled(r, CornerRadius::same(2), col);
             }
         }
         if health.len() > shown {

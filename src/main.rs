@@ -761,11 +761,11 @@ impl App {
         // Reserve space for the toolbar, status and navigation before the page.
         self.top_toolbar(ctx, &snapshot);
         self.status_bar(ctx, &snapshot, running);
-        self.navigation(ctx);
+        self.navigation(ctx, &snapshot);
 
         let narrow = self.compact_mode || ctx.screen_rect().width() < SECONDARY_NAV_MIN_WIDTH;
-        let pad_x = if narrow { 12 } else { 20 };
-        let pad_top = if narrow { 12 } else { 16 };
+        let pad_x = if narrow { 10 } else { 20 };
+        let pad_top = if narrow { 8 } else { 15 };
         let frame = egui::Frame {
             fill: BG,
             inner_margin: egui::Margin {
@@ -781,12 +781,16 @@ impl App {
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
             if inline_nav {
                 self.workspace_tabs(ui);
-                ui.add_space(6.0);
+                if self.page.workspace().pages().len() > 2 {
+                    ui.add_space(5.0);
+                    self.subpage_ribbon(ui);
+                }
+                ui.add_space(5.0);
             }
             ui.horizontal(|ui| {
                 ui.heading(
                     RichText::new(self.page.title())
-                        .size(if narrow { 22.0 } else { TYPE_TITLE })
+                        .size(if narrow { 19.5 } else { TYPE_TITLE })
                         .strong()
                         .color(TEXT),
                 );
@@ -801,18 +805,6 @@ impl App {
                         if ghost_button(ui, other.nav_label()).clicked() {
                             self.page = other;
                         }
-                    } else if inline_nav && pages.len() > 1 {
-                        ui.menu_button("Pages", |ui| {
-                            for &page in pages {
-                                if ui
-                                    .selectable_label(self.page == page, page.nav_label())
-                                    .clicked()
-                                {
-                                    self.page = page;
-                                    ui.close_menu();
-                                }
-                            }
-                        });
                     }
                     if self.page == Page::Overview
                         && !inline_nav
@@ -846,7 +838,7 @@ impl App {
                         .color(MUTED),
                 );
             }
-            ui.add_space(if narrow { 5.0 } else { 12.0 });
+            ui.add_space(if narrow { 4.0 } else { 11.0 });
 
             if self.page == Page::Tests {
                 self.stress_toolbar(ui, &snapshot, running);
@@ -887,33 +879,48 @@ impl App {
         // Translucent Floating Monitor HUD (separate always-on-top viewport)
         if self.show_widget {
             let monitor_stale = Duration::from_secs_f32(self.stale_secs());
-            let hud_height = (118.0 + self.pinned_sensors.len() as f32 * 22.0).clamp(118.0, 260.0);
+            let hud_gap = self.history_gap();
+            let hud_height = (136.0 + self.pinned_sensors.len() as f32 * 22.0).clamp(136.0, 276.0);
             let mut keep_open = true;
             let pinned = self.pinned_sensors.clone();
             ctx.show_viewport_immediate(
                 egui::ViewportId::from_hash_of("floating-monitor"),
                 egui::ViewportBuilder::default()
                     .with_title("Hardware Hub · HUD")
-                    .with_inner_size([276.0, hud_height])
-                    .with_min_inner_size([240.0, 110.0])
+                    .with_inner_size([292.0, hud_height])
+                    .with_min_inner_size([252.0, 128.0])
                     .with_always_on_top(),
                 |ctx, class| {
                     let hud_frame = egui::Frame::NONE
                         .fill(PANEL)
-                        .inner_margin(egui::Margin::same(12));
+                        .inner_margin(egui::Margin::same(11));
                     if class == egui::ViewportClass::Embedded {
                         egui::Window::new("Hardware Hub · HUD")
                             .open(&mut keep_open)
                             .frame(hud_frame)
                             .show(ctx, |ui| {
-                                floating_hud(ui, &snapshot, &pinned, monitor_stale)
+                                floating_hud(
+                                    ui,
+                                    &snapshot,
+                                    &self.history,
+                                    hud_gap,
+                                    &pinned,
+                                    monitor_stale,
+                                )
                             });
                     } else {
                         apply_dark_titlebar();
                         egui::CentralPanel::default()
                             .frame(hud_frame)
                             .show(ctx, |ui| {
-                                floating_hud(ui, &snapshot, &pinned, monitor_stale)
+                                floating_hud(
+                                    ui,
+                                    &snapshot,
+                                    &self.history,
+                                    hud_gap,
+                                    &pinned,
+                                    monitor_stale,
+                                )
                             });
                         if ctx.input(|input| input.viewport().close_requested()) {
                             keep_open = false;
@@ -1049,7 +1056,8 @@ mod tests {
             ..SystemSpecs::default()
         });
         for (width, height, compact) in [
-            (400.0, 400.0, true),
+            (360.0, 440.0, true),
+            (416.0, 650.0, true),
             (853.0, 416.0, false),
             (1120.0, 720.0, false),
         ] {
@@ -1400,5 +1408,77 @@ mod tests {
     fn long_names_are_truncated_to_the_limit() {
         assert_eq!(truncate("short", 10), "short");
         assert_eq!(truncate("a very long adapter name", 10).chars().count(), 10);
+    }
+
+    #[test]
+    fn split_metric_typography_preserves_full_text_and_splits_units() {
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let pct = split_metric_galley(ui, "39%", 36.0, TEXT, TEXT_DIM);
+                assert_eq!(pct.job.text, "39%");
+                assert_eq!(pct.job.sections.len(), 2);
+
+                let temp = split_metric_galley(ui, "45.1 °C", 32.0, TEXT, TEXT_DIM);
+                assert_eq!(temp.job.text, "45.1 °C");
+                assert_eq!(temp.job.sections.len(), 2);
+
+                let model = split_metric_galley(ui, "Radeon 780M", 21.0, TEXT, TEXT_DIM);
+                assert_eq!(model.job.text, "Radeon 780M");
+                assert_eq!(model.job.sections.len(), 1);
+            });
+        });
+    }
+
+    #[test]
+    fn compact_subpage_ribbon_switches_hardware_pages_with_one_click() {
+        fn text_center(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| text_center(s, label)),
+                egui::Shape::Text(t) if t.galley.job.text == label => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            }
+        }
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        let mut app = App::from_settings(Settings::default(), true);
+        app.dark_titlebar_ticks = 3;
+        app.show_widget = false;
+        app.page = Page::Cpu;
+        let mut frame = |events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(416.0, 650.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.render(ctx),
+            )
+        };
+        let _ = frame(vec![]);
+        let output = frame(vec![]);
+        let storage_pill = output
+            .shapes
+            .iter()
+            .find_map(|s| text_center(&s.shape, "Storage"))
+            .expect("Storage pill must be visible on compact Hardware ribbon");
+        for pressed in [true, false] {
+            let _ = frame(vec![
+                egui::Event::PointerMoved(storage_pill),
+                egui::Event::PointerButton {
+                    pos: storage_pill,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]);
+        }
+        assert_eq!(app.page, Page::Storage);
     }
 }

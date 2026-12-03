@@ -3,8 +3,7 @@
 
 use crate::ui::{theme::*, widgets::*, Page};
 use crate::App;
-use eframe::egui::{self, RichText, Vec2};
-use egui_plot::{HLine, Line, Plot, PlotPoints};
+use eframe::egui::{self, Color32, RichText, Vec2};
 use hardware_hub::{
     alerts::{Severity, Threshold},
     history,
@@ -25,6 +24,31 @@ fn transfer_rate(delta: u64, interval: f64) -> String {
     format!("{}/s", bytes((delta as f64 / interval).round() as u64))
 }
 
+/// Extract a crisp, human-friendly GPU model headline (e.g. `"Radeon 780M"`, `"RTX 4080"`, `"M3 Max"`).
+fn short_gpu_headline(raw: &str) -> String {
+    let mut s = raw.trim().to_owned();
+    for noise in [
+        "NVIDIA GeForce ",
+        "NVIDIA ",
+        "AMD Radeon(TM) ",
+        "AMD ",
+        "Intel(R) Iris(R) ",
+        "Intel(R) ",
+        "Apple ",
+    ] {
+        if let Some(rest) = s.strip_prefix(noise) {
+            s = rest.to_owned();
+            break;
+        }
+    }
+    if let Some(stripped) = s.strip_suffix(" Graphics") {
+        if !stripped.trim().is_empty() && stripped.trim() != "Radeon" && stripped.trim() != "UHD" {
+            s = stripped.trim().to_owned();
+        }
+    }
+    truncate(&s, 15)
+}
+
 fn overview_reading(
     ui: &mut egui::Ui,
     label: &str,
@@ -39,13 +63,15 @@ fn overview_reading(
     });
     let painter = ui.painter_at(rect);
     if response.hovered() || response.has_focus() {
-        painter.rect_filled(rect, 5.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        painter.rect_filled(rect, 6.0, ui.visuals().widgets.hovered.weak_bg_fill);
     }
-    // Subtle left color accent dot
-    painter.circle_filled(egui::pos2(rect.left() + 8.0, rect.center().y), 2.5, color);
-    let offset = 78.0;
-    let bar_w = if fraction.is_some() && rect.width() >= 290.0 {
-        56.0
+    // Bioluminescent left accent dot + halo
+    let dot_pos = egui::pos2(rect.left() + 8.0, rect.center().y);
+    painter.circle_filled(dot_pos, 4.2, tint_alpha(color, 36));
+    painter.circle_filled(dot_pos, 2.3, color);
+    let offset = 74.0;
+    let bar_w = if fraction.is_some() && rect.width() >= 275.0 {
+        54.0
     } else {
         0.0
     };
@@ -76,7 +102,7 @@ fn overview_reading(
                 egui::pos2(rect.right() - bar_w - 4.0, rect.center().y - 2.5),
                 Vec2::new(bar_w, 5.0),
             );
-            painter.rect_filled(br, 2.5, TRACK);
+            painter.rect_filled(br, 2.5, INPUT);
             let fill_w = (br.width() * frac.clamp(0.0, 1.0)).max(3.0);
             painter.rect_filled(
                 egui::Rect::from_min_size(br.min, Vec2::new(fill_w, br.height())),
@@ -95,6 +121,7 @@ struct Vital<'a> {
     label: &'static str,
     value: &'a str,
     detail: &'a str,
+    badge: Option<&'a str>,
     color: egui::Color32,
 }
 
@@ -107,7 +134,7 @@ impl Vital<'_> {
         dense: bool,
     ) -> egui::Response {
         let chart = self.page != Page::Gpu;
-        let height = if dense { 76.0 } else { 134.0 };
+        let height = if dense { 74.0 } else { 130.0 };
         let (rect, response) = ui.allocate_exact_size(
             Vec2::new(ui.available_width(), height),
             egui::Sense::click(),
@@ -124,54 +151,108 @@ impl Vital<'_> {
             let active = response.hovered() || response.has_focus();
             let inset = if dense { 10.0 } else { 15.0 };
             let hover = animated_bool(ui.ctx(), response.id.with("hover"), active, MOTION_FAST);
-            p.rect_filled(rect, 10.0, lerp_color(CARD, CARD_HI, hover));
+            let radius = if dense { 11.0 } else { 13.0 };
+
+            // Optical vertical surface gradient (CARD_TOP -> CARD, lifting on hover)
+            let top_fill = lerp_color(
+                lerp_color(CARD_TOP, self.color, 0.05),
+                lerp_color(CARD_HI, self.color, 0.12),
+                hover,
+            );
+            let bot_fill = lerp_color(CARD, CARD_HI, hover * 0.65);
+            p.rect_filled(rect, radius, bot_fill);
+            let mut sheen = egui::Mesh::default();
+            let sheen_h = rect.height() * 0.55;
+            sheen.colored_vertex(rect.left_top(), top_fill);
+            sheen.colored_vertex(rect.right_top(), top_fill);
+            sheen.colored_vertex(
+                egui::pos2(rect.left(), rect.top() + sheen_h),
+                Color32::TRANSPARENT,
+            );
+            sheen.colored_vertex(
+                egui::pos2(rect.right(), rect.top() + sheen_h),
+                Color32::TRANSPARENT,
+            );
+            sheen.add_triangle(0, 1, 2);
+            sheen.add_triangle(1, 3, 2);
+            p.with_clip_rect(rect.shrink(1.0))
+                .add(egui::Shape::mesh(sheen));
+
             p.rect_stroke(
                 rect,
-                10.0,
-                egui::Stroke::new(1.0_f32, if active { self.color } else { BORDER }),
+                radius,
+                egui::Stroke::new(1.0_f32, lerp_color(BORDER, self.color, hover * 0.85)),
                 egui::StrokeKind::Inside,
             );
+            paint_specular_rim(
+                &p,
+                rect,
+                radius,
+                lerp_color(SPECULAR, tint_alpha(self.color, 130), hover),
+            );
+
             let left = rect.left() + inset;
-            let top = rect.top() + if dense { 14.0 } else { 19.0 };
-            draw_nav_icon(&p, egui::pos2(left + 7.0, top), self.page, self.color);
+            let top = rect.top() + if dense { 13.5 } else { 18.5 };
+            draw_nav_icon(&p, egui::pos2(left + 6.5, top), self.page, self.color);
             p.text(
-                egui::pos2(left + 22.0, top),
+                egui::pos2(left + 20.0, top),
                 egui::Align2::LEFT_CENTER,
                 self.label,
-                egui::FontId::new(if dense { 11.0 } else { 12.0 }, display_font()),
+                egui::FontId::new(if dense { 10.5 } else { 11.5 }, display_font()),
                 self.color,
             );
+
+            // Optional API badge (e.g. DX12 / METAL / VULKAN) or subtle chevron
             let arrow = egui::pos2(rect.right() - inset - 2.0, top);
             let stroke = egui::Stroke::new(1.35_f32, if active { self.color } else { MUTED });
             p.line_segment([arrow + egui::vec2(-3.0, -3.0), arrow], stroke);
             p.line_segment([arrow, arrow + egui::vec2(-3.0, 3.0)], stroke);
+            if let Some(badge) = self.badge.filter(|b| !b.is_empty() && *b != "—") {
+                let bg_galley =
+                    p.layout_no_wrap(badge.to_owned(), egui::FontId::monospace(9.0), self.color);
+                let br = egui::Rect::from_min_size(
+                    egui::pos2(arrow.x - bg_galley.size().x - 18.0, top - 7.5),
+                    egui::vec2(bg_galley.size().x + 9.0, 15.0),
+                );
+                p.rect_filled(br, 4.0, INPUT);
+                p.rect_stroke(
+                    br,
+                    4.0,
+                    egui::Stroke::new(1.0_f32, tint_alpha(self.color, 80)),
+                    egui::StrokeKind::Inside,
+                );
+                p.galley(
+                    egui::pos2(br.left() + 4.5, br.center().y - bg_galley.size().y * 0.5),
+                    bg_galley,
+                    self.color,
+                );
+            }
+
             let value_y = if chart {
-                rect.center().y
+                rect.center().y + if dense { 0.5 } else { 1.0 }
             } else {
-                rect.center().y + 1.0
+                rect.center().y + 1.5
             };
             let size = match (chart, dense) {
-                (true, false) => 38.0,
-                (true, true) => 24.0,
-                (false, false) => 23.0,
-                (false, true) => 19.0,
+                (true, false) => 36.0,
+                (true, true) => 23.0,
+                (false, false) => 21.0,
+                (false, true) => 16.5,
             };
-            let value = p.text(
-                egui::pos2(left, value_y),
-                egui::Align2::LEFT_CENTER,
-                self.value,
-                egui::FontId::new(size, display_font()),
-                TEXT,
-            );
+            let value_galley = split_metric_galley(ui, self.value, size, TEXT, TEXT_DIM);
+            let value_pos = egui::pos2(left, value_y - value_galley.size().y * 0.5);
+            let value_right = value_pos.x + value_galley.size().x;
+            p.galley(value_pos, value_galley, TEXT);
+
             if chart {
                 let plot = egui::Rect::from_min_max(
                     egui::pos2(
-                        (value.right() + 10.0).max(rect.left() + rect.width() * 0.41),
+                        (value_right + 10.0).max(rect.left() + rect.width() * 0.42),
                         top + 10.0,
                     ),
                     egui::pos2(
                         rect.right() - inset,
-                        rect.bottom() - if dense { 22.0 } else { 29.0 },
+                        rect.bottom() - if dense { 21.0 } else { 28.0 },
                     ),
                 );
                 if plot.width() > 16.0 {
@@ -181,7 +262,7 @@ impl Vital<'_> {
             let detail = elided(
                 ui,
                 self.detail,
-                if dense { 10.5 } else { 11.5 },
+                if dense { 10.0 } else { 11.0 },
                 TEXT_DIM,
                 rect.width() - inset * 2.0,
             );
@@ -230,7 +311,7 @@ impl Vital<'_> {
             painter.hline(
                 rect.x_range(),
                 rect.top() + fraction * rect.height(),
-                egui::Stroke::new(0.75_f32, BORDER),
+                egui::Stroke::new(0.75_f32, HAIRLINE),
             );
         }
         let high = if self.page == Page::Thermal {
@@ -238,13 +319,22 @@ impl Vital<'_> {
         } else {
             100.0
         };
-        let read: fn(&history::Sample) -> Option<f64> = match self.page {
-            Page::Cpu => |sample| sample.cpu,
-            Page::Memory => |sample| sample.memory,
-            Page::Thermal => hottest_sample,
+        let read: &dyn Fn(&history::Sample) -> Option<f64> = match self.page {
+            Page::Cpu => &|sample| sample.cpu,
+            Page::Memory => &|sample| sample.memory,
+            Page::Thermal => &hottest_sample,
             _ => return,
         };
-        history_trace(painter, rect, history, gap, (0.0, high), self.color, read);
+        smooth_history_trace(
+            painter,
+            rect,
+            history,
+            gap,
+            (0.0, high),
+            self.color,
+            72,
+            read,
+        );
     }
 }
 
@@ -257,7 +347,7 @@ impl App {
     pub fn view_overview(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         let specs: Option<Arc<SystemSpecs>> = self.specs.lock().ok().and_then(|held| held.clone());
         if !s.ready {
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -287,8 +377,8 @@ impl App {
         }
 
         // -------------------------------------------------------- main HWMonitor split
-        // In expanded mode (>= 940px), show HWMonitor Sensor Tree on the left (62%)
-        // and Live Trend Inspector + Recent Activity on the right (38%).
+        // In expanded mode (>= 920px), show HWMonitor Sensor Tree on the left (60%)
+        // and Live Trend Inspector + Recent Activity on the right (40%).
         if avail_w >= 920.0 {
             let left_w = (avail_w * 0.60).floor();
             let gap = 12.0;
@@ -386,11 +476,19 @@ impl App {
             .find(|a| !a.software)
             .map(|gpu| gpu.name.clone())
             .unwrap_or_else(|| "No hardware adapter".into());
-        let gpu_vram = specs
+        let gpu_vram_bytes = specs
             .and_then(|sp| sp.graphics.iter().find(|g| g.name == gpu_name))
             .and_then(|g| g.vram_bytes)
+            .filter(|&v| v > 0);
+        let gpu_vram = gpu_vram_bytes
             .map(|v| format!(" · {}", decimal_bytes(v)))
             .unwrap_or_default();
+        let nvml_temp = s
+            .temperatures
+            .iter()
+            .find(|t| t.source == "NVML" || t.key.starts_with("nvml"))
+            .and_then(|t| t.celsius)
+            .filter(|v| v.is_finite());
 
         let hottest_sensor = hottest_reading(s);
         let hottest = hottest_sensor.map(|(_, t)| t);
@@ -418,12 +516,22 @@ impl App {
         } else {
             &s.gpu_backend
         };
+        let gpu_headline = if let Some(t) = nvml_temp {
+            format!("{t:.0} °C")
+        } else if let Some(vram) = gpu_vram_bytes {
+            decimal_bytes(vram)
+        } else if s.adapters.is_empty() {
+            "—".to_owned()
+        } else {
+            short_gpu_headline(&gpu_name)
+        };
         let vitals = [
             Vital {
                 page: Page::Cpu,
                 label: "CPU LOAD",
                 value: &cpu_pct,
                 detail: &cpu_sub,
+                badge: None,
                 color: ACCENT,
             },
             Vital {
@@ -431,6 +539,7 @@ impl App {
                 label: "MEMORY",
                 value: &mem_pct,
                 detail: &mem_sub,
+                badge: None,
                 color: VIOLET,
             },
             Vital {
@@ -438,6 +547,7 @@ impl App {
                 label: "HOTTEST SENSOR",
                 value: &temp_str,
                 detail: &thermal_sub,
+                badge: None,
                 color: hottest
                     .map(|t| if t < 75.0 { CYAN } else { temperature_color(t) })
                     .unwrap_or(MUTED),
@@ -445,8 +555,9 @@ impl App {
             Vital {
                 page: Page::Gpu,
                 label: "GPU",
-                value: gpu_backend,
+                value: &gpu_headline,
                 detail: &gpu_detail,
+                badge: (!s.adapters.is_empty() && !s.gpu_backend.is_empty()).then_some(gpu_backend),
                 color: CYAN,
             },
         ];
@@ -517,7 +628,7 @@ impl App {
             ),
             ("Network", net_str.as_str(), Page::Network, CYAN, None),
         ];
-        compact_card_frame().show(ui, |ui| {
+        compact_glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             if wide {
                 ui.columns(3, |cols| {
@@ -597,7 +708,7 @@ impl App {
                     })
                     .then_with(|| a.key.cmp(&b.key))
             });
-            compact_card_frame().show(ui, |ui| {
+            compact_glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.label(
@@ -667,7 +778,7 @@ impl App {
         _specs: Option<&SystemSpecs>,
         narrow: bool,
     ) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 section_title(
@@ -855,7 +966,7 @@ impl App {
         specs: Option<&SystemSpecs>,
         narrow: bool,
     ) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             let p_cores = specs.and_then(|sp| sp.cpu.performance_cores);
             let e_cores = specs.and_then(|sp| sp.cpu.efficiency_cores);
@@ -887,7 +998,7 @@ impl App {
     /// Right-hand (or inline) Live Sensor Inspector that plots whichever thermal
     /// sensor is clicked in the HWMonitor table.
     fn sensor_inspector_card(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             let keys = history::temperature_keys(&self.history);
             if !keys.is_empty() && !keys.iter().any(|k| k == &self.selected_temp_key) {
@@ -906,8 +1017,8 @@ impl App {
                         if let Some(c) = t.celsius {
                             ui.label(
                                 RichText::new(format!("{c:.1} °C"))
-                                    .monospace()
-                                    .size(16.0)
+                                    .family(display_font())
+                                    .size(17.5)
                                     .strong()
                                     .color(temperature_color(c)),
                             );
@@ -915,13 +1026,14 @@ impl App {
                     }
                 });
             });
+            let stats = history::range(&self.history, |sample| {
+                history::temperature_value(sample, &selected)
+            });
             if let Some(t) = live_temp {
                 ui.horizontal_wrapped(|ui| {
                     mono_badge(ui, &t.key, MUTED);
                     mono_badge(ui, t.source, CYAN);
-                    if let Some((lo, hi, mean)) = history::range(&self.history, |sample| {
-                        history::temperature_value(sample, &selected)
-                    }) {
+                    if let Some((lo, hi, mean)) = stats {
                         ui.label(
                             RichText::new(format!("Min {lo:.0}° · Avg {mean:.0}° · Max {hi:.0}°"))
                                 .monospace()
@@ -939,44 +1051,31 @@ impl App {
                 );
             } else {
                 let limit = self.advisory_limit_for(&selected);
-                Plot::new("inspector-temp-plot")
-                    .height(126.0)
-                    .include_y(25.0)
-                    .include_y((limit.unwrap_or_default() + 5.0).max(90.0))
-                    .auto_bounds([true, true])
-                    .show_x(false)
-                    .show_axes(egui::Vec2b::new(false, true))
-                    .show_grid(egui::Vec2b::new(false, true))
-                    .allow_drag(false)
-                    .allow_zoom(false)
-                    .allow_scroll(false)
-                    .show(ui, |plot| {
-                        if let Some(limit) = limit {
-                            plot.hline(
-                                HLine::new(limit)
-                                    .color(tint_alpha(AMBER, 160))
-                                    .style(egui_plot::LineStyle::Dashed { length: 6.0 })
-                                    .width(1.2_f32),
-                            );
-                        }
-                        for (i, pts) in history::segments_with_gap(
-                            &self.history,
-                            self.started,
-                            self.history_gap(),
-                            |sample| history::temperature_value(sample, &selected),
-                        )
-                        .into_iter()
-                        .enumerate()
-                        {
-                            plot.line(
-                                Line::new(PlotPoints::from(pts))
-                                    .name(if i == 0 { &selected } else { "" })
-                                    .color(CYAN)
-                                    .fill(20.0_f32)
-                                    .width(2.0_f32),
-                            );
-                        }
-                    });
+                let (lo, hi) = stats
+                    .map(|(min, max, _)| {
+                        let lo = (min - 6.0).clamp(0.0, 25.0);
+                        let hi = (max + 8.0).max(limit.unwrap_or(80.0) + 6.0).max(lo + 20.0);
+                        (lo.floor(), hi.ceil())
+                    })
+                    .unwrap_or((20.0, 95.0));
+                let read = |sample: &history::Sample| history::temperature_value(sample, &selected);
+                telemetry_canvas(
+                    ui,
+                    "inspector-temp-canvas",
+                    128.0,
+                    &self.history,
+                    self.history_gap(),
+                    (lo, hi),
+                    "°",
+                    limit.map(|lim| (lim, AMBER)),
+                    &[TelemetrySeries {
+                        name: &selected,
+                        color: CYAN,
+                        fill_alpha: 70,
+                        read: &read,
+                    }],
+                );
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if let Some(limit) = limit {
                         ui.label(
@@ -999,7 +1098,7 @@ impl App {
     }
 
     fn recent_activity_card(&mut self, ui: &mut egui::Ui, compact: bool) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             let mut open = self.overview.activity;
             let count = self.history.len();
@@ -1023,51 +1122,30 @@ impl App {
                 if self.history.is_empty() {
                     empty_note(ui, "Waiting for the first telemetry samples…");
                 } else {
-                    Plot::new("overview-history")
-                        .height(if compact { 112.0 } else { 132.0 })
-                        .include_y(0.0)
-                        .include_y(100.0)
-                        .auto_bounds([true, true])
-                        .show_x(false)
-                        .show_axes(egui::Vec2b::new(false, true))
-                        .show_grid(egui::Vec2b::new(false, true))
-                        .allow_drag(false)
-                        .allow_zoom(false)
-                        .allow_scroll(false)
-                        .show(ui, |p| {
-                            for (i, points) in history::segments_with_gap(
-                                &self.history,
-                                self.started,
-                                self.history_gap(),
-                                |v| v.cpu,
-                            )
-                            .into_iter()
-                            .enumerate()
-                            {
-                                p.line(
-                                    Line::new(PlotPoints::from(points))
-                                        .name(if i == 0 { "CPU %" } else { "" })
-                                        .color(ACCENT)
-                                        .width(1.9_f32),
-                                );
-                            }
-                            for (i, points) in history::segments_with_gap(
-                                &self.history,
-                                self.started,
-                                self.history_gap(),
-                                |v| v.memory,
-                            )
-                            .into_iter()
-                            .enumerate()
-                            {
-                                p.line(
-                                    Line::new(PlotPoints::from(points))
-                                        .name(if i == 0 { "Memory %" } else { "" })
-                                        .color(VIOLET)
-                                        .width(1.9_f32),
-                                );
-                            }
-                        });
+                    telemetry_canvas(
+                        ui,
+                        "overview-history-canvas",
+                        if compact { 114.0 } else { 132.0 },
+                        &self.history,
+                        self.history_gap(),
+                        (0.0, 100.0),
+                        "%",
+                        None,
+                        &[
+                            TelemetrySeries {
+                                name: "CPU",
+                                color: ACCENT,
+                                fill_alpha: 54,
+                                read: &|v| v.cpu,
+                            },
+                            TelemetrySeries {
+                                name: "RAM",
+                                color: VIOLET,
+                                fill_alpha: 26,
+                                read: &|v| v.memory,
+                            },
+                        ],
+                    );
                 }
             }
         });
@@ -1079,7 +1157,7 @@ impl App {
         s: &Snapshot,
         specs: Option<&SystemSpecs>,
     ) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             let mut open = self.overview.storage;
             let hint = format!("{} volume(s)", s.disks.len());
@@ -1149,7 +1227,7 @@ impl App {
     }
 
     fn session_log_card(&mut self, ui: &mut egui::Ui) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             let mut open = self.overview.log;
             if collapsible_header(
@@ -1236,7 +1314,7 @@ impl App {
     }
 
     pub fn view_core_temperatures(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 section_title(ui, "CPU core temperatures", None);
@@ -1287,32 +1365,66 @@ impl App {
                     }
                 }
             }
-            let count = snapshot.temperatures.iter().filter(|sensor| sensor.cpu_core).count();
+            let count = snapshot
+                .temperatures
+                .iter()
+                .filter(|sensor| sensor.cpu_core)
+                .count();
             if count == 0 {
-                empty_note(ui, if snapshot.ready {
-                    "No per-core temperature channels reported. Package and zone readings are in Thermals / fans."
-                } else {
-                    "Waiting for the first temperature sample."
-                });
+                empty_note(
+                    ui,
+                    if snapshot.ready {
+                        "No per-core temperature channels reported. Package and zone readings are in Thermals / fans."
+                    } else {
+                        "Waiting for the first temperature sample."
+                    },
+                );
                 return;
             }
-            let sampled = snapshot.temperatures.iter()
-                .filter(|sensor| sensor.cpu_core && sensor.celsius.is_some()).count();
-            ui.label(RichText::new(format!("{sampled} of {count} channels reporting · session statistics"))
-                .size(10.5).color(TEXT_DIM));
-            text_field(ui, &mut self.core_sensor_filter, "Filter by core name or sensor key…", f32::INFINITY);
+            let sampled = snapshot
+                .temperatures
+                .iter()
+                .filter(|sensor| sensor.cpu_core && sensor.celsius.is_some())
+                .count();
+            ui.label(
+                RichText::new(format!(
+                    "{sampled} of {count} channels reporting · session statistics"
+                ))
+                .size(10.5)
+                .color(TEXT_DIM),
+            );
+            text_field(
+                ui,
+                &mut self.core_sensor_filter,
+                "Filter by core name or sensor key…",
+                f32::INFINITY,
+            );
             let query = self.core_sensor_filter.trim().to_ascii_lowercase();
-            let rows: Vec<_> = snapshot.temperatures.iter().filter(|sensor| sensor.cpu_core)
-                .filter(|sensor| query.is_empty()
-                    || sensor.label.to_ascii_lowercase().contains(&query)
-                    || sensor.key.to_ascii_lowercase().contains(&query)
-                    || sensor.source.to_ascii_lowercase().contains(&query))
-                .map(RowView::from).collect();
+            let rows: Vec<_> = snapshot
+                .temperatures
+                .iter()
+                .filter(|sensor| sensor.cpu_core)
+                .filter(|sensor| {
+                    query.is_empty()
+                        || sensor.label.to_ascii_lowercase().contains(&query)
+                        || sensor.key.to_ascii_lowercase().contains(&query)
+                        || sensor.source.to_ascii_lowercase().contains(&query)
+                })
+                .map(RowView::from)
+                .collect();
             if rows.is_empty() {
                 empty_note(ui, "No core temperatures match this filter.");
                 return;
             }
-            let action = sensor_table(ui, "physical-core-sensors", "", &rows, Some(&self.selected_temp_key), &self.pinned_sensors, true);
+            let action = sensor_table(
+                ui,
+                "physical-core-sensors",
+                "",
+                &rows,
+                Some(&self.selected_temp_key),
+                &self.pinned_sensors,
+                true,
+            );
             if let Some(key) = action.clicked_key {
                 self.selected_temp_key = key;
                 self.focus_temperature_chart = true;
@@ -1333,7 +1445,7 @@ impl App {
             .fold(None::<f32>, |acc, v| Some(acc.map_or(v, |p| p.max(v))));
 
         // Top telemetry control strip
-        compact_card_frame().show(ui, |ui| {
+        compact_glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 let peak_str = peak_c
@@ -1377,7 +1489,7 @@ impl App {
         self.view_core_temperatures(ui, snapshot);
         ui.add_space(10.0);
 
-        let chart = card_frame().show(ui, |ui| {
+        let chart = glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
@@ -1392,6 +1504,9 @@ impl App {
                     self.selected_temp_key = keys[0].clone();
                 }
                 let selected = self.selected_temp_key.clone();
+                let stats = history::range(&self.history, |sample| {
+                    history::temperature_value(sample, &selected)
+                });
                 ui.horizontal_wrapped(|ui| {
                     let display_name = |key: &str| -> String {
                         snapshot
@@ -1413,9 +1528,7 @@ impl App {
                                 .on_hover_text(key);
                             }
                         });
-                    if let Some((low, high, mean)) = history::range(&self.history, |sample| {
-                        history::temperature_value(sample, &selected)
-                    }) {
+                    if let Some((low, high, mean)) = stats {
                         ui.label(
                             RichText::new(format!("{low:.1}–{high:.1} °C · avg {mean:.1} °C"))
                                 .monospace()
@@ -1426,38 +1539,30 @@ impl App {
                 });
                 ui.add_space(6.0);
                 let limit = self.advisory_limit_for(&selected);
-                Plot::new("thermal-history-main")
-                    .height(160.0)
-                    .include_y(20.0)
-                    .include_y((limit.unwrap_or_default() + 5.0).max(90.0))
-                    .auto_bounds([true, true])
-                    .allow_drag(false)
-                    .allow_zoom(false)
-                    .allow_scroll(false)
-                    .show_x(false)
-                    .show(ui, |plot| {
-                        if let Some(limit) = limit {
-                            plot.hline(
-                                HLine::new(limit)
-                                    .color(tint_alpha(AMBER, 175))
-                                    .style(egui_plot::LineStyle::Dashed { length: 6.0 })
-                                    .width(1.3_f32),
-                            );
-                        }
-                        for points in history::segments_with_gap(
-                            &self.history,
-                            self.started,
-                            self.history_gap(),
-                            |sample| history::temperature_value(sample, &selected),
-                        ) {
-                            plot.line(
-                                Line::new(PlotPoints::from(points))
-                                    .color(CYAN)
-                                    .fill(20.0_f32)
-                                    .width(2.0_f32),
-                            );
-                        }
-                    });
+                let (lo, hi) = stats
+                    .map(|(min, max, _)| {
+                        let lo = (min - 6.0).clamp(0.0, 20.0);
+                        let hi = (max + 8.0).max(limit.unwrap_or(85.0) + 6.0).max(lo + 20.0);
+                        (lo.floor(), hi.ceil())
+                    })
+                    .unwrap_or((20.0, 95.0));
+                let read = |sample: &history::Sample| history::temperature_value(sample, &selected);
+                telemetry_canvas(
+                    ui,
+                    "thermal-history-canvas",
+                    164.0,
+                    &self.history,
+                    self.history_gap(),
+                    (lo, hi),
+                    "°",
+                    limit.map(|lim| (lim, AMBER)),
+                    &[TelemetrySeries {
+                        name: &selected,
+                        color: CYAN,
+                        fill_alpha: 72,
+                        read: &read,
+                    }],
+                );
                 ui.add_space(6.0);
                 egui::CollapsingHeader::new("Export sensors to CSV").show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -1503,7 +1608,7 @@ impl App {
         ui.add_space(10.0);
 
         // Full HWMonitor sensor table
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Other temperatures & fans", None);
             ui.add_space(6.0);
@@ -1558,7 +1663,7 @@ impl App {
         ui.add_space(10.0);
 
         // Advisory alert configuration + fine sampling slider
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Temperature Alert & Polling", Some("advisory alert"));
             ui.add_space(6.0);

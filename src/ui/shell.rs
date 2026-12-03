@@ -3,11 +3,11 @@
 use crate::ui::{kind_label, theme::*, widgets::*, Page, Workspace, STRESS_KINDS};
 use crate::App;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
-use hardware_hub::{stress::Kind, telemetry::Snapshot};
+use hardware_hub::{history::History, stress::Kind, telemetry::Snapshot};
 use std::time::Duration;
 
-pub const COMPACT_SIZE: [f32; 2] = [450.0, 680.0];
-pub const MIN_WINDOW_SIZE: [f32; 2] = [400.0, 400.0];
+pub const COMPACT_SIZE: [f32; 2] = [416.0, 650.0];
+pub const MIN_WINDOW_SIZE: [f32; 2] = [360.0, 400.0];
 pub const SECONDARY_NAV_MIN_WIDTH: f32 = 820.0;
 const JUMP_SHORTCUT: &str = if cfg!(target_os = "macos") {
     "⌘K"
@@ -107,6 +107,7 @@ enum JumpTarget<'a> {
     Stress(Kind),
     Temperature(&'a str),
     Process(&'a str),
+    CopySummary,
 }
 
 fn search_rank(text: &str, query: &str) -> Option<u8> {
@@ -136,24 +137,77 @@ impl App {
         self.palette_index = 0;
     }
 
+    /// Build and copy a clean, shareable rig & telemetry summary to the clipboard.
+    pub fn copy_rig_summary(&mut self, ctx: &egui::Context, s: &Snapshot) {
+        let specs = self.specs.lock().ok().and_then(|held| held.clone());
+        let cpu = specs
+            .as_ref()
+            .map(|sp| sp.cpu.name.as_str())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&s.cpu_name);
+        let cpu_line = if s.cores.is_empty() {
+            cpu.to_owned()
+        } else {
+            format!("{cpu} ({}T · {:.0}% load)", s.cores.len(), s.cpu_usage)
+        };
+        let ram_line = if s.memory_total > 0 {
+            format!("{:.1} / {:.1} GiB", gib(s.memory_used), gib(s.memory_total))
+        } else {
+            "Unavailable".into()
+        };
+        let gpu_line = s
+            .adapters
+            .iter()
+            .find(|a| !a.software)
+            .or_else(|| s.adapters.first())
+            .map(|a| format!("{} ({})", a.name, a.backend))
+            .unwrap_or_else(|| "Unavailable".into());
+        let peak_line = hottest_reading(s)
+            .map(|(sensor, c)| format!("{c:.1} °C ({})", sensor.label))
+            .unwrap_or_else(|| "Unavailable".into());
+        let os_line = specs
+            .as_ref()
+            .filter(|sp| !sp.os_name.is_empty())
+            .map(|sp| format!("{} {}", sp.os_name, sp.os_version))
+            .or_else(sysinfo::System::long_os_version)
+            .unwrap_or_else(|| std::env::consts::OS.to_owned());
+
+        let summary = format!(
+            "Hardware Hub Summary\nCPU: {cpu_line}\nMemory: {ram_line}\nGraphics: {gpu_line}\nPeak Temp: {peak_line}\nOS: {}",
+            os_line.trim()
+        );
+        ctx.copy_text(summary);
+        self.message = "Copied rig summary to clipboard.".into();
+    }
+
     pub fn top_toolbar(&mut self, ctx: &egui::Context, s: &Snapshot) {
         let compact = self.compact_mode || ctx.screen_rect().width() < SECONDARY_NAV_MIN_WIDTH;
         let frame = egui::Frame::NONE
             .fill(PANEL)
-            .inner_margin(egui::Margin::symmetric(12, 7));
+            .inner_margin(egui::Margin::symmetric(
+                if compact { 10 } else { 14 },
+                if compact { 5 } else { 7 },
+            ));
         egui::TopBottomPanel::top("top-toolbar")
+            .show_separator_line(false)
             .frame(frame)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = if compact { 6.0 } else { 10.0 };
-                    let (mark, _) = ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover());
+                    ui.spacing_mut().item_spacing.x = if compact { 6.0 } else { 9.0 };
+                    let mark_sz = if compact { 23.0 } else { 26.0 };
+                    let (mark, _) =
+                        ui.allocate_exact_size(Vec2::splat(mark_sz), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(mark.expand(1.5), 8.0, tint_alpha(ACCENT, 34));
                     ui.painter().rect_filled(mark, 7.0, ACCENT);
+                    let scale = mark_sz / 26.0;
                     for (i, height) in [8.0, 15.0, 11.0].into_iter().enumerate() {
-                        let bottom = mark.left_bottom() + Vec2::new(6.0 + 5.0 * i as f32, -5.0);
+                        let bottom = mark.left_bottom()
+                            + Vec2::new((6.0 + 5.0 * i as f32) * scale, -4.8 * scale);
                         ui.painter().rect_filled(
                             Rect::from_min_size(
-                                bottom - Vec2::new(0.0, height),
-                                Vec2::new(3.0, height),
+                                bottom - Vec2::new(0.0, height * scale),
+                                Vec2::new(3.0 * scale, height * scale),
                             ),
                             1.0,
                             ACTION_INK,
@@ -162,7 +216,7 @@ impl App {
                     ui.label(
                         RichText::new("Hardware Hub")
                             .family(display_font())
-                            .size(if compact { 14.0 } else { 16.0 })
+                            .size(if compact { 13.5 } else { 15.5 })
                             .strong()
                             .color(TEXT),
                     )
@@ -178,7 +232,7 @@ impl App {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.menu_button("View", |ui| {
-                            ui.checkbox(&mut self.show_widget, "Floating monitor");
+                            ui.checkbox(&mut self.show_widget, "Floating monitor (HUD)");
                             ui.checkbox(&mut self.pro_density, "Dense overview");
                             if !compact {
                                 ui.checkbox(&mut self.sidebar_open, "Show sidebar");
@@ -190,6 +244,10 @@ impl App {
                                 set_reduce_motion(ui.ctx(), self.reduce_motion);
                             }
                             ui.separator();
+                            if ui.button("Copy rig summary").clicked() {
+                                self.copy_rig_summary(ctx, s);
+                                ui.close_menu();
+                            }
                             if ui.button("Keyboard shortcuts").clicked() {
                                 self.show_help = true;
                                 ui.close_menu();
@@ -217,6 +275,15 @@ impl App {
                             {
                                 self.show_widget = !self.show_widget;
                             }
+                            if ctx.screen_rect().width() >= 980.0
+                                && ghost_button(ui, "Copy Specs")
+                                    .on_hover_text(
+                                        "Copy concise hardware & thermal summary to clipboard",
+                                    )
+                                    .clicked()
+                            {
+                                self.copy_rig_summary(ctx, s);
+                            }
                             if self.page == Page::Overview && ctx.screen_rect().width() >= 930.0 {
                                 segmented(
                                     ui,
@@ -226,16 +293,20 @@ impl App {
                             }
                         }
                         let search = if compact {
-                            "Search".to_owned()
+                            if ctx.screen_rect().width() < 395.0 {
+                                JUMP_SHORTCUT.to_owned()
+                            } else {
+                                "Search".to_owned()
+                            }
                         } else {
-                            format!("Search hardware…     {JUMP_SHORTCUT}")
+                            format!("Search hardware…   {JUMP_SHORTCUT}")
                         };
                         if ui
                             .add(
-                                egui::Button::new(RichText::new(search).size(12.0).color(TEXT_DIM))
+                                egui::Button::new(RichText::new(search).size(11.5).color(TEXT_DIM))
                                     .fill(INPUT)
                                     .stroke(Stroke::new(1.0_f32, BORDER))
-                                    .corner_radius(7.0),
+                                    .corner_radius(8.0),
                             )
                             .on_hover_text(format!(
                                 "Search pages, sensors and checks ({JUMP_SHORTCUT})"
@@ -246,10 +317,16 @@ impl App {
                         }
                     });
                 });
+                let bar_rect = ui.max_rect();
+                ui.painter().hline(
+                    (bar_rect.left() - 16.0)..=(bar_rect.right() + 16.0),
+                    bar_rect.bottom() + if compact { 5.0 } else { 7.0 },
+                    Stroke::new(1.0_f32, HAIRLINE),
+                );
             });
     }
 
-    /// Switch cleanly between narrow HWMonitor Compact Mode (~440×700) and
+    /// Switch cleanly between narrow HWMonitor Compact Mode (~416×650) and
     /// Expanded Workspace (remembered size) without ever forcing fullscreen.
     pub fn toggle_compact_mode(&mut self, ctx: &egui::Context) {
         let monitor = ctx.input(|i| i.viewport().monitor_size);
@@ -263,7 +340,7 @@ impl App {
         }
     }
 
-    pub fn navigation(&mut self, ctx: &egui::Context) {
+    pub fn navigation(&mut self, ctx: &egui::Context, s: &Snapshot) {
         if self.compact_mode
             || !self.sidebar_open
             || ctx.screen_rect().width() < SECONDARY_NAV_MIN_WIDTH
@@ -272,24 +349,61 @@ impl App {
         }
         let frame = egui::Frame::NONE
             .fill(RAIL)
-            .inner_margin(egui::Margin::symmetric(11, 8));
+            .inner_margin(egui::Margin::symmetric(10, 8));
         egui::SidePanel::left("navigation")
             .resizable(false)
-            .exact_width(184.0)
+            .show_separator_line(false)
+            .exact_width(186.0)
             .frame(frame)
             .show(ctx, |ui| {
+                let panel_rect = ui.max_rect();
+                ui.painter().vline(
+                    panel_rect.right() + 10.0,
+                    (panel_rect.top() - 8.0)..=(panel_rect.bottom() + 8.0),
+                    Stroke::new(1.0_f32, HAIRLINE),
+                );
+                let show_footer = ctx.screen_rect().height() >= 600.0;
+                if show_footer {
+                    egui::TopBottomPanel::bottom("nav-footer")
+                        .show_separator_line(false)
+                        .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                            left: 2,
+                            right: 2,
+                            top: 8,
+                            bottom: 2,
+                        }))
+                        .show_inside(ui, |ui| {
+                            page_rule(ui);
+                            ui.add_space(6.0);
+                            let backend = if s.gpu_backend.is_empty() {
+                                "wgpu"
+                            } else {
+                                s.gpu_backend.as_str()
+                            };
+                            ui.horizontal(|ui| {
+                                mono_badge(ui, backend, CYAN);
+                                ui.label(
+                                    RichText::new(format!("{} GPU(s)", s.adapters.len()))
+                                        .monospace()
+                                        .size(10.0)
+                                        .color(MUTED),
+                                );
+                            });
+                        });
+                }
                 egui::ScrollArea::vertical()
                     .id_salt("navigation-pages")
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         for ws in Workspace::ALL {
-                            ui.add_space(9.0);
+                            ui.add_space(8.0);
                             ui.horizontal(|ui| {
-                                ui.add_space(4.0);
+                                ui.add_space(5.0);
                                 ui.label(
                                     RichText::new(ws.label().to_uppercase())
                                         .monospace()
                                         .size(TYPE_OVERLINE)
+                                        .strong()
                                         .color(MUTED),
                                 );
                             });
@@ -304,55 +418,126 @@ impl App {
             });
     }
 
-    /// Keep the main destinations visible while giving a narrow window its full width.
+    /// Recessed optical workspace dock for Compact / narrow windows.
     pub fn workspace_tabs(&mut self, ui: &mut egui::Ui) {
-        ui.columns(4, |columns| {
-            for (ws, ui) in Workspace::ALL.into_iter().zip(columns) {
-                let active = self.page.workspace() == ws;
-                let (rect, response) = ui.allocate_exact_size(
-                    Vec2::new(ui.available_width(), 29.0),
-                    egui::Sense::click(),
-                );
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::WidgetType::SelectableLabel,
-                        true,
-                        active,
-                        ws.label(),
-                    )
-                });
-                let painter = ui.painter();
-                let color = if active { ACCENT } else { TEXT_DIM };
-                if active || response.hovered() {
-                    painter.rect_filled(rect, 5.0, if active { ACCENT_SOFT } else { CARD_HI });
-                }
-                if response.has_focus() {
-                    painter.rect_stroke(
-                        rect,
-                        5.0,
-                        Stroke::new(1.0_f32, ACCENT),
-                        egui::StrokeKind::Inside,
+        let dock_frame = egui::Frame::NONE
+            .fill(INPUT)
+            .stroke(Stroke::new(1.0_f32, BORDER))
+            .corner_radius(CornerRadius::same(9))
+            .inner_margin(egui::Margin::same(3));
+        dock_frame.show(ui, |ui| {
+            ui.columns(4, |columns| {
+                for (ws, ui) in Workspace::ALL.into_iter().zip(columns) {
+                    let active = self.page.workspace() == ws;
+                    let (rect, response) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), 25.0),
+                        egui::Sense::click(),
                     );
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::SelectableLabel,
+                            true,
+                            active,
+                            ws.label(),
+                        )
+                    });
+                    let painter = ui.painter();
+                    let color = if active { ACCENT } else { TEXT_DIM };
+                    if active {
+                        painter.rect_filled(rect, 6.0, ACCENT_SOFT);
+                        painter.rect_stroke(
+                            rect,
+                            6.0,
+                            Stroke::new(1.0_f32, tint_alpha(ACCENT, 125)),
+                            egui::StrokeKind::Inside,
+                        );
+                    } else if response.hovered() {
+                        painter.rect_filled(rect, 6.0, CARD_HI);
+                    }
+                    if response.has_focus() {
+                        painter.rect_stroke(
+                            rect,
+                            6.0,
+                            Stroke::new(1.0_f32, ACCENT),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    let show_icon = rect.width() >= 76.0;
+                    let font = egui::FontId::proportional(11.0);
+                    let label = painter.layout_no_wrap(ws.short_label().into(), font, color);
+                    if show_icon {
+                        let start = rect.center().x - (label.size().x + 20.0) / 2.0;
+                        draw_workspace_icon(
+                            painter,
+                            egui::pos2(start + 7.5, rect.center().y),
+                            ws,
+                            color,
+                        );
+                        painter.galley(
+                            egui::pos2(start + 20.0, rect.center().y - label.size().y * 0.5),
+                            label,
+                            color,
+                        );
+                    } else {
+                        painter.galley(rect.center() - label.size() * 0.5, label, color);
+                    }
+                    if response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(ws.label())
+                        .clicked()
+                        && !active
+                    {
+                        self.page = ws.default_page();
+                    }
                 }
-                let font = egui::FontId::proportional(11.5);
-                let label = painter.layout_no_wrap(ws.short_label().into(), font, color);
-                let start = rect.center().x - (label.size().x + 22.0) / 2.0;
-                draw_workspace_icon(painter, egui::pos2(start + 8.0, rect.center().y), ws, color);
-                painter.galley(
-                    egui::pos2(start + 22.0, rect.center().y - label.size().y * 0.5),
-                    label,
-                    color,
-                );
-                if response
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(ws.label())
-                    .clicked()
-                    && !active
-                {
-                    self.page = ws.default_page();
-                }
-            }
+            });
         });
+    }
+
+    /// 1-click horizontal sub-page pill strip for multi-page workspaces in Compact Mode.
+    pub fn subpage_ribbon(&mut self, ui: &mut egui::Ui) {
+        let pages = self.page.workspace().pages();
+        if pages.len() <= 2 {
+            return;
+        }
+        egui::ScrollArea::horizontal()
+            .id_salt(("subpage-ribbon", self.page.workspace().short_label()))
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for &p in pages {
+                        let active = self.page == p;
+                        let btn = egui::Button::new(
+                            RichText::new(p.pill_label()).size(11.0).color(if active {
+                                ACCENT
+                            } else {
+                                TEXT_DIM
+                            }),
+                        )
+                        .fill(if active { ACCENT_SOFT } else { INPUT })
+                        .stroke(Stroke::new(
+                            1.0_f32,
+                            if active {
+                                tint_alpha(ACCENT, 130)
+                            } else {
+                                BORDER
+                            },
+                        ))
+                        .corner_radius(CornerRadius::same(7))
+                        .min_size(Vec2::new(0.0, 23.0));
+                        if ui
+                            .add(btn)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(p.nav_label())
+                            .clicked()
+                            && !active
+                        {
+                            self.page = p;
+                        }
+                    }
+                });
+            });
     }
 
     pub fn status_bar(&mut self, ctx: &egui::Context, s: &Snapshot, running: bool) {
@@ -497,6 +682,13 @@ impl App {
                         ));
                     }
                 }
+                if let Some(rank) = search_rank("copy rig summary specs clipboard", &q) {
+                    results.push((
+                        rank.saturating_add(1),
+                        JumpTarget::CopySummary,
+                        "Copy Rig Summary · Clipboard".into(),
+                    ));
+                }
                 if !q.is_empty() {
                     for sensor in &s.temperatures {
                         let rank = [sensor.key.as_str(), sensor.label.as_str()]
@@ -565,24 +757,27 @@ impl App {
                                 response.scroll_to_me(None);
                             }
                             if response.clicked() || (selected && enter) {
-                                self.page = match target {
-                                    JumpTarget::Page(page) => page,
+                                match target {
+                                    JumpTarget::Page(page) => self.page = page,
                                     JumpTarget::Stress(kind) => {
                                         if !self.state.lock().is_ok_and(|state| state.running) {
                                             self.kind = kind;
                                         }
-                                        Page::Tests
+                                        self.page = Page::Tests;
                                     }
                                     JumpTarget::Temperature(key) => {
                                         self.selected_temp_key = key.to_owned();
                                         self.focus_temperature_chart = true;
-                                        Page::Thermal
+                                        self.page = Page::Thermal;
                                     }
                                     JumpTarget::Process(name) => {
                                         self.process_query = name.to_owned();
-                                        Page::Processes
+                                        self.page = Page::Processes;
                                     }
-                                };
+                                    JumpTarget::CopySummary => {
+                                        self.copy_rig_summary(ctx, s);
+                                    }
+                                }
                                 self.show_palette = false;
                             }
                         }
@@ -655,7 +850,7 @@ impl App {
 
 fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 30.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 29.0), egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::SelectableLabel,
@@ -667,7 +862,13 @@ fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         if active {
-            p.rect_filled(rect, CornerRadius::same(7), ACCENT_SOFT);
+            p.rect_filled(rect, CornerRadius::same(8), ACCENT_SOFT);
+            p.rect_stroke(
+                rect,
+                CornerRadius::same(8),
+                Stroke::new(1.0_f32, tint_alpha(ACCENT, 85)),
+                egui::StrokeKind::Inside,
+            );
             p.rect_filled(
                 Rect::from_min_size(
                     rect.left_top() + Vec2::new(1.0, 6.0),
@@ -679,14 +880,14 @@ fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
         } else if response.hovered() {
             p.rect_filled(
                 rect,
-                CornerRadius::same(7),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 12),
+                CornerRadius::same(8),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 11),
             );
         }
         if response.has_focus() {
             p.rect_stroke(
                 rect,
-                7.0,
+                8.0,
                 Stroke::new(1.0_f32, ACCENT),
                 egui::StrokeKind::Inside,
             );
@@ -703,12 +904,12 @@ fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
         } else {
             TEXT_DIM
         };
-        draw_nav_icon(p, rect.left_center() + Vec2::new(16.0, 0.0), page, icon_c);
+        draw_nav_icon(p, rect.left_center() + Vec2::new(15.5, 0.0), page, icon_c);
         p.text(
-            rect.left_center() + Vec2::new(32.0, 0.0),
+            rect.left_center() + Vec2::new(31.0, 0.0),
             egui::Align2::LEFT_CENTER,
             page.nav_label(),
-            egui::FontId::proportional(12.5),
+            egui::FontId::proportional(12.0),
             text_c,
         );
     }
@@ -726,12 +927,20 @@ fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
         ))
 }
 
-/// Sleek compact Floating Monitor HUD showing CPU, RAM, Peak Temp, and any
-/// user-pinned sensors.
-pub fn floating_hud(ui: &mut egui::Ui, s: &Snapshot, pinned: &[String], stale_after: Duration) {
+/// 22nd-century Floating Nano-HUD showing CPU, RAM, Peak Temp with live smooth
+/// mini-sparklines and any user-pinned sensors.
+pub fn floating_hud(
+    ui: &mut egui::Ui,
+    s: &Snapshot,
+    history: &History,
+    gap: Duration,
+    pinned: &[String],
+    stale_after: Duration,
+) {
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("HARDWARE HUB")
+            RichText::new("HARDWARE HUB · HUD")
+                .monospace()
                 .size(9.5)
                 .strong()
                 .color(MUTED),
@@ -752,21 +961,60 @@ pub fn floating_hud(ui: &mut egui::Ui, s: &Snapshot, pinned: &[String], stale_af
         .filter_map(|t| t.celsius)
         .fold(None::<f32>, |acc, v| Some(acc.map_or(v, |p| p.max(v))));
     ui.columns(3, |cols| {
-        cols[0].label(RichText::new("CPU").size(9.0).strong().color(MUTED));
+        let pod = |col: &mut egui::Ui,
+                   title: &str,
+                   val: &str,
+                   color: Color32,
+                   bounds: (f64, f64),
+                   read: &dyn Fn(&hardware_hub::history::Sample) -> Option<f64>| {
+            let f = egui::Frame::NONE
+                .fill(INPUT)
+                .stroke(Stroke::new(1.0_f32, BORDER))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(egui::Margin::same(7));
+            f.show(col, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(title).size(8.5).strong().color(MUTED));
+                ui.label(
+                    RichText::new(val)
+                        .family(display_font())
+                        .size(16.5)
+                        .strong()
+                        .color(color),
+                );
+                let (spark_rect, _) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width().max(24.0), 18.0),
+                    egui::Sense::hover(),
+                );
+                if ui.is_rect_visible(spark_rect) {
+                    smooth_history_trace(
+                        ui.painter(),
+                        spark_rect.shrink2(Vec2::new(1.0, 2.0)),
+                        history,
+                        gap,
+                        bounds,
+                        color,
+                        48,
+                        read,
+                    );
+                }
+            });
+        };
+
         let cpu_s = if s.ready && !s.cores.is_empty() && s.cpu_usage.is_finite() {
             format!("{:.0}%", s.cpu_usage)
         } else {
             "—".into()
         };
-        cols[0].label(
-            RichText::new(cpu_s)
-                .monospace()
-                .size(16.0)
-                .strong()
-                .color(load_color(s.cpu_usage / 100.0)),
+        pod(
+            &mut cols[0],
+            "CPU",
+            &cpu_s,
+            load_color(s.cpu_usage / 100.0),
+            (0.0, 100.0),
+            &|sample| sample.cpu,
         );
 
-        cols[1].label(RichText::new("RAM").size(9.0).strong().color(MUTED));
         let ram_s = if s.ready && s.memory_total > 0 {
             format!(
                 "{:.0}%",
@@ -775,24 +1023,25 @@ pub fn floating_hud(ui: &mut egui::Ui, s: &Snapshot, pinned: &[String], stale_af
         } else {
             "—".into()
         };
-        cols[1].label(
-            RichText::new(ram_s)
-                .monospace()
-                .size(16.0)
-                .strong()
-                .color(VIOLET),
+        pod(
+            &mut cols[1],
+            "RAM",
+            &ram_s,
+            VIOLET,
+            (0.0, 100.0),
+            &|sample| sample.memory,
         );
 
-        cols[2].label(RichText::new("PEAK").size(9.0).strong().color(MUTED));
         let pk_s = peak_c
             .map(|v| format!("{v:.0}°C"))
             .unwrap_or_else(|| "—".into());
-        cols[2].label(
-            RichText::new(pk_s)
-                .monospace()
-                .size(16.0)
-                .strong()
-                .color(peak_c.map(temperature_color).unwrap_or(MUTED)),
+        pod(
+            &mut cols[2],
+            "PEAK",
+            &pk_s,
+            peak_c.map(temperature_color).unwrap_or(CYAN),
+            (25.0, 105.0),
+            &hottest_sample,
         );
     });
     if !pinned.is_empty() {

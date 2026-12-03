@@ -180,6 +180,26 @@ impl Page {
         }
     }
 
+    pub fn pill_label(self) -> &'static str {
+        match self {
+            Self::Overview => "Overview",
+            Self::Thermal => "Thermals",
+            Self::Details => "Summary",
+            Self::Cpu => "CPU",
+            Self::Gpu => "GPU",
+            Self::Memory => "RAM",
+            Self::Storage => "Storage",
+            Self::Motherboard => "Board",
+            Self::Drivers => "Drivers",
+            Self::Network => "Network",
+            Self::Bluetooth => "BT",
+            Self::Processes => "Processes",
+            Self::Frames => "Frames",
+            Self::Tests => "Stress",
+            Self::Reports => "Reports",
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Overview => "System overview",

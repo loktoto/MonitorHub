@@ -69,16 +69,36 @@ pub fn primary_button(
     full_width: bool,
     height: f32,
 ) -> egui::Response {
-    let mut button = egui::Button::new(RichText::new(text).heading().size(13.0).color(ACTION_INK))
-        .fill(ACCENT)
-        .corner_radius(CornerRadius::same(8));
+    let mut button = egui::Button::new(
+        RichText::new(text)
+            .family(display_font())
+            .size(12.5)
+            .strong()
+            .color(ACTION_INK),
+    )
+    .fill(ACCENT)
+    .stroke(Stroke::new(
+        1.0_f32,
+        lerp_color(ACCENT, Color32::WHITE, 0.35),
+    ))
+    .corner_radius(CornerRadius::same(9));
     if full_width {
         button = button.min_size(egui::vec2(ui.available_width(), height));
     } else {
         button = button.min_size(egui::vec2(0.0, height));
     }
-    ui.add(button)
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
+    let response = ui
+        .add(button)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.hovered() && ui.is_rect_visible(response.rect) {
+        ui.painter().rect_stroke(
+            response.rect.expand(1.5),
+            CornerRadius::same(10),
+            Stroke::new(2.0_f32, tint_alpha(ACCENT, 70)),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response
 }
 
 pub fn danger_button(
@@ -87,24 +107,41 @@ pub fn danger_button(
     full_width: bool,
     height: f32,
 ) -> egui::Response {
-    let mut button = egui::Button::new(RichText::new(text).size(12.5).strong().color(ACTION_INK))
-        .fill(RED)
-        .corner_radius(CornerRadius::same(8));
+    let mut button = egui::Button::new(
+        RichText::new(text)
+            .family(display_font())
+            .size(12.5)
+            .strong()
+            .color(ACTION_INK),
+    )
+    .fill(RED)
+    .stroke(Stroke::new(1.0_f32, lerp_color(RED, Color32::WHITE, 0.30)))
+    .corner_radius(CornerRadius::same(9));
     if full_width {
         button = button.min_size(egui::vec2(ui.available_width(), height));
     } else {
         button = button.min_size(egui::vec2(0.0, height));
     }
-    ui.add(button)
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
+    let response = ui
+        .add(button)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.hovered() && ui.is_rect_visible(response.rect) {
+        ui.painter().rect_stroke(
+            response.rect.expand(1.5),
+            CornerRadius::same(10),
+            Stroke::new(2.0_f32, tint_alpha(RED, 75)),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response
 }
 
 pub fn ghost_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(RichText::new(text).size(12.0).color(TEXT_DIM))
-            .fill(Color32::TRANSPARENT)
+        egui::Button::new(RichText::new(text).size(11.5).color(TEXT_DIM))
+            .fill(Color32::from_rgba_unmultiplied(17, 25, 35, 190))
             .stroke(Stroke::new(1.0_f32, BORDER))
-            .corner_radius(CornerRadius::same(7)),
+            .corner_radius(CornerRadius::same(8)),
     )
     .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -203,11 +240,11 @@ pub fn segmented<T: PartialEq + Copy>(
         }
         if selected {
             ui.painter()
-                .rect_filled(seg, CornerRadius::same(6), CARD_HI);
+                .rect_filled(seg, CornerRadius::same(6), ACCENT_SOFT);
             ui.painter().rect_stroke(
                 seg,
                 CornerRadius::same(6),
-                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 28)),
+                Stroke::new(1.0_f32, tint_alpha(ACCENT, 130)),
                 egui::StrokeKind::Inside,
             );
         } else if response.hovered() {
@@ -230,7 +267,7 @@ pub fn segmented<T: PartialEq + Copy>(
             egui::Align2::CENTER_CENTER,
             *label,
             font.clone(),
-            if selected { TEXT } else { TEXT_DIM },
+            if selected { ACCENT } else { TEXT_DIM },
         );
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -274,7 +311,7 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
     let galley =
         ui.painter()
             .layout_no_wrap(text.to_owned(), egui::FontId::proportional(10.5), ink);
-    let size = galley.size() + Vec2::new(24.0, 9.0);
+    let size = galley.size() + Vec2::new(24.0, 8.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;
@@ -288,10 +325,12 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
     painter.rect_stroke(
         rect,
         CornerRadius::same((rect.height() / 2.0) as u8),
-        Stroke::new(1.0_f32, tint_alpha(color, 85)),
+        Stroke::new(1.0_f32, tint_alpha(color, 95)),
         egui::StrokeKind::Inside,
     );
-    painter.circle_filled(rect.left_center() + Vec2::new(9.5, 0.0), 3.0, color);
+    let dot_center = rect.left_center() + Vec2::new(9.5, 0.0);
+    painter.circle_filled(dot_center, 4.5, tint_alpha(color, 46));
+    painter.circle_filled(dot_center, 2.6, color);
     painter.galley(
         rect.left_center() + Vec2::new(17.0, -galley.size().y / 2.0),
         galley,
@@ -314,7 +353,7 @@ pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) {
     painter.rect_stroke(
         rect,
         CornerRadius::same(5),
-        Stroke::new(1.0_f32, tint_alpha(color, 72)),
+        Stroke::new(1.0_f32, tint_alpha(color, 80)),
         egui::StrokeKind::Inside,
     );
     painter.galley(rect.left_top() + Vec2::new(7.0, 3.0), galley, ink);
@@ -384,7 +423,7 @@ pub fn chevron(ui: &mut egui::Ui, open: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let c = rect.center();
-        let color = if response.hovered() { TEXT } else { MUTED };
+        let color = if response.hovered() { ACCENT } else { MUTED };
         let points = if open {
             vec![
                 c + Vec2::new(-4.0, -2.0),
@@ -415,7 +454,7 @@ pub fn collapsible_header(
     ui.horizontal(|ui| {
         toggled |= chevron(ui, open).clicked();
         let title_r = ui.add(
-            egui::Label::new(RichText::new(title).heading().size(15.0).color(TEXT))
+            egui::Label::new(RichText::new(title).heading().size(14.5).color(TEXT))
                 .sense(egui::Sense::click()),
         );
         toggled |= title_r.clicked();
@@ -435,7 +474,7 @@ pub fn collapsible_header(
 
 pub fn section_title(ui: &mut egui::Ui, title: &str, hint: Option<&str>) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).heading().size(15.0).color(TEXT));
+        ui.label(RichText::new(title).heading().size(14.5).color(TEXT));
         if let Some(hint) = hint {
             ui.label(RichText::new(hint).size(10.5).color(MUTED));
         }
@@ -461,19 +500,36 @@ pub fn bar(ui: &mut egui::Ui, id: &str, fraction: f32, color: Color32, height: f
     }
     let radius = CornerRadius::same((height / 2.0) as u8);
     let painter = ui.painter();
-    painter.rect_filled(rect, radius, TRACK);
+    painter.rect_filled(rect, radius, INPUT);
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(0.75_f32, HAIRLINE),
+        egui::StrokeKind::Inside,
+    );
     let fraction = animated_value(
         ui.ctx(),
         egui::Id::new(("bar", id)),
         fraction.clamp(0.0, 1.0),
         MOTION_MEDIUM,
     );
-    if fraction > 0.0 {
-        let filled = Rect::from_min_size(
-            rect.min,
-            Vec2::new((rect.width() * fraction).max(height), rect.height()),
+    if fraction > 0.003 {
+        let fill_w = (rect.width() * fraction).max(height);
+        let filled = Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height()));
+        let mut mesh = egui::Mesh::default();
+        let start_col = lerp_color(color, INPUT, 0.25);
+        mesh.colored_vertex(filled.left_top(), start_col);
+        mesh.colored_vertex(filled.left_bottom(), start_col);
+        mesh.colored_vertex(filled.right_top(), color);
+        mesh.colored_vertex(filled.right_bottom(), color);
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(2, 1, 3);
+        painter.with_clip_rect(filled).add(egui::Shape::mesh(mesh));
+        painter.circle_filled(
+            Pos2::new(filled.right() - height * 0.5, filled.center().y),
+            (height * 0.42).max(1.5),
+            lerp_color(color, TEXT, 0.45),
         );
-        painter.rect_filled(filled, radius, color);
     }
 }
 
@@ -512,7 +568,8 @@ pub fn scroll_fade(ui: &egui::Ui, viewport: Rect, color: Color32) {
 }
 
 // ---------------------------------------------------------------- gauges
-/// Draw a clean circular arc gauge (e.g. for KPI cards or Stress Lab cockpit).
+/// Draw a 22nd-century Precision Reactor Arc Gauge with radial calibration ticks,
+/// bioluminescent arc bloom, and leading-edge beacon.
 pub fn circular_progress(
     ui: &mut egui::Ui,
     id: &str,
@@ -528,14 +585,16 @@ pub fn circular_progress(
     }
     let painter = ui.painter();
     let center = rect.center();
-    let radius = diameter * 0.43;
-    let thickness = (diameter * 0.085).clamp(4.0, 8.0);
+    let outer_tick_r = diameter * 0.48;
+    let radius = diameter * 0.40;
+    let thickness = (diameter * 0.075).clamp(4.0, 7.5);
 
-    // Background ring
+    // Subtle recessed dial core
+    painter.circle_filled(center, radius - thickness * 0.75, INPUT);
     painter.circle_stroke(center, radius, Stroke::new(thickness, TRACK));
 
     // Active arc (animated when determinate; rotating sweep when continuous/None)
-    let (start_angle, sweep) = match fraction {
+    let (start_angle, sweep, lit_ratio) = match fraction {
         Some(f) => {
             let eased = animated_value(
                 ui.ctx(),
@@ -543,46 +602,82 @@ pub fn circular_progress(
                 f.clamp(0.0, 1.0),
                 MOTION_MEDIUM,
             );
-            (-TAU * 0.25, eased * TAU)
+            // Guarantee a crisp visible ember even at 0.5–1% right after start
+            let visible = if f > 0.0 { eased.max(0.025) } else { eased };
+            (-TAU * 0.25, visible * TAU, visible)
         }
         None => {
             let t = ui.ctx().input(|i| i.time) as f32;
             if motion_enabled(ui.ctx()) {
                 ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(80));
+                    .request_repaint_after(std::time::Duration::from_millis(60));
             }
-            (-TAU * 0.25 + (t * 0.85) % TAU, TAU * 0.35)
+            (-TAU * 0.25 + (t * 0.95) % TAU, TAU * 0.34, 1.0)
         }
     };
 
-    if sweep > 0.01 {
-        let steps = ((sweep / TAU) * 48.0).ceil().clamp(6.0, 48.0) as usize;
+    // 24 precision calibration ticks around perimeter
+    let tick_count = 24usize;
+    for t_idx in 0..tick_count {
+        let ratio = t_idx as f32 / tick_count as f32;
+        let angle = -TAU * 0.25 + ratio * TAU;
+        let dir = Vec2::new(angle.cos(), angle.sin());
+        let is_major = t_idx % 6 == 0;
+        let inner = outer_tick_r - if is_major { 4.2 } else { 2.6 };
+        let lit = fraction.is_some() && ratio <= lit_ratio && lit_ratio > 0.001;
+        let tick_col = if lit {
+            tint_alpha(color, 195)
+        } else if is_major {
+            BORDER
+        } else {
+            HAIRLINE
+        };
+        painter.line_segment(
+            [center + dir * inner, center + dir * outer_tick_r],
+            Stroke::new(if is_major { 1.4_f32 } else { 1.0_f32 }, tick_col),
+        );
+    }
+
+    if sweep > 0.008 {
+        let steps = ((sweep / TAU) * 56.0).ceil().clamp(8.0, 56.0) as usize;
         let pts: Vec<Pos2> = (0..=steps)
             .map(|i| {
                 let a = start_angle + sweep * (i as f32 / steps as f32);
                 Pos2::new(center.x + radius * a.cos(), center.y + radius * a.sin())
             })
             .collect();
-        painter.add(egui::Shape::line(pts, Stroke::new(thickness, color)));
+        // Soft bioluminescent bloom + crisp main arc
+        painter.add(egui::Shape::line(
+            pts.clone(),
+            Stroke::new(thickness + 4.0, tint_alpha(color, 34)),
+        ));
+        painter.add(egui::Shape::line(
+            pts.clone(),
+            Stroke::new(thickness, color),
+        ));
+        if let Some(&tip) = pts.last() {
+            painter.circle_filled(tip, thickness * 0.9, tint_alpha(color, 72));
+            painter.circle_filled(tip, (thickness * 0.48).max(2.2), TEXT);
+        }
     }
 
-    let main_size = (diameter * 0.22).clamp(12.0, 22.0);
-    painter.text(
+    let main_size = (diameter * 0.21).clamp(13.0, 22.0);
+    let galley = split_metric_galley(ui, center_text, main_size, TEXT, TEXT_DIM);
+    let y_off = if sub_text.is_empty() { 0.0 } else { -6.5 };
+    painter.galley(
         Pos2::new(
-            center.x,
-            center.y - if sub_text.is_empty() { 0.0 } else { 6.0 },
+            center.x - galley.size().x * 0.5,
+            center.y + y_off - galley.size().y * 0.5,
         ),
-        egui::Align2::CENTER_CENTER,
-        center_text,
-        egui::FontId::monospace(main_size),
+        galley,
         TEXT,
     );
     if !sub_text.is_empty() {
         painter.text(
-            Pos2::new(center.x, center.y + main_size * 0.65),
+            Pos2::new(center.x, center.y + main_size * 0.62),
             egui::Align2::CENTER_CENTER,
             sub_text,
-            egui::FontId::proportional((diameter * 0.11).clamp(9.0, 11.0)),
+            egui::FontId::monospace((diameter * 0.105).clamp(9.0, 10.5)),
             MUTED,
         );
     }
@@ -1830,6 +1925,7 @@ pub fn hottest_sample(sample: &Sample) -> Option<f64> {
 }
 
 /// Draw retained samples at their collection times. Missing values and long pauses break both the line and its fill.
+#[cfg(test)]
 pub fn history_trace(
     painter: &egui::Painter,
     rect: Rect,
@@ -1886,6 +1982,331 @@ pub fn history_trace(
     }
 }
 
+/// Evaluate a clamped Catmull-Rom spline point so telemetry curves flow smoothly
+/// without ever overshooting physical bounds (e.g. 0..100%).
+fn catmull_rom_pos(p0: Pos2, p1: Pos2, p2: Pos2, p3: Pos2, t: f32, y_bounds: (f32, f32)) -> Pos2 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    let x = 0.5
+        * ((2.0 * p1.x)
+            + (-p0.x + p2.x) * t
+            + (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * t2
+            + (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * t3);
+    let y = 0.5
+        * ((2.0 * p1.y)
+            + (-p0.y + p2.y) * t
+            + (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * t2
+            + (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * t3);
+    Pos2::new(x.clamp(p1.x, p2.x), y.clamp(y_bounds.0, y_bounds.1))
+}
+
+/// Smooth Catmull-Rom spline telemetry renderer with gap-honest breaks, 2-stop
+/// bioluminescent vertical gradient mesh, soft outer bloom, and live pulse beacon.
+#[allow(clippy::too_many_arguments)]
+pub fn smooth_history_trace(
+    painter: &egui::Painter,
+    rect: Rect,
+    history: &History,
+    gap: std::time::Duration,
+    (low, high): (f64, f64),
+    color: Color32,
+    fill_alpha: u8,
+    read: &dyn Fn(&Sample) -> Option<f64>,
+) {
+    let mut samples = history.samples();
+    let Some(first) = samples.next() else { return };
+    let last = samples.last().unwrap_or(first);
+    let span = last.at.duration_since(first.at).as_secs_f64();
+    let denom = (high - low).max(1e-6);
+
+    // Partition into gap-honest contiguous runs
+    let mut segments: Vec<Vec<Pos2>> = Vec::new();
+    let mut current_seg: Vec<Pos2> = Vec::new();
+    let mut prev_at: Option<std::time::Instant> = None;
+    let mut last_live_pt: Option<Pos2> = None;
+
+    for sample in history.samples() {
+        let Some(value) = read(sample).filter(|v| v.is_finite()) else {
+            if !current_seg.is_empty() {
+                segments.push(std::mem::take(&mut current_seg));
+            }
+            prev_at = None;
+            continue;
+        };
+        if let Some(at) = prev_at {
+            if sample.at.duration_since(at) >= gap && !current_seg.is_empty() {
+                segments.push(std::mem::take(&mut current_seg));
+            }
+        }
+        let x = if span > 0.0 {
+            (sample.at.duration_since(first.at).as_secs_f64() / span) as f32
+        } else {
+            1.0
+        };
+        let norm_y = ((value - low) / denom).clamp(0.0, 1.0) as f32;
+        let pt = Pos2::new(
+            rect.left() + rect.width() * x,
+            rect.bottom() - rect.height() * norm_y,
+        );
+        if sample.at == last.at {
+            last_live_pt = Some(pt);
+        }
+        current_seg.push(pt);
+        prev_at = Some(sample.at);
+    }
+    if !current_seg.is_empty() {
+        segments.push(current_seg);
+    }
+
+    let clipped = painter.with_clip_rect(rect.expand2(Vec2::new(4.0, 4.0)));
+    let top_tint = tint_alpha(color, fill_alpha);
+    let mid_tint = tint_alpha(color, fill_alpha / 4);
+    let clear_tint = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 0);
+    let y_bounds = (rect.top(), rect.bottom());
+
+    for seg in segments {
+        if seg.len() == 1 {
+            clipped.circle_filled(seg[0], 1.8, color);
+            continue;
+        }
+        // Subdivide with Catmull-Rom for silky-smooth curves
+        let substeps = if rect.width() >= 220.0 { 4 } else { 2 };
+        let mut curve = Vec::with_capacity((seg.len() - 1) * substeps + 1);
+        for i in 0..seg.len() - 1 {
+            let p0 = if i == 0 { seg[0] } else { seg[i - 1] };
+            let p1 = seg[i];
+            let p2 = seg[i + 1];
+            let p3 = if i + 2 < seg.len() {
+                seg[i + 2]
+            } else {
+                seg[i + 1]
+            };
+            for s in 0..substeps {
+                curve.push(catmull_rom_pos(
+                    p0,
+                    p1,
+                    p2,
+                    p3,
+                    s as f32 / substeps as f32,
+                    y_bounds,
+                ));
+            }
+        }
+        if let Some(&end) = seg.last() {
+            curve.push(end);
+        }
+
+        if fill_alpha > 0 && curve.len() >= 2 {
+            let mut mesh = egui::Mesh::default();
+            for (idx, &pt) in curve.iter().enumerate() {
+                let mid_y = pt.y + (rect.bottom() - pt.y) * 0.58;
+                mesh.colored_vertex(pt, top_tint);
+                mesh.colored_vertex(Pos2::new(pt.x, mid_y), mid_tint);
+                mesh.colored_vertex(Pos2::new(pt.x, rect.bottom()), clear_tint);
+                if idx > 0 {
+                    let b = ((idx - 1) * 3) as u32;
+                    mesh.add_triangle(b, b + 1, b + 3);
+                    mesh.add_triangle(b + 1, b + 4, b + 3);
+                    mesh.add_triangle(b + 1, b + 2, b + 4);
+                    mesh.add_triangle(b + 2, b + 5, b + 4);
+                }
+            }
+            clipped.add(egui::Shape::mesh(mesh));
+        }
+
+        // Subtle outer bloom + crisp anti-aliased stroke
+        clipped.add(egui::Shape::line(
+            curve.clone(),
+            Stroke::new(3.8_f32, tint_alpha(color, 26)),
+        ));
+        clipped.add(egui::Shape::line(curve, Stroke::new(1.85_f32, color)));
+    }
+
+    if let Some(live_pt) = last_live_pt {
+        painter.circle_filled(live_pt, 6.5, tint_alpha(color, 44));
+        painter.circle_filled(live_pt, 3.2, color);
+        painter.circle_filled(live_pt, 1.4, TEXT);
+    }
+}
+
+pub struct TelemetrySeries<'a> {
+    pub name: &'a str,
+    pub color: Color32,
+    pub fill_alpha: u8,
+    pub read: &'a dyn Fn(&Sample) -> Option<f64>,
+}
+
+/// Interactive 22nd-century Optical Telemetry Canvas with non-colliding scale
+/// tags, optional dashed threshold line, Catmull-Rom curves, and hover crosshair
+/// scrubbing.
+#[allow(clippy::too_many_arguments)]
+pub fn telemetry_canvas(
+    ui: &mut egui::Ui,
+    id: &str,
+    height: f32,
+    history: &History,
+    gap: std::time::Duration,
+    bounds: (f64, f64),
+    unit: &str,
+    threshold: Option<(f64, Color32)>,
+    series: &[TelemetrySeries<'_>],
+) {
+    let width = ui.available_width().max(80.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let _ = id;
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(10), INPUT);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(10),
+        Stroke::new(1.0_f32, BORDER),
+        egui::StrokeKind::Inside,
+    );
+    paint_specular_rim(
+        painter,
+        rect,
+        10.0,
+        Color32::from_rgba_unmultiplied(255, 255, 255, 12),
+    );
+
+    let (low, high) = (bounds.0, bounds.1.max(bounds.0 + 1.0));
+    let pad_l = 10.0;
+    let pad_r = 44.0;
+    let pad_t = 10.0;
+    let pad_b = 10.0;
+    let plot = Rect::from_min_max(
+        Pos2::new(rect.left() + pad_l, rect.top() + pad_t),
+        Pos2::new(
+            (rect.right() - pad_r).max(rect.left() + 24.0),
+            rect.bottom() - pad_b,
+        ),
+    );
+
+    // Subtle horizontal calibration lines + right-aligned non-overlapping scale labels
+    let mid = (low + high) * 0.5;
+    for (frac, val) in [(0.0_f32, high), (0.5_f32, mid), (1.0_f32, low)] {
+        let y = plot.top() + frac * plot.height();
+        painter.hline(plot.x_range(), y, Stroke::new(0.8_f32, HAIRLINE));
+        painter.text(
+            Pos2::new(rect.right() - 7.0, y),
+            egui::Align2::RIGHT_CENTER,
+            format!("{val:.0}{unit}"),
+            egui::FontId::monospace(9.5),
+            MUTED,
+        );
+    }
+
+    // Optional dashed threshold line (e.g. thermal advisory limit)
+    if let Some((lim, lim_col)) = threshold {
+        if lim >= low && lim <= high {
+            let ly = plot.bottom() - plot.height() * ((lim - low) / (high - low)) as f32;
+            let mut x = plot.left();
+            while x < plot.right() {
+                let x2 = (x + 6.0).min(plot.right());
+                painter.line_segment(
+                    [Pos2::new(x, ly), Pos2::new(x2, ly)],
+                    Stroke::new(1.2_f32, tint_alpha(lim_col, 190)),
+                );
+                x += 11.0;
+            }
+        }
+    }
+
+    for s in series {
+        smooth_history_trace(
+            painter,
+            plot,
+            history,
+            gap,
+            (low, high),
+            s.color,
+            s.fill_alpha,
+            s.read,
+        );
+    }
+
+    // Interactive hover crosshair & optical readout pill
+    if let Some(pointer) = response.hover_pos().filter(|p| rect.contains(*p)) {
+        let samples: Vec<&Sample> = history.samples().collect();
+        if let (Some(&first), Some(&last)) = (samples.first(), samples.last()) {
+            let span = last.at.duration_since(first.at).as_secs_f64();
+            let target_x = ((pointer.x - plot.left()) / plot.width().max(1.0)).clamp(0.0, 1.0);
+            let nearest = samples.iter().copied().min_by(|a, b| {
+                let xa = if span > 0.0 {
+                    (a.at.duration_since(first.at).as_secs_f64() / span) as f32
+                } else {
+                    1.0
+                };
+                let xb = if span > 0.0 {
+                    (b.at.duration_since(first.at).as_secs_f64() / span) as f32
+                } else {
+                    1.0
+                };
+                (xa - target_x).abs().total_cmp(&(xb - target_x).abs())
+            });
+
+            if let Some(sample) = nearest {
+                let sx = if span > 0.0 {
+                    plot.left()
+                        + plot.width()
+                            * (sample.at.duration_since(first.at).as_secs_f64() / span) as f32
+                } else {
+                    plot.right()
+                };
+                painter.vline(
+                    sx,
+                    plot.y_range(),
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 65)),
+                );
+                let age_s = last.at.duration_since(sample.at).as_secs_f32();
+                let mut parts = vec![if age_s < 0.15 {
+                    "now".to_owned()
+                } else {
+                    format!("-{age_s:.1}s")
+                }];
+                for s in series {
+                    if let Some(v) = (s.read)(sample).filter(|v| v.is_finite()) {
+                        let sy = plot.bottom()
+                            - plot.height() * ((v - low) / (high - low)).clamp(0.0, 1.0) as f32;
+                        painter.circle_filled(Pos2::new(sx, sy), 4.0, s.color);
+                        painter.circle_filled(Pos2::new(sx, sy), 1.8, TEXT);
+                        if series.len() > 1 && !s.name.is_empty() {
+                            parts.push(format!("{} {v:.1}{unit}", s.name));
+                        } else {
+                            parts.push(format!("{v:.1}{unit}"));
+                        }
+                    }
+                }
+                if parts.len() > 1 {
+                    let tip_text = parts.join("  ·  ");
+                    let galley =
+                        painter.layout_no_wrap(tip_text, egui::FontId::monospace(10.0), TEXT);
+                    let tip_size = galley.size() + Vec2::new(14.0, 8.0);
+                    let tip_x = (sx - tip_size.x * 0.5)
+                        .clamp(rect.left() + 6.0, rect.right() - tip_size.x - 6.0);
+                    let tip_rect =
+                        Rect::from_min_size(Pos2::new(tip_x, rect.top() + 6.0), tip_size);
+                    painter.rect_filled(
+                        tip_rect,
+                        CornerRadius::same(6),
+                        Color32::from_rgba_unmultiplied(13, 19, 27, 238),
+                    );
+                    painter.rect_stroke(
+                        tip_rect,
+                        CornerRadius::same(6),
+                        Stroke::new(1.0_f32, BORDER),
+                        egui::StrokeKind::Inside,
+                    );
+                    painter.galley(tip_rect.min + Vec2::new(7.0, 4.0), galley, TEXT);
+                }
+            }
+        }
+    }
+}
+
 pub fn mini_temperature_graph(
     ui: &mut egui::Ui,
     history: &History,
@@ -1894,29 +2315,28 @@ pub fn mini_temperature_graph(
     height: f32,
 ) {
     let values: Vec<f64> = history.samples().filter_map(hottest_sample).collect();
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), height),
-        egui::Sense::hover(),
-    );
-    if !ui.is_rect_visible(rect) {
-        return;
-    }
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(8), INPUT);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(8),
-        Stroke::new(1.0_f32, BORDER),
-        egui::StrokeKind::Inside,
-    );
     if values.is_empty() {
-        painter.text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            "Waiting for temperature telemetry…",
-            egui::FontId::proportional(10.5),
-            MUTED,
+        let (rect, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), height),
+            egui::Sense::hover(),
         );
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter();
+            painter.rect_filled(rect, CornerRadius::same(10), INPUT);
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(10),
+                Stroke::new(1.0_f32, BORDER),
+                egui::StrokeKind::Inside,
+            );
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Waiting for temperature telemetry…",
+                egui::FontId::proportional(10.5),
+                MUTED,
+            );
+        }
         return;
     }
     let mut min = values
@@ -1926,61 +2346,27 @@ pub fn mini_temperature_graph(
         .min(30.0);
     let mut max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     if let Some(lim) = limit_c {
-        max = max.max(lim as f64 + 4.0);
+        max = max.max(lim as f64 + 6.0);
     }
-    if (max - min) < 10.0 {
-        min -= 5.0;
-        max += 5.0;
+    if (max - min) < 12.0 {
+        min = (min - 5.0).max(0.0);
+        max += 7.0;
     }
-    let span = (max - min).max(1.0);
-    let pad_x = 10.0;
-    let pad_top = 22.0;
-    let pad_bottom = 8.0;
-    let inner_w = (rect.width() - pad_x * 2.0).max(10.0);
-    let inner_h = (rect.height() - pad_top - pad_bottom).max(10.0);
-    let y_for = |val: f64| rect.bottom() - pad_bottom - inner_h * ((val - min) / span) as f32;
-
-    // Dashed amber advisory threshold line
-    if let Some(lim) = limit_c {
-        let ly = y_for(lim as f64).clamp(rect.top() + pad_top, rect.bottom() - pad_bottom);
-        let mut x = rect.left() + pad_x;
-        while x < rect.right() - pad_x {
-            let x2 = (x + 6.0).min(rect.right() - pad_x);
-            painter.line_segment(
-                [Pos2::new(x, ly), Pos2::new(x2, ly)],
-                Stroke::new(1.1_f32, tint_alpha(AMBER, 175)),
-            );
-            x += 11.0;
-        }
-        painter.text(
-            Pos2::new(rect.right() - 8.0, ly - 3.0),
-            egui::Align2::RIGHT_BOTTOM,
-            format!("{lim:.0}°C limit"),
-            egui::FontId::monospace(9.0),
-            AMBER,
-        );
-    }
-
-    let graph = Rect::from_min_size(
-        rect.min + Vec2::new(pad_x, pad_top),
-        Vec2::new(inner_w, inner_h),
-    );
-    history_trace(
-        painter,
-        graph,
+    telemetry_canvas(
+        ui,
+        "mini-temp-canvas",
+        height,
         history,
         gap,
-        (min, min + span),
-        CYAN,
-        hottest_sample,
-    );
-    let cur_max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    painter.text(
-        rect.left_top() + Vec2::new(9.0, 5.0),
-        egui::Align2::LEFT_TOP,
-        format!("Peak {cur_max:.0} °C"),
-        egui::FontId::monospace(9.5),
-        TEXT_DIM,
+        (min.floor(), max.ceil()),
+        "°",
+        limit_c.map(|lim| (f64::from(lim), AMBER)),
+        &[TelemetrySeries {
+            name: "Peak",
+            color: CYAN,
+            fill_alpha: 68,
+            read: &hottest_sample,
+        }],
     );
 }
 
