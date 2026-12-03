@@ -338,7 +338,7 @@ impl App {
                 section_title(
                     ui,
                     "Graphics Adapters",
-                    Some("GPU-Z style · wgpu + OS profile + NVML"),
+                    Some("wgpu devices + OS profile + NVML"),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     mono_badge(ui, &snapshot.gpu_backend, CYAN);
@@ -410,7 +410,7 @@ impl App {
                         let mut rows = Vec::new();
                         for (index, adapter) in snapshot.adapters.iter().enumerate() {
                             let limits = adapter.handle.limits();
-                            spec_row(&mut rows, format!("Adapter {index}"), &adapter.name);
+                            spec_row(&mut rows, format!("Device {index}"), &adapter.name);
                             spec_row(&mut rows, "Backend", &adapter.backend);
                             spec_row(
                                 &mut rows,

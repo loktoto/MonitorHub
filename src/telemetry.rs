@@ -252,7 +252,7 @@ fn describe_adapters(adapters: &[Adapter]) -> Vec<Gpu> {
         .enumerate()
         .map(|(index, adapter)| {
             let detail = format!(
-                "Adapter {index} · {}{} · wgpu inventory",
+                "wgpu device {index} · {}{} · wgpu inventory",
                 adapter.backend,
                 if adapter.software { " · software" } else { "" }
             );
