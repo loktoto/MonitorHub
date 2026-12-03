@@ -17,9 +17,18 @@ const JUMP_SHORTCUT: &str = if cfg!(target_os = "macos") {
 
 pub fn expanded_window_size(saved: [f32; 2], monitor: Option<Vec2>) -> [f32; 2] {
     let [min_width, min_height] = MIN_WINDOW_SIZE;
+    // A hand-edited or truncated settings file must never produce a NaN or
+    // infinite viewport size, which the window manager would reject.
+    let finite = |value: f32, fallback: f32| {
+        if value.is_finite() {
+            value
+        } else {
+            fallback
+        }
+    };
     let size = [
-        saved[0].clamp(min_width, 1800.0),
-        saved[1].clamp(min_height, 1200.0),
+        finite(saved[0], 1120.0).clamp(min_width, 1800.0),
+        finite(saved[1], 720.0).clamp(min_height, 1200.0),
     ];
     if let Some(monitor) = monitor {
         [

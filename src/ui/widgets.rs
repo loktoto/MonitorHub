@@ -1356,7 +1356,7 @@ pub fn sensor_table(
             let can_pin = can_plot || row.unit == "RPM";
             let response = ui.interact(
                 label_rect,
-                ui.make_persistent_id((row.key, "plot")),
+                ui.make_persistent_id((index, row.key, "plot")),
                 if can_plot {
                     egui::Sense::click()
                 } else {
@@ -1481,7 +1481,7 @@ pub fn sensor_table(
             if can_pin {
                 let pin = ui.interact(
                     pin_rect,
-                    ui.make_persistent_id((row.key, "pin")),
+                    ui.make_persistent_id((index, row.key, "pin")),
                     egui::Sense::click(),
                 );
                 let label = if is_pinned {

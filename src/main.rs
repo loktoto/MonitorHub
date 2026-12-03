@@ -188,6 +188,7 @@ pub(crate) struct App {
     pub core_sensor_filter: String,
     pub focus_temperature_chart: bool,
     pub pinned_sensors: Vec<String>,
+    pub text_focus_last_frame: bool,
     pub dark_titlebar_ticks: u8,
 
     pub snapshot: Arc<Mutex<Arc<Snapshot>>>,
@@ -355,6 +356,7 @@ impl App {
             core_sensor_filter: String::new(),
             focus_temperature_chart: false,
             pinned_sensors: settings.pinned_sensors.clone(),
+            text_focus_last_frame: false,
             dark_titlebar_ticks: 0,
 
             snapshot: Arc::new(Mutex::new(Arc::new(Snapshot::default()))),
@@ -391,7 +393,7 @@ impl App {
             mib: settings.mib.clamp(1, 16_384),
             disk_write_limit_mib: settings
                 .disk_write_limit_mib
-                .clamp(1, MAX_DISK_WRITE_CAP_MIB),
+                .clamp(settings.mib.clamp(1, 16_384) as u64, MAX_DISK_WRITE_CAP_MIB),
             directory: if settings.directory.trim().is_empty() {
                 std::env::temp_dir().to_string_lossy().into_owned()
             } else {
@@ -678,6 +680,11 @@ impl App {
         }
 
         // Global shortcuts: Ctrl/Cmd+K quick jump, Ctrl/Cmd+1..9 & Shift+1..6, ?/F1, Esc.
+        // A focused text field owns its own keys: typing "?" must not open Help,
+        // Ctrl+1 must not navigate away, and Esc must not cancel a running check.
+        // egui surrenders focus during Escape handling before this code runs, so
+        // use the focus state recorded at the end of the previous frame.
+        let typing = self.text_focus_last_frame;
         if ctx.input(|i| (i.modifiers.command || i.modifiers.ctrl) && i.key_pressed(egui::Key::K)) {
             if self.show_palette {
                 self.show_palette = false;
@@ -685,28 +692,32 @@ impl App {
                 self.open_palette();
             }
         }
-        let jump = ctx.input(|input| {
-            if !input.modifiers.command && !input.modifiers.ctrl {
-                return None;
-            }
-            let keys = [
-                egui::Key::Num1,
-                egui::Key::Num2,
-                egui::Key::Num3,
-                egui::Key::Num4,
-                egui::Key::Num5,
-                egui::Key::Num6,
-                egui::Key::Num7,
-                egui::Key::Num8,
-                egui::Key::Num9,
-            ];
-            let index = keys.iter().position(|key| input.key_pressed(*key))?;
-            if input.modifiers.shift {
-                Some(9 + index)
-            } else {
-                Some(index)
-            }
-        });
+        let jump = if self.show_palette || self.show_help || typing {
+            None
+        } else {
+            ctx.input(|input| {
+                if !input.modifiers.command && !input.modifiers.ctrl {
+                    return None;
+                }
+                let keys = [
+                    egui::Key::Num1,
+                    egui::Key::Num2,
+                    egui::Key::Num3,
+                    egui::Key::Num4,
+                    egui::Key::Num5,
+                    egui::Key::Num6,
+                    egui::Key::Num7,
+                    egui::Key::Num8,
+                    egui::Key::Num9,
+                ];
+                let index = keys.iter().position(|key| input.key_pressed(*key))?;
+                if input.modifiers.shift {
+                    Some(9 + index)
+                } else {
+                    Some(index)
+                }
+            })
+        };
         if let Some(index) = jump {
             self.page = match index {
                 0 => Page::Overview,
@@ -727,16 +738,21 @@ impl App {
                 _ => self.page,
             };
         }
-        if !self.show_palette
-            && ctx.input(|i| i.key_pressed(egui::Key::Questionmark) || i.key_pressed(egui::Key::F1))
-        {
-            self.show_help = !self.show_help;
+        if !self.show_palette {
+            let help_key = ctx.input(|i| {
+                i.key_pressed(egui::Key::F1) || (!typing && i.key_pressed(egui::Key::Questionmark))
+            });
+            if help_key {
+                self.show_help = !self.show_help;
+            }
         }
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.show_palette {
                 self.show_palette = false;
             } else if self.show_help {
                 self.show_help = false;
+            } else if typing {
+                // Let the focused field handle Escape (usually it surrenders focus).
             } else if running && !self.cancel.load(Ordering::Relaxed) {
                 self.cancel.store(true, Ordering::Relaxed);
                 self.message = "Stopping after the current work or I/O operation…".into();
@@ -933,6 +949,7 @@ impl App {
 
         self.quick_jump_palette(ctx, &snapshot);
         self.help_overlay(ctx);
+        self.text_focus_last_frame = ctx.wants_keyboard_input();
 
         // Switch collection on the frame that handles navigation.
         self.process_wanted.store(
@@ -1562,6 +1579,44 @@ mod tests {
         })
     }
 
+    fn qa_result(kind: Kind) -> hardware_hub::stress::ResultRecord {
+        use hardware_hub::stress::{Config, ReportContext, ResultRecord, Status};
+        ResultRecord {
+            kind,
+            status: Status::Completed,
+            detail: "QA fixture completed a verified pass.".into(),
+            verified_units: Some(12),
+            verified_unit: "passes",
+            elapsed: 0.25,
+            timestamp: 1_700_000_000,
+            config: Config {
+                kind,
+                run_mode: RunMode::Timed,
+                seconds: 1,
+                target_passes: 1,
+                workers: 1,
+                cpu_workload: CpuWorkload::Blend,
+                mib: 64,
+                directory: std::env::temp_dir(),
+                gpu_adapter: None,
+                disk_write_limit_mib: 64,
+                mem_pattern: MemPattern::Alternating,
+                disk_pattern: DiskPattern::Constant,
+                gpu_intensity: GpuIntensity::Standard,
+            },
+            context: ReportContext {
+                cpu: "QA fixture CPU".into(),
+                logical_cpus: 8,
+                memory_total: 16 << 30,
+                adapters: vec!["QA adapter".into()],
+                os: "QA OS".into(),
+                snapshot_age_seconds: Some(0.1),
+            },
+            error_count: 0,
+            errors: vec![],
+        }
+    }
+
     fn qa_app(compact: bool, snapshot: &Arc<Snapshot>, specs: &Arc<SystemSpecs>) -> App {
         let mut app = App::from_settings(Settings::default(), compact);
         app.dark_titlebar_ticks = 3;
@@ -2016,6 +2071,78 @@ mod tests {
         );
         assert!(state.last_error.is_none(), "TCP check reported an error");
         let _ = accept.join();
+
+        for target in ["localhost:80", "127.0.0.1:0"] {
+            app.network_target = target.into();
+            app.network_message.clear();
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            assert!(
+                qa_click_label(&ctx, &mut app, width, height, "Start check").is_some(),
+                "TCP start control missing for {target}"
+            );
+            assert!(
+                !app.network_message.is_empty(),
+                "invalid target {target} produced no error message"
+            );
+            assert!(
+                !app.network_check.lock().unwrap().running,
+                "invalid target {target} started a background check"
+            );
+        }
+    }
+
+    #[test]
+    fn storage_benchmark_runs_and_copies_its_results() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let (width, height) = (1120.0, 2400.0);
+        app.page = Page::Storage;
+        app.disk_bench_direct = false;
+        app.disk_bench_mib = 16;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Run benchmark").is_some(),
+            "benchmark control missing"
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut started = false;
+        loop {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            let progress = app.disk_benchmark.as_ref().map(|run| run.progress());
+            if let Some(progress) = &progress {
+                started |= progress.running;
+                if started && !progress.running {
+                    break;
+                }
+            }
+            assert!(Instant::now() < deadline, "benchmark did not finish");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let progress = app
+            .disk_benchmark
+            .as_ref()
+            .expect("benchmark disappeared")
+            .progress();
+        assert!(!progress.running);
+        assert!(
+            !progress.rows.is_empty(),
+            "benchmark finished without any measurements"
+        );
+
+        let copy = qa_click_label(&ctx, &mut app, width, height, "Copy benchmark results")
+            .expect("Copy benchmark results control missing");
+        assert!(
+            copy.platform_output.commands.iter().any(|command| matches!(
+                command,
+                egui::OutputCommand::CopyText(text) if text.contains("MB/s") && text.contains("IOPS")
+            )),
+            "benchmark copy did not queue a clipboard command"
+        );
     }
 
     #[test]
@@ -2116,6 +2243,572 @@ mod tests {
                 .shapes
                 .iter()
                 .all(|clipped| !has_duplicate_widget(&clipped.shape)));
+        }
+    }
+
+    fn qa_temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "hardware-hub-qa-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn qa_key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    #[test]
+    fn hostile_settings_are_sanitized_and_still_render() {
+        let settings = Settings {
+            page: "definitely-not-a-page".into(),
+            compact_mode: true,
+            window_width: f32::NAN,
+            window_height: f32::INFINITY,
+            workers: 0,
+            seconds: 0,
+            stress_mode: "nonsense".into(),
+            stress_passes: 0,
+            mib: 0,
+            disk_write_limit_mib: 0,
+            poll_ms: 0,
+            alert_celsius: f32::NAN,
+            alert_hold_secs: 0,
+            libre_monitor_port: 0,
+            directory: "   ".into(),
+            report: String::new(),
+            ..Settings::default()
+        };
+        let app = App::from_settings(settings, true);
+        assert_eq!(app.page, Page::Overview);
+        assert_eq!(app.workers, 1);
+        assert_eq!(app.seconds, 1);
+        assert_eq!(app.stress_mode, RunMode::Timed);
+        assert_eq!(app.stress_passes, 1);
+        assert_eq!(app.mib, 1);
+        assert_eq!(app.disk_write_limit_mib, 1);
+        assert_eq!(app.poll_ms.load(Ordering::Relaxed), 250);
+        assert_eq!(app.alert_celsius, 85.0);
+        assert_eq!(app.alert_hold_secs, 1);
+        assert_eq!(app.libre_monitor_port, 8085);
+        assert!(!app.directory.trim().is_empty());
+        assert!(!app.report.is_empty());
+        assert!(
+            app.expanded_size
+                .iter()
+                .all(|value| value.is_finite() && *value >= 360.0),
+            "hostile window size survived sanitisation: {:?}",
+            app.expanded_size
+        );
+
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = app;
+        for page in Page::ALL {
+            app.page = page;
+            let output = qa_frame(&ctx, &mut app, 360.0, 400.0, vec![]);
+            assert!(!output.shapes.is_empty(), "{page:?} went blank");
+            assert!(
+                output
+                    .shapes
+                    .iter()
+                    .all(|clipped| !has_duplicate_widget(&clipped.shape)),
+                "{page:?} reused a widget ID"
+            );
+        }
+    }
+
+    #[test]
+    fn typing_owns_the_keyboard_and_escape_never_cancels_a_run() {
+        use hardware_hub::stress::Status;
+
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let (width, height) = (1120.0, 900.0);
+
+        app.page = Page::Tests;
+        app.kind = Kind::Cpu;
+        app.stress_mode = RunMode::Continuous;
+        app.workers = 1;
+        app.auto_stop_on_heat = false;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !app.state.lock().unwrap().running {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            app.state.lock().unwrap().running,
+            "continuous check did not start"
+        );
+
+        app.page = Page::Processes;
+        let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+        let field = qa_labels(&output)
+            .into_iter()
+            .find(|(text, _)| text.starts_with("Filter by process name"))
+            .map(|(_, pos)| pos)
+            .expect("process filter hint is missing");
+        let _ = qa_click_pos(&ctx, &mut app, width, height, field);
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            ctx.wants_keyboard_input(),
+            "process filter did not take keyboard focus"
+        );
+
+        let _ = qa_frame(
+            &ctx,
+            &mut app,
+            width,
+            height,
+            vec![qa_key(egui::Key::Questionmark, egui::Modifiers::SHIFT)],
+        );
+        assert!(!app.show_help, "typing ? opened the help overlay");
+        let _ = qa_frame(
+            &ctx,
+            &mut app,
+            width,
+            height,
+            vec![qa_key(egui::Key::Num1, egui::Modifiers::CTRL)],
+        );
+        assert_eq!(app.page, Page::Processes, "Ctrl+1 navigated while typing");
+        let _ = qa_frame(
+            &ctx,
+            &mut app,
+            width,
+            height,
+            vec![qa_key(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        assert!(
+            app.state.lock().unwrap().running,
+            "Escape while typing cancelled a running check"
+        );
+
+        // egui clears the text focus as part of handling that Escape.
+        assert!(!ctx.wants_keyboard_input());
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        let _ = qa_frame(
+            &ctx,
+            &mut app,
+            width,
+            height,
+            vec![qa_key(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            let status = {
+                let state = app.state.lock().unwrap();
+                (!state.running).then(|| state.results.last().map(|r| r.status.clone()))
+            };
+            if let Some(status) = status {
+                assert_eq!(status, Some(Status::Stopped), "run did not stop cleanly");
+                break;
+            }
+            assert!(Instant::now() < deadline, "continuous check never stopped");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        app.page = Page::Tests;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some(),
+            "restart control missing after a stop"
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !app.state.lock().unwrap().running {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            app.state.lock().unwrap().running,
+            "a check could not restart after stopping"
+        );
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, width, height, "Stop Check (Esc)").is_some(),
+            "Stop control is missing while a check runs"
+        );
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline && app.state.lock().unwrap().running {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !app.state.lock().unwrap().running,
+            "the restarted check did not stop"
+        );
+    }
+
+    #[test]
+    fn exports_fail_gracefully_and_never_overwrite() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let (width, height) = (1120.0, 1000.0);
+        app.state.lock().unwrap().results.push(qa_result(Kind::Cpu));
+        app.page = Page::Reports;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        let dir = qa_temp_dir("exports");
+
+        let existing = dir.join("existing-report.txt");
+        std::fs::write(&existing, "KEEP").unwrap();
+        app.report = existing.to_string_lossy().into_owned();
+        app.report_format = Format::Text;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Export Results").is_some());
+        assert_eq!(
+            std::fs::read_to_string(&existing).unwrap(),
+            "KEEP",
+            "session export overwrote an existing file"
+        );
+        assert!(
+            app.message.to_ascii_lowercase().contains("export failed"),
+            "expected a visible export error, got {:?}",
+            app.message
+        );
+
+        app.report = dir.to_string_lossy().into_owned();
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Export Results").is_some());
+        assert!(app.message.to_ascii_lowercase().contains("export failed"));
+
+        let cert = dir.join("existing-cert.txt");
+        std::fs::write(&cert, "KEEP").unwrap();
+        app.certificate_path = cert.to_string_lossy().into_owned();
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Save Run Summary").is_some());
+        assert_eq!(std::fs::read_to_string(&cert).unwrap(), "KEEP");
+        assert!(app.message.to_ascii_lowercase().contains("export failed"));
+
+        app.system_report_path = dir.to_string_lossy().into_owned();
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Export System Report").is_some());
+        assert!(app.message.to_ascii_lowercase().contains("export failed"));
+
+        let _ = std::fs::remove_file(existing);
+        let _ = std::fs::remove_file(cert);
+        let _ = std::fs::remove_dir(dir);
+    }
+
+    #[test]
+    fn smart_import_and_frame_analysis_work_end_to_end() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let dir = qa_temp_dir("imports");
+
+        let smart = dir.join("smart.json");
+        std::fs::write(
+            &smart,
+            r#"{"json_format_version":[1,0],"smartctl":{"exit_status":0},"model_name":"QA SSD","smart_status":{"passed":true},"temperature":{"current":41},"nvme_smart_health_information_log":{"percentage_used":8,"media_errors":0}}"#,
+        )
+        .unwrap();
+        app.page = Page::Storage;
+        let _ = qa_frame(&ctx, &mut app, 1120.0, 2400.0, vec![]);
+        assert!(
+            qa_click_label(&ctx, &mut app, 1120.0, 2400.0, "Import report from file").is_some(),
+            "SMART import section missing"
+        );
+        app.smart_path = smart.to_string_lossy().into_owned();
+        let _ = qa_frame(&ctx, &mut app, 1120.0, 2400.0, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, 1120.0, 2400.0, "Open report").is_some());
+        assert!(
+            app.smart_report.is_some(),
+            "valid SMART JSON was not imported"
+        );
+        assert_eq!(app.smart_source, "Imported file");
+        assert_eq!(
+            app.smart_report.as_ref().map(|report| report.health),
+            Some(Some(true))
+        );
+
+        let bad = dir.join("bad.json");
+        std::fs::write(&bad, "{ not json").unwrap();
+        app.smart_path = bad.to_string_lossy().into_owned();
+        app.smart_report = None;
+        let _ = qa_frame(&ctx, &mut app, 1120.0, 2400.0, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, 1120.0, 2400.0, "Open report").is_some());
+        assert!(app.smart_report.is_none());
+        assert!(
+            !app.smart_message.is_empty(),
+            "invalid JSON was not reported"
+        );
+
+        // Discovery is optional. Without smartmontools the UI must report an
+        // error instead of hanging, and it must never panic.
+        let _ = qa_frame(&ctx, &mut app, 1120.0, 2400.0, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, 1120.0, 2400.0, "Find drives").is_some());
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline && app.smart_update.is_some() {
+            let _ = qa_frame(&ctx, &mut app, 1120.0, 2400.0, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(app.smart_update.is_none(), "SMART discovery never finished");
+        assert!(
+            !app.smart_message.is_empty() || !app.smart_devices.is_empty(),
+            "SMART discovery produced neither a result nor an error"
+        );
+
+        let capture = dir.join("presentmon.csv");
+        std::fs::write(
+            &capture,
+            "Application,ProcessID,SwapChainAddress,DisplayedTime,MsCPUBusy,MsGPUBusy\nQA Game,42,0x1,10,2,1\nQA Game,42,0x1,20,3,2\nQA Game,42,0x1,NA,4,3\n",
+        )
+        .unwrap();
+        app.page = Page::Frames;
+        app.frame_path = capture.to_string_lossy().into_owned();
+        let _ = qa_frame(&ctx, &mut app, 1120.0, 900.0, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, 1120.0, 900.0, "Analyze capture").is_some());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline && app.frame_summary.is_none() {
+            let _ = qa_frame(&ctx, &mut app, 1120.0, 900.0, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let summary = app
+            .frame_summary
+            .as_ref()
+            .expect("frame analysis did not return a summary");
+        assert_eq!(summary.application, "QA Game");
+        assert_eq!(summary.valid, 2);
+        assert_eq!(summary.skipped, 1);
+        let output = qa_frame(&ctx, &mut app, 1120.0, 900.0, vec![]);
+        assert!(
+            qa_labels(&output)
+                .iter()
+                .any(|(text, _)| text.contains("FPS")),
+            "frame summary did not render its FPS figures"
+        );
+        assert!(qa_click_label(&ctx, &mut app, 1120.0, 900.0, "Clear").is_some());
+        let _ = qa_frame(&ctx, &mut app, 1120.0, 900.0, vec![]);
+        assert!(app.frame_summary.is_none(), "Clear kept the frame summary");
+
+        let _ = std::fs::remove_file(smart);
+        let _ = std::fs::remove_file(bad);
+        let _ = std::fs::remove_file(capture);
+        let _ = std::fs::remove_dir(dir);
+    }
+
+    #[test]
+    fn recording_starts_writes_and_never_overwrites() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let (width, height) = (1120.0, 4000.0);
+        let dir = qa_temp_dir("recording");
+        app.page = Page::Overview;
+        app.overview.log = true;
+        let record_path = dir.join("session.csv");
+        app.log_path = record_path.to_string_lossy().into_owned();
+        let mut fresh = (*snapshot).clone();
+        fresh.updated_at = Some(Instant::now());
+        *app.snapshot.lock().unwrap() = Arc::new(fresh.clone());
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Record CSV").is_some());
+        assert!(app.recorder.is_some(), "recording did not start");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline
+            && app
+                .recorder
+                .as_ref()
+                .is_none_or(|recorder| recorder.status().batches == 0)
+        {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            app.recorder
+                .as_ref()
+                .is_some_and(|recorder| recorder.status().batches > 0),
+            "recording wrote no batches"
+        );
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Stop recording").is_some());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline
+            && !app
+                .recorder
+                .as_ref()
+                .is_some_and(|recorder| recorder.status().closed)
+        {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let contents = std::fs::read_to_string(&record_path).unwrap();
+        assert!(contents.starts_with("recorded_unix_ms,category,sensor_key,label,value,unit"));
+        assert!(
+            contents.lines().count() > 1,
+            "recording file has no data rows"
+        );
+
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Record CSV").is_some());
+        assert!(
+            app.message
+                .to_ascii_lowercase()
+                .contains("recording failed"),
+            "re-recording did not refuse to overwrite: {:?}",
+            app.message
+        );
+        assert_eq!(std::fs::read_to_string(&record_path).unwrap(), contents);
+
+        app.history.record(&fresh, Instant::now());
+        let history_path = dir.join("history.csv");
+        std::fs::write(&history_path, "KEEP").unwrap();
+        app.history_path = history_path.to_string_lossy().into_owned();
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Export 60-sample CSV").is_some());
+        assert_eq!(std::fs::read_to_string(&history_path).unwrap(), "KEEP");
+        assert!(app.message.to_ascii_lowercase().contains("export failed"));
+
+        let _ = std::fs::remove_file(record_path);
+        let _ = std::fs::remove_file(history_path);
+        let _ = std::fs::remove_dir(dir);
+    }
+
+    #[test]
+    fn advisory_alert_fires_on_sustained_heat_and_recovers() {
+        let specs = qa_specs();
+        let mut hot = (*qa_snapshot()).clone();
+        for sensor in &mut hot.temperatures {
+            sensor.celsius = Some(100.0);
+        }
+        hot.updated_at = Some(Instant::now());
+        let hot = Arc::new(hot);
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &hot, &specs);
+        let (width, height) = (1120.0, 900.0);
+        app.page = Page::Overview;
+        app.alert_celsius = 80.0;
+        app.alert_hold_secs = 1;
+        app.alert_sensor_key.clear();
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(app.alert.active_since().is_none());
+
+        std::thread::sleep(Duration::from_millis(1_100));
+        let mut newer = (*hot).clone();
+        newer.updated_at = Some(Instant::now());
+        *app.snapshot.lock().unwrap() = Arc::new(newer);
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            app.alert.active_since().is_some(),
+            "sustained heat did not raise the advisory alert"
+        );
+        assert!(
+            app.message.contains("WARNING"),
+            "alert message missing: {:?}",
+            app.message
+        );
+
+        let mut cool = (*hot).clone();
+        for sensor in &mut cool.temperatures {
+            sensor.celsius = Some(40.0);
+        }
+        cool.updated_at = Some(Instant::now());
+        *app.snapshot.lock().unwrap() = Arc::new(cool);
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(app.alert.active_since().is_some());
+        std::thread::sleep(Duration::from_millis(2_100));
+        let mut cooler = (*hot).clone();
+        for sensor in &mut cooler.temperatures {
+            sensor.celsius = Some(40.0);
+        }
+        cooler.updated_at = Some(Instant::now());
+        *app.snapshot.lock().unwrap() = Arc::new(cooler);
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            app.alert.active_since().is_none(),
+            "alert did not recover after the recovery hold"
+        );
+    }
+
+    #[test]
+    fn extreme_unicode_and_dpi_scaling_remain_stable() {
+        let mut snapshot = (*qa_snapshot()).clone();
+        snapshot.cpu_name = format!("測試處理器 🚀 {}", "超長名稱".repeat(40));
+        for process in &mut snapshot.processes {
+            process.name = format!("{} 進程 🚀", "長".repeat(120));
+        }
+        for sensor in &mut snapshot.temperatures {
+            sensor.key = format!("KEY-{}", "K".repeat(120));
+            sensor.label = format!("{} 溫度 🔥", "測".repeat(80));
+        }
+        let snapshot = Arc::new(snapshot);
+        let mut specs_inner = (*qa_specs()).clone();
+        specs_inner.cpu.name = snapshot.cpu_name.clone();
+        for driver in &mut specs_inner.drivers {
+            driver.name = format!("驅動程式 {}", "D".repeat(200));
+        }
+        let specs = Arc::new(specs_inner);
+
+        for (index, scale) in [1.0_f32, 2.75].into_iter().enumerate() {
+            for (width, height, compact) in [(360.0, 400.0, true), (1120.0, 720.0, false)] {
+                let ctx = egui::Context::default();
+                install_theme(&ctx);
+                set_reduce_motion(&ctx, true);
+                ctx.set_pixels_per_point(scale);
+                let mut app = qa_app(compact, &snapshot, &specs);
+                for page in Page::ALL {
+                    app.page = page;
+                    let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+                    assert!(
+                        !output.shapes.is_empty(),
+                        "{page:?} blank at scale {scale}, {width}x{height}"
+                    );
+                    assert!(
+                        output
+                            .shapes
+                            .iter()
+                            .all(|clipped| !has_duplicate_widget(&clipped.shape)),
+                        "{page:?} reused a widget ID at scale {scale}"
+                    );
+                }
+                if index == 0 {
+                    app.page = Page::Processes;
+                    app.process_query = "測試".repeat(500);
+                    let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+                    assert!(!output.shapes.is_empty());
+                    app.show_palette = true;
+                    app.palette_query = "q".repeat(5_000);
+                    let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+                    assert!(!output.shapes.is_empty());
+                    assert!(
+                        output
+                            .shapes
+                            .iter()
+                            .all(|clipped| !has_duplicate_widget(&clipped.shape)),
+                        "long filters reused a widget ID"
+                    );
+                }
+            }
         }
     }
 }
