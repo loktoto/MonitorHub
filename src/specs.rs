@@ -471,6 +471,12 @@ pub fn enrich_specs(specs: &mut SystemSpecs) {
             drive.form_factor = lookup.form_factor.to_owned();
         }
     }
+    specs.drives.sort_by(|a, b| {
+        a.device_index
+            .unwrap_or(u32::MAX)
+            .cmp(&b.device_index.unwrap_or(u32::MAX))
+            .then_with(|| a.model.cmp(&b.model))
+    });
 }
 
 fn infer_memory_channel_mode(modules: &[MemoryModule]) -> String {

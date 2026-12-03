@@ -146,7 +146,8 @@ impl App {
         self.palette_index = 0;
     }
 
-    /// Build and copy a clean, shareable rig & telemetry summary to the clipboard.
+    /// Build and copy a clean, shareable rig & telemetry summary to the clipboard
+    /// (omits serial numbers and file paths).
     pub fn copy_rig_summary(&mut self, ctx: &egui::Context, s: &Snapshot) {
         let specs = self.specs.lock().ok().and_then(|held| held.clone());
         let cpu = specs
@@ -154,23 +155,161 @@ impl App {
             .map(|sp| sp.cpu.name.as_str())
             .filter(|name| !name.is_empty())
             .unwrap_or(&s.cpu_name);
-        let cpu_line = if s.cores.is_empty() {
+        let avg_mhz = {
+            let valid: Vec<u64> = s.core_mhz.iter().copied().filter(|&m| m > 0).collect();
+            (!valid.is_empty()).then(|| valid.iter().sum::<u64>() / valid.len() as u64)
+        };
+        let mut cpu_meta = Vec::new();
+        if let Some(code) = specs
+            .as_ref()
+            .map(|sp| sp.cpu.codename.as_str())
+            .filter(|c| !c.is_empty())
+        {
+            cpu_meta.push(code.to_owned());
+        }
+        if !s.cores.is_empty() {
+            cpu_meta.push(format!("{}T", s.cores.len()));
+            if let Some(mhz) = avg_mhz {
+                cpu_meta.push(clock_text(mhz));
+            }
+            cpu_meta.push(format!("{:.0}% load", s.cpu_usage));
+        }
+        let cpu_line = if cpu_meta.is_empty() {
             cpu.to_owned()
         } else {
-            format!("{cpu} ({}T · {:.0}% load)", s.cores.len(), s.cpu_usage)
+            format!("{cpu} ({})", cpu_meta.join(" · "))
         };
+
         let ram_line = if s.memory_total > 0 {
-            format!("{:.1} / {:.1} GiB", gib(s.memory_used), gib(s.memory_total))
+            let mut extra = Vec::new();
+            if let Some(sp) = specs.as_ref() {
+                if !sp.memory.channel_mode.is_empty() {
+                    extra.push(sp.memory.channel_mode.clone());
+                }
+                if let Some(m) = sp.memory.modules.first() {
+                    let mut dimm = Vec::new();
+                    if !m.kind.is_empty() {
+                        dimm.push(m.kind.clone());
+                    }
+                    if let Some(spd) = m.configured_mhz.or(m.speed_mhz) {
+                        dimm.push(format!("{spd} MT/s"));
+                    }
+                    if !m.manufacturer.is_empty() {
+                        dimm.push(m.manufacturer.clone());
+                    }
+                    if !m.part_number.is_empty() {
+                        dimm.push(m.part_number.clone());
+                    }
+                    if !dimm.is_empty() {
+                        extra.push(dimm.join(" "));
+                    }
+                }
+            }
+            let base = format!("{:.1} / {:.1} GiB", gib(s.memory_used), gib(s.memory_total));
+            if extra.is_empty() {
+                base
+            } else {
+                format!("{base} ({})", extra.join(" · "))
+            }
         } else {
             "Unavailable".into()
         };
-        let gpu_line = s
-            .adapters
-            .iter()
-            .find(|a| !a.software)
-            .or_else(|| s.adapters.first())
-            .map(|a| format!("{} ({})", a.name, a.backend))
+
+        let gpu_line = if let Some(g) = s.gpu_telemetry.iter().find(|g| !g.software) {
+            let mut parts = Vec::new();
+            if let Some(vram) = g.vram_total_bytes {
+                if !g.vram_type.is_empty() {
+                    parts.push(format!("{} {}", bytes(vram), g.vram_type));
+                } else {
+                    parts.push(bytes(vram));
+                }
+            }
+            if let Some(c) = g.temp_core_c {
+                parts.push(format!("{c:.0} °C"));
+            }
+            if let Some(hs) = g.temp_hotspot_c {
+                parts.push(format!("Hot Spot {hs:.0} °C"));
+            }
+            if !g.backend.is_empty() {
+                parts.push(g.backend.clone());
+            }
+            if parts.is_empty() {
+                g.name.clone()
+            } else {
+                format!("{} ({})", g.name, parts.join(" · "))
+            }
+        } else {
+            s.adapters
+                .iter()
+                .find(|a| !a.software)
+                .or_else(|| s.adapters.first())
+                .map(|a| format!("{} ({})", a.name, a.backend))
+                .unwrap_or_else(|| "Unavailable".into())
+        };
+
+        let storage_line = specs
+            .as_ref()
+            .filter(|sp| !sp.drives.is_empty())
+            .map(|sp| {
+                sp.drives
+                    .iter()
+                    .map(|d| {
+                        let mut meta = Vec::new();
+                        if !d.protocol.is_empty() {
+                            meta.push(d.protocol.clone());
+                        }
+                        if !d.nand_type.is_empty() {
+                            meta.push(d.nand_type.clone());
+                        }
+                        if let Some(h) = s
+                            .drive_health
+                            .iter()
+                            .find(|h| d.device_index == Some(h.device_index))
+                            .or(d.health.as_ref())
+                        {
+                            if let Some(c) = h.temperature_c {
+                                meta.push(format!("{c:.0} °C"));
+                            }
+                            if let Some(pct) = h.health_percent() {
+                                meta.push(format!("{pct}% health"));
+                            }
+                        }
+                        let title = if !d.brand.is_empty()
+                            && !d
+                                .model
+                                .to_ascii_lowercase()
+                                .starts_with(&d.brand.to_ascii_lowercase())
+                        {
+                            format!("{} {}", d.brand, d.model)
+                        } else {
+                            d.model.clone()
+                        };
+                        if meta.is_empty() {
+                            title
+                        } else {
+                            format!("{title} ({})", meta.join(" · "))
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
             .unwrap_or_else(|| "Unavailable".into());
+
+        let board_line = specs
+            .as_ref()
+            .filter(|sp| !sp.board_model.is_empty())
+            .map(|sp| {
+                let mut b = if !sp.board_vendor.is_empty() {
+                    format!("{} {}", sp.board_vendor, sp.board_model)
+                } else {
+                    sp.board_model.clone()
+                };
+                if !sp.board_chipset.is_empty() {
+                    b.push_str(&format!(" ({})", sp.board_chipset));
+                }
+                b
+            });
+
         let peak_line = hottest_reading(s)
             .map(|(sensor, c)| format!("{c:.1} °C ({})", sensor.label))
             .unwrap_or_else(|| "Unavailable".into());
@@ -181,10 +320,13 @@ impl App {
             .or_else(sysinfo::System::long_os_version)
             .unwrap_or_else(|| std::env::consts::OS.to_owned());
 
-        let summary = format!(
-            "Hardware Hub Summary\nCPU: {cpu_line}\nMemory: {ram_line}\nGraphics: {gpu_line}\nPeak Temp: {peak_line}\nOS: {}",
-            os_line.trim()
+        let mut summary = format!(
+            "Hardware Hub Summary\nCPU: {cpu_line}\nMemory: {ram_line}\nGraphics: {gpu_line}\nStorage: {storage_line}\n"
         );
+        if let Some(board) = board_line {
+            summary.push_str(&format!("Mainboard: {board}\n"));
+        }
+        summary.push_str(&format!("Peak Temp: {peak_line}\nOS: {}", os_line.trim()));
         ctx.copy_text(summary);
         self.message = "Copied rig summary to clipboard.".into();
     }

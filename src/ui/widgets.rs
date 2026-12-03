@@ -705,7 +705,7 @@ pub fn liquid_core_grid(ui: &mut egui::Ui, id_prefix: &str, snapshot: &Snapshot,
         .iter()
         .any(|sensor| sensor.source == "ACPI")
     {
-        "Load by logical processor. Windows reports ACPI zone temperatures under Thermals / fans."
+        "Load by logical processor. Motherboard ACPI zones appear under Board & Displays and Thermals."
     } else {
         "Load by logical processor. Per-core temperatures are unavailable from this provider."
     };
