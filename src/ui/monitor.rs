@@ -90,66 +90,162 @@ fn overview_reading(
         .on_hover_text(value)
 }
 
-fn pro_vital_tile(
-    ui: &mut egui::Ui,
-    label: &str,
-    primary: &str,
-    secondary: &str,
-    accent: egui::Color32,
-    fraction: Option<f32>,
-) -> egui::Response {
-    let frame = egui::Frame::NONE
-        .fill(CARD)
-        .stroke(egui::Stroke::new(1.0_f32, BORDER))
-        .corner_radius(egui::CornerRadius::same(9))
-        .inner_margin(egui::Margin {
-            left: 8,
-            right: 8,
-            top: 5,
-            bottom: 5,
+struct Vital<'a> {
+    page: Page,
+    label: &'static str,
+    value: &'a str,
+    detail: &'a str,
+    color: egui::Color32,
+}
+
+impl Vital<'_> {
+    fn show(
+        &self,
+        ui: &mut egui::Ui,
+        history: &history::History,
+        gap: Duration,
+        dense: bool,
+    ) -> egui::Response {
+        let chart = self.page != Page::Gpu;
+        let height = if dense { 76.0 } else { 134.0 };
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), height),
+            egui::Sense::click(),
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                true,
+                format!("{} {}. {}", self.label, self.value, self.detail),
+            )
         });
-    let inner = frame.show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(label).size(9.0).strong().color(MUTED));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    RichText::new(primary)
-                        .monospace()
-                        .size(13.0)
-                        .strong()
-                        .color(accent),
+        if ui.is_rect_visible(rect) {
+            let p = ui.painter_at(rect);
+            let active = response.hovered() || response.has_focus();
+            let inset = if dense { 10.0 } else { 15.0 };
+            let hover = animated_bool(ui.ctx(), response.id.with("hover"), active, MOTION_FAST);
+            p.rect_filled(rect, 10.0, lerp_color(CARD, CARD_HI, hover));
+            p.rect_stroke(
+                rect,
+                10.0,
+                egui::Stroke::new(1.0_f32, if active { self.color } else { BORDER }),
+                egui::StrokeKind::Inside,
+            );
+            let left = rect.left() + inset;
+            let top = rect.top() + if dense { 14.0 } else { 19.0 };
+            draw_nav_icon(&p, egui::pos2(left + 7.0, top), self.page, self.color);
+            p.text(
+                egui::pos2(left + 22.0, top),
+                egui::Align2::LEFT_CENTER,
+                self.label,
+                egui::FontId::new(if dense { 11.0 } else { 12.0 }, display_font()),
+                self.color,
+            );
+            let arrow = egui::pos2(rect.right() - inset - 2.0, top);
+            let stroke = egui::Stroke::new(1.35_f32, if active { self.color } else { MUTED });
+            p.line_segment([arrow + egui::vec2(-3.0, -3.0), arrow], stroke);
+            p.line_segment([arrow, arrow + egui::vec2(-3.0, 3.0)], stroke);
+            let value_y = if chart {
+                rect.center().y
+            } else {
+                rect.center().y + 1.0
+            };
+            let size = match (chart, dense) {
+                (true, false) => 38.0,
+                (true, true) => 24.0,
+                (false, false) => 23.0,
+                (false, true) => 19.0,
+            };
+            let value = p.text(
+                egui::pos2(left, value_y),
+                egui::Align2::LEFT_CENTER,
+                self.value,
+                egui::FontId::new(size, display_font()),
+                TEXT,
+            );
+            if chart {
+                let plot = egui::Rect::from_min_max(
+                    egui::pos2(
+                        (value.right() + 10.0).max(rect.left() + rect.width() * 0.41),
+                        top + 10.0,
+                    ),
+                    egui::pos2(
+                        rect.right() - inset,
+                        rect.bottom() - if dense { 22.0 } else { 29.0 },
+                    ),
                 );
-            });
-        });
-        ui.add(egui::Label::new(RichText::new(secondary).size(9.5).color(TEXT_DIM)).truncate());
-        if let Some(frac) = fraction {
-            ui.add_space(2.0);
-            let (r, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 3.0), egui::Sense::hover());
-            if ui.is_rect_visible(r) {
-                let p = ui.painter();
-                p.rect_filled(r, 1.5, TRACK);
-                let w = (r.width() * frac.clamp(0.0, 1.0)).max(3.0);
-                p.rect_filled(
-                    egui::Rect::from_min_size(r.min, Vec2::new(w, r.height())),
-                    1.5,
-                    accent,
-                );
+                if plot.width() > 16.0 {
+                    self.draw_history(&p, plot, history, gap);
+                }
             }
+            let detail = elided(
+                ui,
+                self.detail,
+                if dense { 10.5 } else { 11.5 },
+                TEXT_DIM,
+                rect.width() - inset * 2.0,
+            );
+            p.galley(
+                egui::pos2(
+                    left,
+                    rect.bottom() - detail.size().y - if dense { 5.0 } else { 8.0 },
+                ),
+                detail,
+                TEXT_DIM,
+            );
         }
-    });
-    // Crisp top accent hairline
-    let rect = inner.response.rect;
-    ui.painter().hline(
-        egui::Rangef::new(rect.left() + 10.0, rect.right() - 10.0),
-        rect.top() + 1.0,
-        egui::Stroke::new(1.5_f32, tint_alpha(accent, 150)),
-    );
-    inner
-        .response
-        .interact(egui::Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_ui(|ui| {
+                ui.label(self.detail);
+                if chart {
+                    let mut samples = history.samples();
+                    if let Some(first) = samples.next() {
+                        let elapsed = samples
+                            .last()
+                            .unwrap_or(first)
+                            .at
+                            .duration_since(first.at)
+                            .as_secs_f32();
+                        let scale = if self.page == Page::Thermal {
+                            "0–125 °C"
+                        } else {
+                            "0–100%"
+                        };
+                        ui.label(format!("Last {elapsed:.1} s · Scale {scale}"));
+                    }
+                }
+                ui.colored_label(ACCENT, format!("Open {}", self.page.nav_label()));
+            })
+    }
+
+    fn draw_history(
+        &self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        history: &history::History,
+        gap: Duration,
+    ) {
+        for fraction in [0.0, 0.5, 1.0] {
+            painter.hline(
+                rect.x_range(),
+                rect.top() + fraction * rect.height(),
+                egui::Stroke::new(0.75_f32, BORDER),
+            );
+        }
+        let high = if self.page == Page::Thermal {
+            125.0
+        } else {
+            100.0
+        };
+        let read: fn(&history::Sample) -> Option<f64> = match self.page {
+            Page::Cpu => |sample| sample.cpu,
+            Page::Memory => |sample| sample.memory,
+            Page::Thermal => hottest_sample,
+            _ => return,
+        };
+        history_trace(painter, rect, history, gap, (0.0, high), self.color, read);
+    }
 }
 
 impl App {
@@ -183,43 +279,12 @@ impl App {
 
         let avail_w = ui.available_width();
         let narrow = self.compact_mode || avail_w < 680.0;
+        self.overview_vitals(ui, s, specs.as_deref());
+        ui.add_space(6.0);
         if narrow || self.pro_density {
             self.dense_overview(ui, s, specs.as_deref());
             return;
         }
-
-        let memory_fraction = if s.memory_total > 0 {
-            s.memory_used as f32 / s.memory_total as f32
-        } else {
-            0.0
-        };
-        let peak_celsius = s
-            .temperatures
-            .iter()
-            .filter_map(|t| t.celsius)
-            .fold(None::<f32>, |peak, value| {
-                Some(peak.map_or(value, |previous: f32| previous.max(value)))
-            });
-        let smart = specs
-            .as_ref()
-            .and_then(|known| {
-                known
-                    .volumes
-                    .iter()
-                    .map(|v| v.smart.as_str())
-                    .find(|v| !v.is_empty())
-                    .or_else(|| {
-                        known
-                            .drives
-                            .iter()
-                            .map(|d| d.smart.as_str())
-                            .find(|v| !v.is_empty())
-                    })
-            })
-            .unwrap_or("");
-
-        self.expanded_kpi_row(ui, s, memory_fraction, peak_celsius, smart);
-        ui.add_space(10.0);
 
         // -------------------------------------------------------- main HWMonitor split
         // In expanded mode (>= 940px), show HWMonitor Sensor Tree on the left (62%)
@@ -272,11 +337,8 @@ impl App {
         ui.add_space(8.0);
     }
 
-    fn dense_overview(&mut self, ui: &mut egui::Ui, s: &Snapshot, specs: Option<&SystemSpecs>) {
-        let avail_w = ui.available_width();
-        let wide_pro = !self.compact_mode && avail_w >= 860.0;
+    fn overview_vitals(&mut self, ui: &mut egui::Ui, s: &Snapshot, specs: Option<&SystemSpecs>) {
         let unavailable = || "—".to_owned();
-
         let cpu_frac = (!s.cores.is_empty() && s.cpu_usage.is_finite())
             .then(|| (s.cpu_usage / 100.0).clamp(0.0, 1.0));
         let cpu_pct = cpu_frac
@@ -289,18 +351,13 @@ impl App {
             let cnt = s.core_mhz.iter().filter(|m| **m > 0).count();
             (cnt > 0).then(|| sum / cnt as u64)
         };
+        let cpu_name = short_cpu_name(&s.cpu_name);
+        let cpu_name = cpu_name
+            .split_once(" w/ Radeon ")
+            .map_or(cpu_name.as_str(), |(model, _)| model);
         let cpu_sub = match avg_mhz {
-            Some(mhz) => format!(
-                "{} · {}T · {}",
-                truncate(&short_cpu_name(&s.cpu_name), 16),
-                s.cores.len(),
-                clock_text(mhz)
-            ),
-            None => format!(
-                "{} · {}T",
-                truncate(&short_cpu_name(&s.cpu_name), 18),
-                s.cores.len()
-            ),
+            Some(mhz) => format!("{} · {}T · {}", cpu_name, s.cores.len(), clock_text(mhz)),
+            None => format!("{} · {}T", cpu_name, s.cores.len()),
         };
 
         let mem_frac = (s.memory_total > 0)
@@ -328,13 +385,91 @@ impl App {
             .iter()
             .find(|a| !a.software)
             .map(|gpu| gpu.name.clone())
-            .unwrap_or_else(unavailable);
+            .unwrap_or_else(|| "No hardware adapter".into());
         let gpu_vram = specs
-            .and_then(|sp| sp.graphics.first())
+            .and_then(|sp| sp.graphics.iter().find(|g| g.name == gpu_name))
             .and_then(|g| g.vram_bytes)
             .map(|v| format!(" · {}", decimal_bytes(v)))
             .unwrap_or_default();
 
+        let hottest_sensor = hottest_reading(s);
+        let hottest = hottest_sensor.map(|(_, t)| t);
+        let temp_str = hottest
+            .map(|value| format!("{value:.0} °C"))
+            .unwrap_or_else(unavailable);
+        let fan_max = s
+            .fans
+            .iter()
+            .filter_map(|sensor| sensor.rpm)
+            .filter(|value| value.is_finite())
+            .max_by(f32::total_cmp);
+        let sensor_name = hottest_sensor.map_or("No reading", |(sensor, _)| sensor.label.as_str());
+        let thermal_sub = if let Some(rpm) = fan_max {
+            format!("{sensor_name} · {rpm:.0} RPM")
+        } else if s.temperatures.len() <= 1 {
+            sensor_name.to_owned()
+        } else {
+            format!("{sensor_name} · {} sensors", s.temperatures.len())
+        };
+
+        let gpu_detail = format!("{gpu_name}{gpu_vram}");
+        let gpu_backend = if s.adapters.is_empty() || s.gpu_backend.is_empty() {
+            "—"
+        } else {
+            &s.gpu_backend
+        };
+        let vitals = [
+            Vital {
+                page: Page::Cpu,
+                label: "CPU LOAD",
+                value: &cpu_pct,
+                detail: &cpu_sub,
+                color: ACCENT,
+            },
+            Vital {
+                page: Page::Memory,
+                label: "MEMORY",
+                value: &mem_pct,
+                detail: &mem_sub,
+                color: VIOLET,
+            },
+            Vital {
+                page: Page::Thermal,
+                label: "HOTTEST SENSOR",
+                value: &temp_str,
+                detail: &thermal_sub,
+                color: hottest
+                    .map(|t| if t < 75.0 { CYAN } else { temperature_color(t) })
+                    .unwrap_or(MUTED),
+            },
+            Vital {
+                page: Page::Gpu,
+                label: "GPU",
+                value: gpu_backend,
+                detail: &gpu_detail,
+                color: CYAN,
+            },
+        ];
+        let dense = self.compact_mode || self.pro_density || ui.available_width() < 680.0;
+        let wide = ui.available_width() >= 680.0;
+        let columns = if wide { 3 } else { 2 };
+        let cards = if wide { &vitals[..3] } else { &vitals[..] };
+        let gap = self.history_gap();
+        for row in cards.chunks(columns) {
+            ui.columns(columns, |cols| {
+                for (vital, col) in row.iter().zip(cols) {
+                    if vital.show(col, &self.history, gap, dense).clicked() {
+                        if vital.page == Page::Thermal {
+                            if let Some((sensor, _)) = hottest_sensor {
+                                self.selected_temp_key.clone_from(&sensor.key);
+                                self.focus_temperature_chart = true;
+                            }
+                        }
+                        self.page = vital.page;
+                    }
+                }
+            });
+        }
         let busiest_disk = s
             .disks
             .iter()
@@ -372,190 +507,47 @@ impl App {
             })
             .unwrap_or_else(unavailable);
 
-        let hottest = s
-            .temperatures
-            .iter()
-            .filter_map(|sensor| sensor.celsius)
-            .filter(|value| value.is_finite())
-            .max_by(f32::total_cmp);
-        let temp_str = hottest
-            .map(|value| format!("{value:.0} °C"))
-            .unwrap_or_else(unavailable);
-        let fan_max = s
-            .fans
-            .iter()
-            .filter_map(|sensor| sensor.rpm)
-            .filter(|value| value.is_finite())
-            .max_by(f32::total_cmp);
-        let smart = specs
-            .and_then(|known| {
-                known
-                    .volumes
-                    .iter()
-                    .map(|v| v.smart.as_str())
-                    .find(|v| !v.is_empty())
-                    .or_else(|| {
-                        known
-                            .drives
-                            .iter()
-                            .map(|d| d.smart.as_str())
-                            .find(|v| !v.is_empty())
-                    })
-            })
-            .unwrap_or("");
-        let thermal_sub = match (fan_max, smart.is_empty()) {
-            (Some(rpm), false) => format!(
-                "{rpm:.0} RPM · {}",
-                smart.split('·').next().unwrap_or(smart).trim()
+        let links = [
+            (
+                "Storage",
+                disk_str.as_str(),
+                Page::Storage,
+                ACCENT,
+                disk_frac,
             ),
-            (Some(rpm), true) => format!("{rpm:.0} RPM · {} sensors", s.temperatures.len()),
-            (None, false) => format!(
-                "{} · {} sensors",
-                smart.split('·').next().unwrap_or(smart).trim(),
-                s.temperatures.len()
-            ),
-            (None, true) => format!(
-                "{} sensors · Up {}",
-                s.temperatures.len(),
-                uptime_text(sysinfo::System::uptime())
-            ),
-        };
-
-        // -------------------------------------------------------- 1. Vital Telemetry Strip
-        if wide_pro {
-            ui.columns(4, |cols| {
-                if pro_vital_tile(
-                    &mut cols[0],
-                    "CPU",
-                    &cpu_pct,
-                    &cpu_sub,
-                    cpu_frac.map(load_color).unwrap_or(MUTED),
-                    cpu_frac,
-                )
-                .clicked()
-                {
-                    self.page = Page::Cpu;
-                }
-                if pro_vital_tile(&mut cols[1], "MEMORY", &mem_pct, &mem_sub, VIOLET, mem_frac)
-                    .clicked()
-                {
-                    self.page = Page::Memory;
-                }
-                if pro_vital_tile(
-                    &mut cols[2],
-                    "GRAPHICS",
-                    &s.gpu_backend,
-                    &format!("{}{gpu_vram}", truncate(&gpu_name, 22)),
-                    CYAN,
-                    None,
-                )
-                .clicked()
-                {
-                    self.page = Page::Gpu;
-                }
-                if pro_vital_tile(
-                    &mut cols[3],
-                    "THERMAL & HEALTH",
-                    &temp_str,
-                    &thermal_sub,
-                    hottest.map(temperature_color).unwrap_or(GREEN),
-                    hottest.map(|c| ((c - 20.0) / 85.0).clamp(0.0, 1.0)),
-                )
-                .clicked()
-                {
-                    self.page = Page::Thermal;
-                }
-            });
-        } else {
-            // Compact 2x2 vital grid: packs CPU, RAM, Thermal, GPU into minimal vertical height
-            ui.columns(2, |cols| {
-                if pro_vital_tile(
-                    &mut cols[0],
-                    "CPU",
-                    &cpu_pct,
-                    &cpu_sub,
-                    cpu_frac.map(load_color).unwrap_or(MUTED),
-                    cpu_frac,
-                )
-                .clicked()
-                {
-                    self.page = Page::Cpu;
-                }
-                if pro_vital_tile(&mut cols[1], "RAM", &mem_pct, &mem_sub, VIOLET, mem_frac)
-                    .clicked()
-                {
-                    self.page = Page::Memory;
-                }
-            });
-            ui.add_space(6.0);
-            ui.columns(2, |cols| {
-                if pro_vital_tile(
-                    &mut cols[0],
-                    "THERMAL",
-                    &temp_str,
-                    &thermal_sub,
-                    hottest.map(temperature_color).unwrap_or(GREEN),
-                    hottest.map(|c| ((c - 20.0) / 85.0).clamp(0.0, 1.0)),
-                )
-                .clicked()
-                {
-                    self.page = Page::Thermal;
-                }
-                if pro_vital_tile(
-                    &mut cols[1],
-                    "GPU",
-                    &s.gpu_backend,
-                    &format!("{}{gpu_vram}", truncate(&gpu_name, 18)),
-                    CYAN,
-                    None,
-                )
-                .clicked()
-                {
-                    self.page = Page::Gpu;
-                }
-            });
-        }
-
-        ui.add_space(8.0);
-
-        // Helper closure: compact subsystem telemetry rows
-        let draw_subsystems = |this: &mut Self, ui: &mut egui::Ui| {
-            compact_card_frame().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("SYSTEM SUBSYSTEMS")
-                            .size(9.5)
-                            .strong()
-                            .color(MUTED),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!("Up {}", uptime_text(sysinfo::System::uptime())))
-                                .monospace()
-                                .size(10.0)
-                                .color(MUTED),
-                        );
-                    });
+            ("Network", net_str.as_str(), Page::Network, CYAN, None),
+        ];
+        compact_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if wide {
+                ui.columns(3, |cols| {
+                    let gpu = if s.adapters.is_empty() {
+                        gpu_detail.clone()
+                    } else {
+                        format!("{gpu_detail} · {gpu_backend}")
+                    };
+                    if overview_reading(&mut cols[0], "GPU", &gpu, CYAN, None).clicked() {
+                        self.page = Page::Gpu;
+                    }
+                    for (col, (label, value, page, color, _)) in cols[1..].iter_mut().zip(links) {
+                        if overview_reading(col, label, value, color, None).clicked() {
+                            self.page = page;
+                        }
+                    }
                 });
-                ui.add_space(3.0);
-                for (label, value, page, color, frac) in [
-                    (
-                        "Storage",
-                        disk_str.as_str(),
-                        Page::Storage,
-                        ACCENT,
-                        disk_frac,
-                    ),
-                    ("Network", net_str.as_str(), Page::Network, CYAN, None),
-                    ("GPU", gpu_name.as_str(), Page::Gpu, GREEN, None),
-                ] {
-                    if overview_reading(ui, label, value, color, frac).clicked() {
-                        this.page = page;
+            } else {
+                for (label, value, page, color, fraction) in links {
+                    if overview_reading(ui, label, value, color, fraction).clicked() {
+                        self.page = page;
                     }
                 }
-            });
-        };
+            }
+        });
+    }
+
+    fn dense_overview(&mut self, ui: &mut egui::Ui, s: &Snapshot, specs: Option<&SystemSpecs>) {
+        let avail_w = ui.available_width();
+        let wide_pro = !self.compact_mode && avail_w >= 860.0;
 
         // -------------------------------------------------------- 2. Main Pro Cockpit
         if wide_pro {
@@ -568,8 +560,6 @@ impl App {
                     Vec2::new(left_w, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        draw_subsystems(self, ui);
-                        ui.add_space(8.0);
                         self.hwmonitor_tree_card(ui, s, specs, false);
                     },
                 );
@@ -590,26 +580,6 @@ impl App {
             ui.add_space(8.0);
             self.session_log_card(ui);
         } else {
-            // Compact single-column high-density view: pack vitals + I/O + top
-            // live temperature sensors all above the fold even at 400x520.
-            compact_card_frame().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                for (label, value, page, color, frac) in [
-                    (
-                        "Storage",
-                        disk_str.as_str(),
-                        Page::Storage,
-                        ACCENT,
-                        disk_frac,
-                    ),
-                    ("Network", net_str.as_str(), Page::Network, CYAN, None),
-                ] {
-                    if overview_reading(ui, label, value, color, frac).clicked() {
-                        self.page = page;
-                    }
-                }
-            });
-            ui.add_space(6.0);
             let mut temperatures: Vec<_> = s.temperatures.iter().collect();
             temperatures.sort_by(|a, b| {
                 let priority = |sensor: &hardware_hub::telemetry::Temperature| {
@@ -631,13 +601,13 @@ impl App {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("LIVE SENSORS")
+                        RichText::new("TEMPERATURE SENSORS")
                             .size(9.5)
                             .strong()
                             .color(MUTED),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ghost_button(ui, &format!("All {}", temperatures.len())).clicked() {
+                        if ghost_button(ui, "View all").clicked() {
                             self.page = Page::Thermal;
                         }
                     });
@@ -688,215 +658,6 @@ impl App {
         }
     }
 
-    fn expanded_kpi_row(
-        &mut self,
-        ui: &mut egui::Ui,
-        s: &Snapshot,
-        memory_fraction: f32,
-        peak_celsius: Option<f32>,
-        smart: &str,
-    ) {
-        let hardware_adapters = s.adapters.iter().filter(|a| !a.software).count();
-        ui.columns(4, |cols| {
-            // 1. Processor KPI with arc gauge
-            compact_card_frame().show(&mut cols[0], |ui| {
-                ui.set_width(ui.available_width());
-                ui.set_min_height(92.0);
-                ui.horizontal(|ui| {
-                    let pct = if s.cores.is_empty() || !s.cpu_usage.is_finite() {
-                        "—".into()
-                    } else {
-                        format!("{:.0}%", s.cpu_usage)
-                    };
-                    circular_progress(
-                        ui,
-                        "kpi-cpu",
-                        Some((s.cpu_usage / 100.0).clamp(0.0, 1.0)),
-                        &pct,
-                        "CPU",
-                        62.0,
-                        load_color(s.cpu_usage / 100.0),
-                    );
-                    ui.add_space(6.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("PROCESSOR").size(9.5).strong().color(MUTED));
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(truncate(&short_cpu_name(&s.cpu_name), 20))
-                                    .size(12.0)
-                                    .strong()
-                                    .color(TEXT),
-                            )
-                            .truncate(),
-                        );
-                        let range_txt = match (s.cpu_range.min, s.cpu_range.max) {
-                            (Some(lo), Some(hi)) => {
-                                format!("{}T · {lo:.0}–{hi:.0}%", s.cores.len())
-                            }
-                            _ => format!("{} threads", s.cores.len()),
-                        };
-                        ui.label(RichText::new(range_txt).monospace().size(10.0).color(MUTED));
-                        if ui
-                            .link(RichText::new("Inspect >").size(10.5).color(ACCENT))
-                            .clicked()
-                        {
-                            self.page = Page::Cpu;
-                        }
-                    });
-                });
-            });
-
-            // 2. Memory KPI with arc gauge
-            compact_card_frame().show(&mut cols[1], |ui| {
-                ui.set_width(ui.available_width());
-                ui.set_min_height(92.0);
-                ui.horizontal(|ui| {
-                    let pct = if s.memory_total > 0 {
-                        format!("{:.0}%", memory_fraction * 100.0)
-                    } else {
-                        "—".into()
-                    };
-                    circular_progress(
-                        ui,
-                        "kpi-mem",
-                        Some(memory_fraction),
-                        &pct,
-                        "RAM",
-                        62.0,
-                        VIOLET,
-                    );
-                    ui.add_space(6.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("MEMORY").size(9.5).strong().color(MUTED));
-                        ui.label(
-                            RichText::new(if s.memory_total > 0 {
-                                format!(
-                                    "{:.1} / {:.1} GiB",
-                                    gib(s.memory_used),
-                                    gib(s.memory_total)
-                                )
-                            } else {
-                                "Unavailable".into()
-                            })
-                            .monospace()
-                            .size(12.0)
-                            .strong()
-                            .color(TEXT),
-                        );
-                        ui.label(
-                            RichText::new(format!("{:.1} GiB free", gib(s.memory_available)))
-                                .monospace()
-                                .size(10.0)
-                                .color(MUTED),
-                        );
-                        if ui
-                            .link(RichText::new("DIMMs >").size(10.5).color(VIOLET))
-                            .clicked()
-                        {
-                            self.page = Page::Memory;
-                        }
-                    });
-                });
-            });
-
-            // 3. Graphics KPI
-            compact_card_frame().show(&mut cols[2], |ui| {
-                ui.set_width(ui.available_width());
-                ui.set_min_height(92.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("GRAPHICS").size(9.5).strong().color(MUTED));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        mono_badge(ui, &s.gpu_backend, CYAN);
-                    });
-                });
-                ui.add_space(4.0);
-                let gpu_name = s
-                    .adapters
-                    .first()
-                    .map(|g| truncate(&g.name, 26))
-                    .unwrap_or_else(|| "No adapter".into());
-                ui.add(
-                    egui::Label::new(RichText::new(gpu_name).size(12.5).strong().color(TEXT))
-                        .truncate(),
-                );
-                ui.add_space(2.0);
-                ui.label(
-                    RichText::new(format!(
-                        "{} adapter(s) · {} hardware",
-                        s.adapters.len(),
-                        hardware_adapters
-                    ))
-                    .size(10.0)
-                    .color(MUTED),
-                );
-                ui.add_space(4.0);
-                if ui
-                    .link(RichText::new("GPU-Z view >").size(10.5).color(ACCENT))
-                    .clicked()
-                {
-                    self.page = Page::Gpu;
-                }
-            });
-
-            // 4. System Health & Thermals KPI (strict emerald HEALTHY semantics)
-            compact_card_frame().show(&mut cols[3], |ui| {
-                ui.set_width(ui.available_width());
-                ui.set_min_height(92.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("SYSTEM HEALTH")
-                            .size(9.5)
-                            .strong()
-                            .color(MUTED),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if !smart.is_empty() {
-                            let short = smart.split('·').next().unwrap_or(smart).trim();
-                            let col = smart_color(smart);
-                            pill(ui, &short.to_uppercase(), col);
-                        } else {
-                            pill(ui, "LOCAL", GREEN);
-                        }
-                    });
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let peak_str = peak_celsius
-                        .map(|v| format!("{v:.0} °C"))
-                        .unwrap_or_else(|| "—".into());
-                    ui.label(
-                        RichText::new(peak_str)
-                            .monospace()
-                            .size(18.0)
-                            .strong()
-                            .color(peak_celsius.map(temperature_color).unwrap_or(MUTED)),
-                    );
-                    ui.add_space(6.0);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "{} sensors · {} fans",
-                                s.temperatures.len(),
-                                s.fans.len()
-                            ))
-                            .size(10.0)
-                            .color(TEXT_DIM),
-                        );
-                        ui.label(
-                            RichText::new(format!(
-                                "Uptime {}",
-                                uptime_text(sysinfo::System::uptime())
-                            ))
-                            .monospace()
-                            .size(10.0)
-                            .color(MUTED),
-                        );
-                    });
-                });
-            });
-        });
-    }
-
     /// Modern HWMonitor-style collapsible sensor tree with instant filter, visual
     /// Min–Current–Max range bars, click-to-plot, and Pin-to-HUD.
     fn hwmonitor_tree_card(
@@ -911,11 +672,11 @@ impl App {
             ui.horizontal(|ui| {
                 section_title(
                     ui,
-                    "Live Sensor Tree",
+                    "Sensor readings",
                     if narrow {
                         None
                     } else {
-                        Some("HWMonitor view · click row to graph")
+                        Some("Select a sensor to plot")
                     },
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -949,7 +710,7 @@ impl App {
                 .collect();
 
             let mut open = self.overview.sensors;
-            let hint = format!("{} temps · {} fans", temp_rows.len(), s.fans.len());
+            let hint = format!("Temperatures {} · Fans {}", temp_rows.len(), s.fans.len());
             if collapsible_header(ui, "Thermals & Fans", Some(&hint), open, |_| {}) {
                 open = !open;
                 self.overview.sensors = open;
@@ -1062,7 +823,7 @@ impl App {
             // Group 3: Graphics adapters (collapsible)
             ui.add_space(8.0);
             let mut g_open = self.overview.graphics;
-            let g_hint = format!("{} source(s)", s.gpus.len());
+            let g_hint = s.gpus.len().to_string();
             if collapsible_header(ui, "Graphics Sources", Some(&g_hint), g_open, |_| {}) {
                 g_open = !g_open;
                 self.overview.graphics = g_open;
@@ -1241,7 +1002,13 @@ impl App {
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             let mut open = self.overview.activity;
-            if collapsible_header(ui, "Recent Activity", Some("60 samples"), open, |ui| {
+            let count = self.history.len();
+            let hint = if count == 1 {
+                "1 sample".into()
+            } else {
+                format!("{count} samples")
+            };
+            if collapsible_header(ui, "Recent activity", Some(&hint), open, |ui| {
                 if ghost_button(ui, "Reset").clicked() {
                     self.history.clear();
                 }

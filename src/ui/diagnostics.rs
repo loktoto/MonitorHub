@@ -2,7 +2,7 @@
 //! Frame Analysis, CPU-Z/GPU-Z System Report export, Run Comparison, and
 //! shareable redacted Run Summaries.
 
-use crate::ui::{kind_label, theme::*, widgets::*};
+use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
 use eframe::egui::{self, RichText};
 use egui_plot::{HLine, LineStyle, Plot, Points};
@@ -206,70 +206,17 @@ impl App {
     }
 
     pub fn view_reports(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
-        let records = self
+        // Only the most recent idle run owns the live peak. Earlier records do not store one.
+        let (records, peak) = self
             .state
             .lock()
-            .map(|s| s.results.clone())
+            .map(|state| {
+                (
+                    state.results.clone(),
+                    if state.running { None } else { self.run_peak_c },
+                )
+            })
             .unwrap_or_default();
-
-        card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            section_title(
-                ui,
-                "System Inventory Report",
-                Some("CPU-Z / GPU-Z style · local only"),
-            );
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                let before = self.system_report_format;
-                segmented(
-                    ui,
-                    &mut self.system_report_format,
-                    &[(Format::Text, "Text"), (Format::Json, "JSON")],
-                );
-                if self.system_report_format != before {
-                    match self.system_report_format {
-                        Format::Text if self.system_report_path.ends_with(".json") => {
-                            self.system_report_path =
-                                self.system_report_path.replace(".json", ".txt");
-                        }
-                        Format::Json if self.system_report_path.ends_with(".txt") => {
-                            self.system_report_path =
-                                self.system_report_path.replace(".txt", ".json");
-                        }
-                        _ => {}
-                    }
-                }
-                ui.add_space(8.0);
-                toggle(ui, &mut self.system_report_redact, "Redact serials & paths");
-            });
-            ui.add_space(8.0);
-            text_field(
-                ui,
-                &mut self.system_report_path,
-                "Output path (never overwrites)",
-                f32::INFINITY,
-            );
-            ui.add_space(8.0);
-            if primary_button(ui, "Export System Report", false, 30.0).clicked() {
-                let specs = self.specs.lock().ok().and_then(|held| held.clone());
-                self.message = match specs {
-                    Some(specs) => match system_report::export(
-                        std::path::Path::new(&self.system_report_path),
-                        &specs,
-                        snapshot,
-                        self.system_report_format,
-                        self.system_report_redact,
-                    ) {
-                        Ok(()) => format!("Saved {}", self.system_report_path),
-                        Err(error) => format!("Export failed: {error}"),
-                    },
-                    None => "The specification sheet is still being collected.".into(),
-                };
-            }
-        });
-
-        ui.add_space(10.0);
 
         if records.is_empty() {
             card_frame().show(ui, |ui| {
@@ -289,53 +236,27 @@ impl App {
                         .size(11.0)
                         .color(MUTED),
                     );
-                    ui.add_space(14.0);
+                    if ghost_button(ui, "Open Stress Lab").clicked() {
+                        self.page = Page::Tests;
+                    }
+                    ui.add_space(10.0);
                 });
             });
+            ui.add_space(10.0);
+            self.inventory_export(ui, snapshot);
             return;
         }
 
-        // Session test results export
-        card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            section_title(
-                ui,
-                "Export Session Stress Results",
-                Some("never overwrites"),
-            );
-            ui.add_space(6.0);
-            let before = self.report_format;
-            segmented(
-                ui,
-                &mut self.report_format,
-                &[(Format::Text, "Text"), (Format::Json, "JSON")],
-            );
-            if self.report_format != before {
-                match self.report_format {
-                    Format::Text if self.report == "hardware-hub-report.json" => {
-                        self.report = "hardware-hub-report.txt".into();
-                    }
-                    Format::Json if self.report == "hardware-hub-report.txt" => {
-                        self.report = "hardware-hub-report.json".into();
-                    }
-                    _ => {}
+        section_title(ui, "Latest check", None);
+        let latest = records.len() - 1;
+        self.run_report(ui, latest, &records[latest], peak);
+        if latest > 0 {
+            egui::CollapsingHeader::new(format!("Earlier checks ({latest})")).show(ui, |ui| {
+                for (idx, record) in records[..latest].iter().enumerate().rev() {
+                    self.run_report(ui, idx, record, None);
                 }
-            }
-            ui.add_space(6.0);
-            text_field(ui, &mut self.report, "Report output path", f32::INFINITY);
-            ui.add_space(6.0);
-            if primary_button(ui, "Export Results", false, 30.0).clicked() {
-                self.message = match report::export(
-                    std::path::Path::new(&self.report),
-                    self.report_format,
-                    &records,
-                ) {
-                    Ok(()) => format!("Saved {}", self.report),
-                    Err(e) => format!("Export failed: {e}"),
-                };
-            }
-        });
-
+            });
+        }
         if records.len() >= 2 {
             ui.add_space(10.0);
             card_frame().show(ui, |ui| {
@@ -420,80 +341,179 @@ impl App {
         }
 
         ui.add_space(10.0);
-        for (idx, r) in records.iter().enumerate().rev() {
-            card_frame().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    chip(
-                        ui,
-                        &r.status.to_string().to_uppercase(),
-                        status_color(&r.status),
-                    );
-                    ui.label(
-                        RichText::new(kind_label(r.kind))
-                            .size(12.5)
-                            .strong()
-                            .color(TEXT),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "{:.1}s · {}",
-                                r.elapsed,
-                                timestamp_text(r.timestamp)
-                            ))
-                            .monospace()
-                            .size(10.5)
-                            .color(MUTED),
-                        );
-                    });
-                });
-                ui.add_space(4.0);
-                ui.label(RichText::new(&r.detail).size(11.5).color(TEXT_DIM));
-                ui.label(
-                    RichText::new(config_summary(&r.config))
-                        .monospace()
-                        .size(10.0)
-                        .color(MUTED),
+        // Session test results export
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            section_title(ui, "Export session results", Some("never overwrites"));
+            ui.add_space(6.0);
+            let before = self.report_format;
+            segmented(
+                ui,
+                &mut self.report_format,
+                &[(Format::Text, "Text"), (Format::Json, "JSON")],
+            );
+            if self.report_format != before {
+                match self.report_format {
+                    Format::Text if self.report == "hardware-hub-report.json" => {
+                        self.report = "hardware-hub-report.txt".into();
+                    }
+                    Format::Json if self.report == "hardware-hub-report.txt" => {
+                        self.report = "hardware-hub-report.json".into();
+                    }
+                    _ => {}
+                }
+            }
+            ui.add_space(6.0);
+            text_field(ui, &mut self.report, "Report output path", f32::INFINITY);
+            ui.add_space(6.0);
+            if primary_button(ui, "Export Results", false, 30.0).clicked() {
+                self.message = match report::export(
+                    std::path::Path::new(&self.report),
+                    self.report_format,
+                    &records,
+                ) {
+                    Ok(()) => format!("Saved {}", self.report),
+                    Err(e) => format!("Export failed: {e}"),
+                };
+            }
+        });
+
+        ui.add_space(10.0);
+        self.inventory_export(ui, snapshot);
+    }
+
+    fn run_report(
+        &mut self,
+        ui: &mut egui::Ui,
+        idx: usize,
+        r: &hardware_hub::stress::ResultRecord,
+        peak: Option<f32>,
+    ) {
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                chip(
+                    ui,
+                    &r.status.to_string().to_uppercase(),
+                    status_color(&r.status),
                 );
-                error_details(ui, &r.errors, r.error_count);
-                ui.add_space(4.0);
-                ui.push_id(format!("cert-{idx}"), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        text_field(ui, &mut self.certificate_path, "Run summary path", 320.0);
-                        if ghost_button(ui, "Save Run Summary").clicked() {
-                            self.message = match report::export_certificate(
-                                std::path::Path::new(&self.certificate_path),
-                                r,
-                                self.run_peak_c,
-                            ) {
-                                Ok(()) => format!("Saved {}", self.certificate_path),
-                                Err(e) => format!("Export failed: {e}"),
-                            };
-                        }
-                    });
-                });
-                ui.push_id(idx, |ui| {
-                    egui::CollapsingHeader::new("Evidence & system context").show(ui, |ui| {
-                        ui.label(format!(
-                            "{} · {} logical cores · {:.1} GiB RAM",
-                            r.context.cpu,
-                            r.context.logical_cpus,
-                            gib(r.context.memory_total)
-                        ));
-                        ui.label(format!("OS: {}", r.context.os));
-                        if r.kind == Kind::Disk {
-                            ui.label(format!(
-                                "Directory: {} · cap {} MiB",
-                                r.config.directory.display(),
-                                r.config.disk_write_limit_mib
-                            ));
-                        }
-                    });
+                ui.label(
+                    RichText::new(kind_label(r.kind))
+                        .size(12.5)
+                        .strong()
+                        .color(TEXT),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "{:.1}s · {}",
+                        r.elapsed,
+                        timestamp_text(r.timestamp)
+                    ))
+                    .monospace()
+                    .size(10.5)
+                    .color(MUTED),
+                );
+            });
+            ui.add_space(4.0);
+            ui.label(RichText::new(&r.detail).size(11.5).color(TEXT_DIM));
+            ui.label(
+                RichText::new(config_summary(&r.config))
+                    .monospace()
+                    .size(10.0)
+                    .color(MUTED),
+            );
+            error_details(ui, &r.errors, r.error_count);
+            ui.add_space(4.0);
+            ui.push_id(format!("cert-{idx}"), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    text_field(ui, &mut self.certificate_path, "Run summary path", 320.0);
+                    if ghost_button(ui, "Save Run Summary").clicked() {
+                        self.message = match report::export_certificate(
+                            std::path::Path::new(&self.certificate_path),
+                            r,
+                            peak,
+                        ) {
+                            Ok(()) => format!("Saved {}", self.certificate_path),
+                            Err(e) => format!("Export failed: {e}"),
+                        };
+                    }
                 });
             });
+            ui.push_id(idx, |ui| {
+                egui::CollapsingHeader::new("Evidence & system context").show(ui, |ui| {
+                    ui.label(format!(
+                        "{} · {} logical cores · {:.1} GiB RAM",
+                        r.context.cpu,
+                        r.context.logical_cpus,
+                        gib(r.context.memory_total)
+                    ));
+                    ui.label(format!("OS: {}", r.context.os));
+                    if r.kind == Kind::Disk {
+                        ui.label(format!(
+                            "Directory: {} · cap {} MiB",
+                            r.config.directory.display(),
+                            r.config.disk_write_limit_mib
+                        ));
+                    }
+                });
+            });
+        });
+        ui.add_space(8.0);
+    }
+
+    fn inventory_export(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            section_title(ui, "System inventory report", Some("local export"));
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let before = self.system_report_format;
+                segmented(
+                    ui,
+                    &mut self.system_report_format,
+                    &[(Format::Text, "Text"), (Format::Json, "JSON")],
+                );
+                if self.system_report_format != before {
+                    match self.system_report_format {
+                        Format::Text if self.system_report_path.ends_with(".json") => {
+                            self.system_report_path =
+                                self.system_report_path.replace(".json", ".txt");
+                        }
+                        Format::Json if self.system_report_path.ends_with(".txt") => {
+                            self.system_report_path =
+                                self.system_report_path.replace(".txt", ".json");
+                        }
+                        _ => {}
+                    }
+                }
+                ui.add_space(8.0);
+                toggle(ui, &mut self.system_report_redact, "Redact serials & paths");
+            });
             ui.add_space(8.0);
-        }
+            text_field(
+                ui,
+                &mut self.system_report_path,
+                "Output path (never overwrites)",
+                f32::INFINITY,
+            );
+            ui.add_space(8.0);
+            if primary_button(ui, "Export System Report", false, 30.0).clicked() {
+                let specs = self.specs.lock().ok().and_then(|held| held.clone());
+                self.message = match specs {
+                    Some(specs) => match system_report::export(
+                        std::path::Path::new(&self.system_report_path),
+                        &specs,
+                        snapshot,
+                        self.system_report_format,
+                        self.system_report_redact,
+                    ) {
+                        Ok(()) => format!("Saved {}", self.system_report_path),
+                        Err(error) => format!("Export failed: {error}"),
+                    },
+                    None => "The specification sheet is still being collected.".into(),
+                };
+            }
+        });
     }
 }
 

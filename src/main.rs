@@ -10,7 +10,7 @@ use crate::ui::{
     widgets::*,
     Page,
 };
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 use hardware_hub::{
     alerts::{self, Severity, Threshold},
     frames::FrameSummary,
@@ -80,7 +80,7 @@ fn env_bool(name: &str) -> Option<bool> {
         })
 }
 
-/// Generate a 64x64 RGBA window/taskbar icon at startup: an Obsidian Graphite
+/// Generate a 64x64 RGBA window/taskbar icon at startup: a mint
 /// rounded tile with three telemetry bars, requiring zero external asset files.
 fn app_icon() -> egui::IconData {
     const N: u32 = 64;
@@ -97,9 +97,9 @@ fn app_icon() -> egui::IconData {
             let dy = fy - cy;
             if dx * dx + dy * dy <= radius * radius {
                 let idx = ((y * N + x) * 4) as usize;
-                rgba[idx] = 24;
-                rgba[idx + 1] = 28;
-                rgba[idx + 2] = 36;
+                rgba[idx] = ACCENT.r();
+                rgba[idx + 1] = ACCENT.g();
+                rgba[idx + 2] = ACCENT.b();
                 rgba[idx + 3] = 255;
             }
         }
@@ -117,16 +117,15 @@ fn app_icon() -> egui::IconData {
     };
     let bottom = 50;
     let bar_w = 9;
-    for (i, (height, color)) in [
-        (18u32, (48u8, 209u8, 88u8)),
-        (30, (34, 211, 238)),
-        (22, (47, 129, 247)),
-    ]
-    .iter()
-    .enumerate()
-    {
-        let x = 14 + i as u32 * 12;
-        put(x, bottom - height, bar_w, *height, *color);
+    for (i, height) in [18, 35, 25].into_iter().enumerate() {
+        let x = 14 + i as u32 * 13;
+        put(
+            x,
+            bottom - height,
+            bar_w,
+            height,
+            (ACTION_INK.r(), ACTION_INK.g(), ACTION_INK.b()),
+        );
     }
     egui::IconData {
         rgba,
@@ -212,7 +211,6 @@ pub(crate) struct App {
     pub rate_ema: f64,
     pub shown_progress: f32,
     pub last_page: Page,
-    pub page_enter_at: Instant,
 
     pub kind: Kind,
     pub stress_mode: RunMode,
@@ -383,7 +381,6 @@ impl App {
             rate_ema: 0.0,
             shown_progress: 0.0,
             last_page: start_page,
-            page_enter_at: Instant::now(),
 
             kind: Kind::Cpu,
             stress_mode: parse_run_mode(&settings.stress_mode),
@@ -555,7 +552,6 @@ impl App {
 
         if self.last_page != self.page {
             self.last_page = self.page;
-            self.page_enter_at = Instant::now();
             ctx.request_repaint();
         }
 
@@ -762,10 +758,10 @@ impl App {
             recorder.record(&snapshot, Instant::now());
         }
 
-        // Chrome: Top Toolbar -> Status Bar -> Dual-Rail Navigation -> Central Canvas
+        // Reserve space for the toolbar, status and navigation before the page.
         self.top_toolbar(ctx, &snapshot);
-        self.status_bar(ctx, &snapshot);
-        self.navigation(ctx, &snapshot);
+        self.status_bar(ctx, &snapshot, running);
+        self.navigation(ctx);
 
         let narrow = self.compact_mode || ctx.screen_rect().width() < SECONDARY_NAV_MIN_WIDTH;
         let pad_x = if narrow { 12 } else { 20 };
@@ -781,57 +777,54 @@ impl App {
             ..Default::default()
         };
 
-        let enter = if motion_enabled(ctx) {
-            (self.page_enter_at.elapsed().as_secs_f32() / MOTION_SLOW).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        if enter < 1.0 {
-            ctx.request_repaint();
-        }
-        let eased = 1.0 - (1.0 - enter).powi(3);
-        let slide = (1.0 - eased) * 8.0;
-        let fade = |c: Color32| {
-            let a = (c.a() as f32 * (0.35 + 0.65 * eased))
-                .round()
-                .clamp(0.0, 255.0) as u8;
-            Color32::from_rgba_premultiplied(c.r(), c.g(), c.b(), a)
-        };
-
+        let inline_nav = narrow || !self.sidebar_open;
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-            // Compact header when secondary tree sidebar is hidden
-            if narrow || !self.sidebar_open {
-                self.compact_subtabs(ui);
+            if inline_nav {
+                self.workspace_tabs(ui);
+                ui.add_space(6.0);
             }
             ui.horizontal(|ui| {
-                ui.add_space(slide);
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(self.page.group())
-                            .size(TYPE_OVERLINE)
-                            .strong()
-                            .color(fade(ACCENT)),
-                    );
-                    ui.label(
-                        RichText::new(self.page.title())
-                            .size(if narrow { 18.0 } else { TYPE_TITLE })
-                            .strong()
-                            .color(fade(TEXT)),
-                    );
-                    if !narrow {
-                        ui.label(
-                            RichText::new(self.page.subtitle())
-                                .size(TYPE_SUBTITLE)
-                                .color(fade(MUTED)),
-                        );
-                    }
-                });
+                ui.heading(
+                    RichText::new(self.page.title())
+                        .size(if narrow { 22.0 } else { TYPE_TITLE })
+                        .strong()
+                        .color(TEXT),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let pages = self.page.workspace().pages();
+                    if inline_nav && pages.len() == 2 {
+                        let other = if self.page == pages[0] {
+                            pages[1]
+                        } else {
+                            pages[0]
+                        };
+                        if ghost_button(ui, other.nav_label()).clicked() {
+                            self.page = other;
+                        }
+                    } else if inline_nav && pages.len() > 1 {
+                        ui.menu_button("Pages", |ui| {
+                            for &page in pages {
+                                if ui
+                                    .selectable_label(self.page == page, page.nav_label())
+                                    .clicked()
+                                {
+                                    self.page = page;
+                                    ui.close_menu();
+                                }
+                            }
+                        });
+                    }
+                    if self.page == Page::Overview
+                        && !inline_nav
+                        && ghost_button(ui, "Open Stress Lab").clicked()
+                    {
+                        self.page = Page::Tests;
+                    }
                     if matches!(
                         self.page,
                         Page::Details | Page::Motherboard | Page::Bluetooth
                     ) {
-                        let ready = self.specs.lock().map(|s| s.is_some()).unwrap_or(false);
+                        let ready = self.specs.lock().is_ok_and(|s| s.is_some());
                         let refreshed = self.specs_refreshed.load(Ordering::Relaxed);
                         let label = if !ready {
                             "WAITING"
@@ -846,12 +839,17 @@ impl App {
                     }
                 });
             });
-            ui.add_space(if narrow { 8.0 } else { 12.0 });
-            page_rule(ui);
-            ui.add_space(if narrow { 8.0 } else { 12.0 });
+            if !narrow {
+                ui.label(
+                    RichText::new(self.page.subtitle())
+                        .size(TYPE_SUBTITLE)
+                        .color(MUTED),
+                );
+            }
+            ui.add_space(if narrow { 5.0 } else { 12.0 });
 
             if self.page == Page::Tests {
-                self.stress_action(ui, &snapshot, running, narrow);
+                self.stress_toolbar(ui, &snapshot, running);
                 ui.add_space(8.0);
             }
 
@@ -879,7 +877,11 @@ impl App {
                     }
                     ui.add_space(22.0);
                 });
-            scroll_fade(ui, page_scroll.inner_rect, BG);
+            if page_scroll.state.offset.y + page_scroll.inner_rect.height() + 1.0
+                < page_scroll.content_size.y
+            {
+                scroll_fade(ui, page_scroll.inner_rect, BG);
+            }
         });
 
         // Translucent Floating Monitor HUD (separate always-on-top viewport)
@@ -1238,6 +1240,67 @@ mod tests {
         assert_eq!(app.page, Page::Thermal);
         assert_eq!(app.selected_temp_key, "TZ01");
         assert!(!app.show_palette);
+    }
+
+    #[test]
+    fn dashboard_navigation_opens_settings_without_starting_a_check() {
+        fn text_center(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| text_center(s, label)),
+                egui::Shape::Text(t) if t.galley.job.text == label => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            }
+        }
+        for (width, compact, destination) in
+            [(400.0, true, "Stress"), (1120.0, false, "Open Stress Lab")]
+        {
+            let ctx = egui::Context::default();
+            install_theme(&ctx);
+            let mut app = App::from_settings(Settings::default(), compact);
+            app.dark_titlebar_ticks = 3;
+            app.show_widget = false;
+            app.page = Page::Overview;
+            let mut frame = |events| {
+                ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 520.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ctx| app.render(ctx),
+                )
+            };
+            let _ = frame(vec![]);
+            let output = frame(vec![]);
+            let pos = output
+                .shapes
+                .iter()
+                .find_map(|s| text_center(&s.shape, destination))
+                .unwrap();
+            for pressed in [true, false] {
+                let _ = frame(vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]);
+            }
+            let output = frame(vec![]);
+            assert!(output
+                .shapes
+                .iter()
+                .any(|s| text_center(&s.shape, "Start stability check").is_some()));
+            assert_eq!(app.page, Page::Tests);
+            assert!(!app.state.lock().unwrap().running);
+        }
     }
 
     #[test]

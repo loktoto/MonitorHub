@@ -10,7 +10,7 @@
 use crate::ui::{theme::*, Page, Workspace};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
 use hardware_hub::{
-    history::History,
+    history::{History, Sample},
     specs::{DriverSpec, MemoryProfile},
     stress::{Config, ErrorDetail, Kind, RunMode},
     telemetry::{Fan, Process, Snapshot, Temperature},
@@ -69,7 +69,7 @@ pub fn primary_button(
     full_width: bool,
     height: f32,
 ) -> egui::Response {
-    let mut button = egui::Button::new(RichText::new(text).size(12.5).strong().color(ACTION_INK))
+    let mut button = egui::Button::new(RichText::new(text).heading().size(13.0).color(ACTION_INK))
         .fill(ACCENT)
         .corner_radius(CornerRadius::same(8));
     if full_width {
@@ -101,7 +101,7 @@ pub fn danger_button(
 
 pub fn ghost_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(RichText::new(text).size(11.0).color(TEXT_DIM))
+        egui::Button::new(RichText::new(text).size(12.0).color(TEXT_DIM))
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::new(1.0_f32, BORDER))
             .corner_radius(CornerRadius::same(7)),
@@ -415,7 +415,7 @@ pub fn collapsible_header(
     ui.horizontal(|ui| {
         toggled |= chevron(ui, open).clicked();
         let title_r = ui.add(
-            egui::Label::new(RichText::new(title).size(12.5).strong().color(TEXT))
+            egui::Label::new(RichText::new(title).heading().size(15.0).color(TEXT))
                 .sense(egui::Sense::click()),
         );
         toggled |= title_r.clicked();
@@ -435,7 +435,7 @@ pub fn collapsible_header(
 
 pub fn section_title(ui: &mut egui::Ui, title: &str, hint: Option<&str>) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).size(12.5).strong().color(TEXT));
+        ui.label(RichText::new(title).heading().size(15.0).color(TEXT));
         if let Some(hint) = hint {
             ui.label(RichText::new(hint).size(10.5).color(MUTED));
         }
@@ -451,31 +451,6 @@ pub fn page_rule(ui: &mut egui::Ui) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), egui::Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::ZERO, HAIRLINE);
-}
-
-pub fn callout(ui: &mut egui::Ui, tone: Color32, title: &str, body: &str) {
-    let frame = egui::Frame {
-        fill: tint_alpha(tone, 20),
-        stroke: Stroke::new(1.0_f32, tint_alpha(tone, 72)),
-        corner_radius: CornerRadius::same(9),
-        inner_margin: egui::Margin {
-            left: 14,
-            right: 12,
-            top: 9,
-            bottom: 9,
-        },
-        ..Default::default()
-    };
-    let response = frame.show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(RichText::new(title).size(11.5).strong().color(TEXT));
-        ui.label(RichText::new(body).size(10.5).color(TEXT_DIM));
-    });
-    let bar = Rect::from_min_size(
-        response.response.rect.left_top() + Vec2::new(4.0, 9.0),
-        Vec2::new(2.5, (response.response.rect.height() - 18.0).max(8.0)),
-    );
-    ui.painter().rect_filled(bar, CornerRadius::same(2), tone);
 }
 
 pub fn bar(ui: &mut egui::Ui, id: &str, fraction: f32, color: Color32, height: f32) {
@@ -1215,7 +1190,7 @@ pub fn sensor_table(
         let right = header.right() - pin_w;
         if ui.is_rect_visible(header) {
             let painter = ui.painter();
-            let font = egui::FontId::proportional(9.5);
+            let font = egui::FontId::proportional(10.0);
             painter.text(
                 Pos2::new(header.left() + 6.0, header.center().y),
                 egui::Align2::LEFT_CENTER,
@@ -1282,36 +1257,24 @@ pub fn sensor_table(
                 Rect::from_min_max(Pos2::new(rect.right() - pin_w, rect.top()), rect.max);
             let label_rect =
                 Rect::from_min_max(rect.min, Pos2::new(pin_rect.left(), rect.bottom()));
+            let can_plot = row.unit == "°C";
+            let can_pin = can_plot || row.unit == "RPM";
             let response = ui.interact(
                 label_rect,
                 ui.make_persistent_id((row.key, "plot")),
-                egui::Sense::click(),
+                if can_plot {
+                    egui::Sense::click()
+                } else {
+                    egui::Sense::hover()
+                },
             );
-            let pin = ui.interact(
-                pin_rect,
-                ui.make_persistent_id((row.key, "pin")),
-                egui::Sense::click(),
-            );
-            let pin_label = if is_pinned {
-                "Unpin from HUD"
-            } else {
-                "Pin to HUD"
-            };
-            pin.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::WidgetType::Checkbox,
-                    ui.is_enabled(),
-                    is_pinned,
-                    format!("{pin_label}: {}", row.label),
-                )
-            });
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), row.label)
-            });
-            if pin.clicked() {
-                outcome.toggled_pin = Some(row.key.to_owned());
-            } else if response.clicked() {
-                outcome.clicked_key = Some(row.key.to_owned());
+            if can_plot {
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), row.label)
+                });
+                if response.clicked() {
+                    outcome.clicked_key = Some(row.key.to_owned());
+                }
             }
 
             let painter = ui.painter();
@@ -1337,7 +1300,7 @@ pub fn sensor_table(
             let label_galley = elided(
                 ui,
                 row.label,
-                11.5,
+                12.0,
                 if is_selected { TEXT } else { TEXT_DIM },
                 if pro_density && !row.source.is_empty() {
                     (label_max_w - 46.0).max(56.0)
@@ -1420,16 +1383,45 @@ pub fn sensor_table(
                 }
             }
 
-            // Pin icon (dot / ring) on far right
-            let pin_c = pin_rect.center();
-            if is_pinned {
-                painter.circle_filled(pin_c, 3.6, ACCENT);
-                painter.circle_stroke(pin_c, 5.5, Stroke::new(1.0_f32, tint_alpha(ACCENT, 130)));
-            } else if pin.hovered() || pin.has_focus() || response.hovered() {
-                painter.circle_stroke(pin_c, 3.6, Stroke::new(1.2_f32, MUTED));
+            if can_pin {
+                let pin = ui.interact(
+                    pin_rect,
+                    ui.make_persistent_id((row.key, "pin")),
+                    egui::Sense::click(),
+                );
+                let label = if is_pinned {
+                    "Unpin from floating monitor"
+                } else {
+                    "Pin to floating monitor"
+                };
+                pin.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::WidgetType::Checkbox,
+                        ui.is_enabled(),
+                        is_pinned,
+                        format!("{label}: {}", row.label),
+                    )
+                });
+                if pin.clicked() {
+                    outcome.toggled_pin = Some(row.key.to_owned());
+                }
+                let center = pin_rect.center();
+                let color = if is_pinned || pin.hovered() || pin.has_focus() {
+                    ACCENT
+                } else {
+                    MUTED
+                };
+                let stroke = Stroke::new(1.2_f32, color);
+                let cap = Rect::from_center_size(center - Vec2::new(0.0, 2.5), Vec2::new(5.0, 5.0));
+                if is_pinned {
+                    painter.rect_filled(cap, 1.0, color);
+                }
+                painter.rect_stroke(cap, 1.0, stroke, egui::StrokeKind::Middle);
+                painter.hline(center.x - 4.0..=center.x + 4.0, center.y, stroke);
+                painter.vline(center.x, center.y..=center.y + 5.0, stroke);
+                pin.on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(label);
             }
-            pin.on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(pin_label);
 
             if index + 1 < rows.len() {
                 painter.hline(
@@ -1438,7 +1430,7 @@ pub fn sensor_table(
                     Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 10)),
                 );
             }
-            if response.hovered() {
+            if can_plot && response.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             response.on_hover_ui(|ui| {
@@ -1815,23 +1807,93 @@ pub fn process_table(ui: &mut egui::Ui, processes: &[&Process]) {
 }
 
 // ---------------------------------------------------------------- stress & telemetry charts
+pub fn hottest_reading(snapshot: &Snapshot) -> Option<(&Temperature, f32)> {
+    snapshot
+        .temperatures
+        .iter()
+        .filter_map(|sensor| {
+            sensor
+                .celsius
+                .filter(|t| t.is_finite())
+                .map(|t| (sensor, t))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+pub fn hottest_sample(sample: &Sample) -> Option<f64> {
+    sample
+        .temperatures
+        .iter()
+        .filter_map(|(_, value)| *value)
+        .filter(|v| v.is_finite())
+        .max_by(f64::total_cmp)
+}
+
+/// Draw retained samples at their collection times. Missing values and long pauses break both the line and its fill.
+pub fn history_trace(
+    painter: &egui::Painter,
+    rect: Rect,
+    history: &History,
+    gap: std::time::Duration,
+    (low, high): (f64, f64),
+    color: Color32,
+    read: fn(&Sample) -> Option<f64>,
+) {
+    let mut samples = history.samples();
+    let Some(first) = samples.next() else { return };
+    let last = samples.last().unwrap_or(first);
+    let span = last.at.duration_since(first.at).as_secs_f64();
+    let mut previous: Option<(std::time::Instant, egui::Pos2)> = None;
+    let mut fill = egui::Mesh::default();
+    let fill_layer = painter.add(egui::Shape::Noop);
+    let baseline = tint_alpha(color, 3);
+    let tint = tint_alpha(color, 84);
+    for sample in history.samples() {
+        let value = read(sample);
+        let Some(value) = value.filter(|v| v.is_finite()) else {
+            previous = None;
+            continue;
+        };
+        let x = if span > 0.0 {
+            sample.at.duration_since(first.at).as_secs_f64() / span
+        } else {
+            1.0
+        };
+        let point = egui::pos2(
+            rect.left() + rect.width() * x as f32,
+            rect.bottom() - rect.height() * ((value - low) / (high - low)).clamp(0.0, 1.0) as f32,
+        );
+        if let Some((_, prev)) = previous.filter(|(at, _)| sample.at.duration_since(*at) < gap) {
+            let base = fill.vertices.len() as u32;
+            fill.colored_vertex(prev, tint);
+            fill.colored_vertex(point, tint);
+            fill.colored_vertex(egui::pos2(prev.x, rect.bottom()), baseline);
+            fill.colored_vertex(egui::pos2(point.x, rect.bottom()), baseline);
+            fill.add_triangle(base, base + 1, base + 2);
+            fill.add_triangle(base + 1, base + 3, base + 2);
+            painter.line_segment([prev, point], egui::Stroke::new(1.8_f32, color));
+        } else {
+            painter.circle_filled(point, 1.3, color);
+        }
+        if sample.at == last.at {
+            painter.circle_filled(point, 5.5, tint_alpha(color, 48));
+            painter.circle_filled(point, 2.5, color);
+        }
+        previous = Some((sample.at, point));
+    }
+    if !fill.indices.is_empty() {
+        painter.set(fill_layer, egui::Shape::mesh(fill));
+    }
+}
+
 pub fn mini_temperature_graph(
     ui: &mut egui::Ui,
     history: &History,
+    gap: std::time::Duration,
     limit_c: Option<f32>,
     height: f32,
 ) {
-    let values: Vec<f64> = history
-        .samples()
-        .map(|sample| {
-            sample
-                .temperatures
-                .iter()
-                .filter_map(|(_, v)| *v)
-                .fold(f64::NEG_INFINITY, f64::max)
-        })
-        .filter(|v| v.is_finite())
-        .collect();
+    let values: Vec<f64> = history.samples().filter_map(hottest_sample).collect();
     let (rect, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), height),
         egui::Sense::hover(),
@@ -1847,7 +1909,7 @@ pub fn mini_temperature_graph(
         Stroke::new(1.0_f32, BORDER),
         egui::StrokeKind::Inside,
     );
-    if values.len() < 2 {
+    if values.is_empty() {
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
@@ -1899,17 +1961,19 @@ pub fn mini_temperature_graph(
         );
     }
 
-    let points: Vec<Pos2> = values
-        .iter()
-        .enumerate()
-        .map(|(i, v)| {
-            let x = rect.left() + pad_x + inner_w * i as f32 / (values.len() - 1) as f32;
-            Pos2::new(x, y_for(*v))
-        })
-        .collect();
-    for pair in points.windows(2) {
-        painter.line_segment([pair[0], pair[1]], Stroke::new(2.0_f32, CYAN));
-    }
+    let graph = Rect::from_min_size(
+        rect.min + Vec2::new(pad_x, pad_top),
+        Vec2::new(inner_w, inner_h),
+    );
+    history_trace(
+        painter,
+        graph,
+        history,
+        gap,
+        (min, min + span),
+        CYAN,
+        hottest_sample,
+    );
     let cur_max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     painter.text(
         rect.left_top() + Vec2::new(9.0, 5.0),
@@ -2298,6 +2362,47 @@ pub fn core_grid_layout(count: usize, width: f32, compact: bool) -> (usize, f32,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trace_leaves_missing_readings_and_collection_pauses_blank() {
+        use std::time::{Duration, Instant};
+        let mut history = History::default();
+        let start = Instant::now();
+        for (second, value) in [(0, 20.0), (1, 30.0), (2, f32::NAN), (3, 45.0), (10, 50.0)] {
+            let at = start + Duration::from_secs(second);
+            history.record(
+                &Snapshot {
+                    ready: true,
+                    updated_at: Some(at),
+                    cores: vec![value],
+                    cpu_usage: value,
+                    ..Default::default()
+                },
+                at,
+            );
+        }
+        let ctx = egui::Context::default();
+        let output = ctx.run(Default::default(), |ctx| {
+            history_trace(
+                &ctx.debug_painter(),
+                Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0)),
+                &history,
+                Duration::from_secs(3),
+                (0.0, 100.0),
+                CYAN,
+                |sample| sample.cpu,
+            );
+        });
+        let lines: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::LineSegment { points, .. } => Some(*points),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lines, vec![[Pos2::new(0.0, 80.0), Pos2::new(10.0, 70.0)]]);
+    }
 
     #[test]
     fn liquid_core_grid_scales_from_4_to_128_threads() {

@@ -1,10 +1,10 @@
 //! Modular UI layer for Hardware Hub v2.
 //!
 //! Organized by functional purpose:
-//! - `theme`: Obsidian Graphite tokens, semantic palette, formatters, dark titlebar
+//! - `theme`: Hardware Hub tokens, semantic palette, formatters, dark titlebar
 //! - `widgets`: Liquid-fill CPU tiles, multi-DIMM visualizer, HWMonitor range bars,
 //!   circular gauges, virtualized tables, and accessible status chips
-//! - `shell`: Compact/Expanded window modes, Slack dual-rail nav, Ctrl+K palette,
+//! - `shell`: Compact/Expanded window modes, responsive navigation, Ctrl+K palette,
 //!   top toolbar, status bar, and Floating Monitor HUD
 //! - `monitor`: Modern HWMonitor live sensor tree + slide-in trend inspector
 //! - `hardware`: CPU-Z / GPU-Z / CrystalDiskInfo deep hardware inspection views
@@ -21,7 +21,7 @@ pub mod widgets;
 
 use hardware_hub::stress::Kind;
 
-/// Four top-level Slack-rail workspaces so navigation never overflows.
+/// Shared destinations for the sidebar and compact workspace tabs.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Workspace {
     Monitor,
@@ -40,8 +40,8 @@ impl Workspace {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Monitor => "Live Monitor",
-            Self::Hardware => "Hardware Dive",
+            Self::Monitor => "Monitoring",
+            Self::Hardware => "Hardware",
             Self::Stress => "Stress Lab",
             Self::Diagnostics => "Diagnostics",
         }
@@ -52,7 +52,7 @@ impl Workspace {
             Self::Monitor => "Monitor",
             Self::Hardware => "Hardware",
             Self::Stress => "Stress",
-            Self::Diagnostics => "Reports",
+            Self::Diagnostics => "Tools",
         }
     }
 
@@ -162,7 +162,7 @@ impl Page {
 
     pub fn nav_label(self) -> &'static str {
         match self {
-            Self::Overview => "All Sensors",
+            Self::Overview => "Overview",
             Self::Thermal => "Thermals & Alerts",
             Self::Details => "System Summary",
             Self::Cpu => "Processor (CPU)",
@@ -175,25 +175,16 @@ impl Page {
             Self::Bluetooth => "Bluetooth",
             Self::Processes => "Processes",
             Self::Frames => "Frame Analysis",
-            Self::Tests => "Stress Cockpit",
+            Self::Tests => "Stability checks",
             Self::Reports => "Reports & Compare",
         }
     }
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Overview => "Live Monitor",
+            Self::Overview => "System overview",
             Self::Tests => "Stress Lab",
             _ => self.label(),
-        }
-    }
-
-    pub fn group(self) -> &'static str {
-        match self.workspace() {
-            Workspace::Monitor => "LIVE MONITOR",
-            Workspace::Hardware => "HARDWARE DIVE",
-            Workspace::Stress => "STRESS LAB",
-            Workspace::Diagnostics => "DIAGNOSTICS & REPORTS",
         }
     }
 
@@ -219,21 +210,35 @@ impl Page {
 
     pub fn subtitle(self) -> &'static str {
         match self {
-            Self::Overview => "HWMonitor-style live telemetry, liquid core load and click-to-plot sensor tree.",
-            Self::Cpu => "CPU-Z style processor identity, liquid core topology, caches and stability check.",
-            Self::Gpu => "GPU-Z style adapters, driver versions, wgpu device limits and compute check.",
-            Self::Memory => "Live RAM usage, scalable DIMM slot visualizer and MemTest-style pattern check.",
-            Self::Storage => "CrystalDiskInfo-style drive health, volumes, I/O counters and SMART import.",
-            Self::Thermal => "Thermal sensors, multi-series history graph, CSV export and advisory alerts.",
-            Self::Motherboard => "Mainboard, BIOS/UEFI firmware, EDID displays and physical network adapters.",
-            Self::Drivers => "Virtualized read-only inventory of installed hardware drivers.",
-            Self::Network => "Per-interface OS traffic counters and optional TCP reachability diagnostic.",
-            Self::Bluetooth => "Read-only Bluetooth controller state and connected device inventory.",
-            Self::Details => "Complete specification sheet collected from local read-only OS sources.",
-            Self::Processes => "Virtualized live process list sorted by CPU or memory usage.",
+            Self::Overview => {
+                "Select a reading to inspect its hardware or explore a sensor over time."
+            }
+            Self::Cpu => "Inspect processor clocks, core activity and stability.",
+            Self::Gpu => "Inspect graphics adapters, driver details and compute capabilities.",
+            Self::Memory => "Inspect installed memory, usage and pattern checks.",
+            Self::Storage => "Inspect drive health, volume capacity and read/write performance.",
+            Self::Thermal => {
+                "Thermal sensors, multi-series history graph, CSV export and advisory alerts."
+            }
+            Self::Motherboard => {
+                "Mainboard, BIOS/UEFI firmware, EDID displays and physical network adapters."
+            }
+            Self::Drivers => "Inspect installed drivers by device class and provider.",
+            Self::Network => {
+                "Per-interface OS traffic counters and optional TCP reachability diagnostic."
+            }
+            Self::Bluetooth => {
+                "Read-only Bluetooth controller state and connected device inventory."
+            }
+            Self::Details => {
+                "Complete specification sheet collected from local read-only OS sources."
+            }
+            Self::Processes => "Find the processes using the most CPU or memory.",
             Self::Frames => "Offline PresentMon CSV frame-pacing analyzer (Avg FPS, 1% Low, P99).",
-            Self::Tests => "Timed (5m–24h), Continuous, or Pass-Count stability verification with live thermal supervision.",
-            Self::Reports => "Export system inventory, run summaries, and compare session checks side by side.",
+            Self::Tests => "Choose a workload and a stopping condition, then start your check.",
+            Self::Reports => {
+                "Export system inventory, run summaries, and compare session checks side by side."
+            }
         }
     }
 
@@ -257,7 +262,8 @@ impl Page {
             "details" | "system summary" => Page::Details,
             "processes" => Page::Processes,
             "frames" | "frame analysis" => Page::Frames,
-            "tests" | "stress tests" | "stress" | "stress lab" | "stress cockpit" => Page::Tests,
+            "tests" | "stress tests" | "stress" | "stress lab" | "stress cockpit"
+            | "stability checks" => Page::Tests,
             "reports" | "reports & compare" => Page::Reports,
             _ => return None,
         })

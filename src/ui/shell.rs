@@ -1,14 +1,10 @@
-//! Application shell: Compact HWMonitor vs Expanded Workspace window modes,
-//! Slack-inspired dual-rail navigation (52px Icon Rail + collapsible 192px
-//! channel tree), top toolbar (`Ctrl+K` quick jump, `Simple | Pro` density,
-//! `LIVE` status), status bar, `Ctrl+K` Command Palette, Help Modal, and
-//! sleek Floating Monitor HUD.
+//! Responsive navigation, status, quick search, shortcuts and floating monitor.
 
 use crate::ui::{kind_label, theme::*, widgets::*, Page, Workspace, STRESS_KINDS};
 use crate::App;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
 use hardware_hub::{stress::Kind, telemetry::Snapshot};
-use std::{sync::atomic::Ordering, time::Duration};
+use std::time::Duration;
 
 pub const COMPACT_SIZE: [f32; 2] = [450.0, 680.0];
 pub const MIN_WINDOW_SIZE: [f32; 2] = [400.0, 400.0];
@@ -140,184 +136,113 @@ impl App {
         self.palette_index = 0;
     }
 
-    /// Top sleek workspace toolbar: Compact/Expanded toggle, `Ctrl+K` quick jump,
-    /// `Simple | Pro` density switch, Floating HUD toggle, and `LIVE` badge.
     pub fn top_toolbar(&mut self, ctx: &egui::Context, s: &Snapshot) {
-        let frame = egui::Frame {
-            fill: PANEL,
-            stroke: Stroke::NONE,
-            inner_margin: egui::Margin {
-                left: 12,
-                right: 12,
-                top: 7,
-                bottom: 7,
-            },
-            ..Default::default()
-        };
+        let compact = self.compact_mode || ctx.screen_rect().width() < SECONDARY_NAV_MIN_WIDTH;
+        let frame = egui::Frame::NONE
+            .fill(PANEL)
+            .inner_margin(egui::Margin::symmetric(12, 7));
         egui::TopBottomPanel::top("top-toolbar")
             .frame(frame)
             .show(ctx, |ui| {
-                let rect = ui.max_rect();
-                ui.painter()
-                    .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0_f32, BORDER));
-                let narrow = self.compact_mode || ui.available_width() < 640.0;
                 ui.horizontal(|ui| {
-                    // App brand + dynamic version from Cargo.toml
-                    if narrow {
-                        ui.label(
-                            RichText::new("Hardware Hub")
-                                .size(12.5)
-                                .strong()
-                                .color(TEXT),
+                    ui.spacing_mut().item_spacing.x = if compact { 6.0 } else { 10.0 };
+                    let (mark, _) = ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover());
+                    ui.painter().rect_filled(mark, 7.0, ACCENT);
+                    for (i, height) in [8.0, 15.0, 11.0].into_iter().enumerate() {
+                        let bottom = mark.left_bottom() + Vec2::new(6.0 + 5.0 * i as f32, -5.0);
+                        ui.painter().rect_filled(
+                            Rect::from_min_size(
+                                bottom - Vec2::new(0.0, height),
+                                Vec2::new(3.0, height),
+                            ),
+                            1.0,
+                            ACTION_INK,
                         );
-                        mono_badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), MUTED);
-                    } else {
-                        // Toggle secondary tree sidebar
-                        let tree_btn = egui::Button::new(
-                            RichText::new(if self.sidebar_open { "<" } else { ">" })
-                                .monospace()
-                                .size(12.0)
-                                .strong()
-                                .color(TEXT_DIM),
-                        )
-                        .fill(INPUT)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(CornerRadius::same(6))
-                        .min_size(Vec2::new(26.0, 24.0));
-                        if ctx.screen_rect().width() >= SECONDARY_NAV_MIN_WIDTH {
-                            if ui
-                                .add(tree_btn)
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text("Toggle channel sidebar")
-                                .clicked()
-                            {
-                                self.sidebar_open = !self.sidebar_open;
-                            }
-                            ui.add_space(4.0);
-                        }
-                        ui.label(
-                            RichText::new("Hardware Hub")
-                                .size(13.0)
-                                .strong()
-                                .color(TEXT),
-                        );
-                        mono_badge(ui, concat!("v", env!("CARGO_PKG_VERSION")), MUTED);
                     }
-
-                    if !narrow {
-                        ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Hardware Hub")
+                            .family(display_font())
+                            .size(if compact { 14.0 } else { 16.0 })
+                            .strong()
+                            .color(TEXT),
+                    )
+                    .on_hover_text(concat!("Hardware Hub v", env!("CARGO_PKG_VERSION")));
+                    if !compact {
+                        let age = s.updated_at.map(|at| at.elapsed().as_secs_f32());
+                        let (label, tone) = match age {
+                            Some(age) if s.ready && age >= self.stale_secs() => ("STALE", AMBER),
+                            Some(_) if s.ready => ("LIVE", GREEN),
+                            _ => ("WAITING", MUTED),
+                        };
+                        pill(ui, label, tone);
                     }
-                    // Ctrl+K Quick-Jump pill button
-                    let jump_w = if narrow { 52.0 } else { 220.0 };
-                    let jump_text = if narrow {
-                        "Jump…"
-                    } else {
-                        "Jump to page or sensor…"
-                    };
-                    let jump_btn =
-                        egui::Button::new(RichText::new(jump_text).size(11.0).color(MUTED))
-                            .fill(INPUT)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .corner_radius(CornerRadius::same(7))
-                            .min_size(Vec2::new(jump_w, 24.0));
-                    if ui
-                        .add(jump_btn)
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(format!("Open Quick Jump ({JUMP_SHORTCUT})"))
-                        .clicked()
-                    {
-                        self.open_palette();
-                    }
-
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Live status pill
-                        if s.ready {
-                            let stale_after = self.stale_secs();
-                            let (color, text) =
-                                match s.updated_at.map(|t| t.elapsed().as_secs_f32()) {
-                                    Some(age) if age >= stale_after => (AMBER, "STALE"),
-                                    Some(_) => (GREEN, "LIVE"),
-                                    None => (MUTED, "WAIT"),
-                                };
-                            pill(ui, text, color);
-                        } else {
-                            pill(ui, "INIT", MUTED);
-                        }
-
-                        // Compact HWMonitor Mode <-> Expanded Workspace toggle
-                        let mode_lbl = if self.compact_mode {
+                        ui.menu_button("View", |ui| {
+                            ui.checkbox(&mut self.show_widget, "Floating monitor");
+                            ui.checkbox(&mut self.pro_density, "Dense overview");
+                            if !compact {
+                                ui.checkbox(&mut self.sidebar_open, "Show sidebar");
+                            }
+                            if ui
+                                .checkbox(&mut self.reduce_motion, "Reduce motion")
+                                .changed()
+                            {
+                                set_reduce_motion(ui.ctx(), self.reduce_motion);
+                            }
+                            ui.separator();
+                            if ui.button("Keyboard shortcuts").clicked() {
+                                self.show_help = true;
+                                ui.close_menu();
+                            }
+                        });
+                        let mode = if self.compact_mode {
                             "Expand"
                         } else {
                             "Compact"
                         };
-                        let mode_btn =
-                            egui::Button::new(RichText::new(mode_lbl).size(11.0).color(TEXT_DIM))
-                                .fill(if self.compact_mode {
-                                    ACCENT_SOFT
-                                } else {
-                                    INPUT
-                                })
-                                .stroke(Stroke::new(
-                                    1.0_f32,
-                                    if self.compact_mode { ACCENT } else { BORDER },
-                                ))
-                                .corner_radius(CornerRadius::same(7))
-                                .min_size(Vec2::new(0.0, 24.0));
-                        if ui
-                            .add(mode_btn)
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("Switch between Compact and Expanded window modes")
-                            .clicked()
-                        {
+                        if ghost_button(ui, mode).clicked() {
                             self.toggle_compact_mode(ctx);
                         }
-
-                        if !narrow {
-                            // Floating HUD toggle
-                            let hud_btn = egui::Button::new(
-                                RichText::new(if self.show_widget { "HUD ON" } else { "HUD" })
-                                    .size(11.0)
-                                    .color(if self.show_widget { GREEN } else { TEXT_DIM }),
+                        if !compact {
+                            if ghost_button(
+                                ui,
+                                if self.show_widget {
+                                    "Hide HUD"
+                                } else {
+                                    "Show HUD"
+                                },
                             )
-                            .fill(if self.show_widget {
-                                tint_alpha(GREEN, 30)
-                            } else {
-                                INPUT
-                            })
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                if self.show_widget { GREEN } else { BORDER },
-                            ))
-                            .corner_radius(CornerRadius::same(7))
-                            .min_size(Vec2::new(0.0, 24.0));
-                            if ui
-                                .add(hud_btn)
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text("Toggle always-on-top Floating Monitor HUD")
-                                .clicked()
+                            .on_hover_text("Toggle the always-on-top floating monitor")
+                            .clicked()
                             {
                                 self.show_widget = !self.show_widget;
                             }
-
-                            // Simple | Pro density toggle
-                            segmented(
-                                ui,
-                                &mut self.pro_density,
-                                &[(false, "Simple"), (true, "Pro")],
-                            );
+                            if self.page == Page::Overview && ctx.screen_rect().width() >= 930.0 {
+                                segmented(
+                                    ui,
+                                    &mut self.pro_density,
+                                    &[(false, "Standard"), (true, "Dense")],
+                                );
+                            }
+                        }
+                        let search = if compact {
+                            "Search".to_owned()
                         } else {
-                            ui.menu_button("Menu", |ui| {
-                                ui.checkbox(&mut self.show_widget, "Floating HUD");
-                                ui.checkbox(&mut self.pro_density, "Pro sensor table");
-                                if ui
-                                    .checkbox(&mut self.reduce_motion, "Reduce motion")
-                                    .changed()
-                                {
-                                    set_reduce_motion(ui.ctx(), self.reduce_motion);
-                                }
-                            })
-                            .response
-                            .on_hover_text("Monitor options");
+                            format!("Search hardware…     {JUMP_SHORTCUT}")
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(search).size(12.0).color(TEXT_DIM))
+                                    .fill(INPUT)
+                                    .stroke(Stroke::new(1.0_f32, BORDER))
+                                    .corner_radius(7.0),
+                            )
+                            .on_hover_text(format!(
+                                "Search pages, sensors and checks ({JUMP_SHORTCUT})"
+                            ))
+                            .clicked()
+                        {
+                            self.open_palette();
                         }
                     });
                 });
@@ -338,309 +263,174 @@ impl App {
         }
     }
 
-    /// Slack-inspired Dual-Rail Navigation:
-    /// 1. Permanent 54px Icon Rail with 4 workspaces (Monitor / Hardware / Stress / Diagnostics)
-    /// 2. Collapsible 190px Channel Tree showing only the active workspace's sub-pages
-    pub fn navigation(&mut self, ctx: &egui::Context, s: &Snapshot) {
-        let running = self.state.lock().map(|st| st.running).unwrap_or(false);
-        let screen_w = ctx.screen_rect().width();
-
-        // Rail 1: 54px Primary Workspace Icon Rail (always visible, never clips)
-        let rail_frame = egui::Frame {
-            fill: RAIL,
-            stroke: Stroke::NONE,
-            inner_margin: egui::Margin {
-                left: 6,
-                right: 6,
-                top: 10,
-                bottom: 10,
-            },
-            ..Default::default()
-        };
-        egui::SidePanel::left("workspace-rail")
-            .resizable(false)
-            .exact_width(54.0)
-            .frame(rail_frame)
-            .show(ctx, |ui| {
-                let rect = ui.max_rect();
-                ui.painter()
-                    .vline(rect.right(), rect.y_range(), Stroke::new(1.0_f32, BORDER));
-                let active_ws = self.page.workspace();
-                ui.vertical_centered(|ui| {
-                    for ws in Workspace::ALL {
-                        let is_active = active_ws == ws;
-                        let (btn_rect, resp) =
-                            ui.allocate_exact_size(Vec2::new(40.0, 44.0), egui::Sense::click());
-                        if ui.is_rect_visible(btn_rect) {
-                            let p = ui.painter();
-                            if is_active {
-                                p.rect_filled(btn_rect, CornerRadius::same(10), ACCENT_SOFT);
-                                p.rect_filled(
-                                    Rect::from_min_size(
-                                        Pos2::new(btn_rect.left() - 5.0, btn_rect.top() + 8.0),
-                                        Vec2::new(3.0, btn_rect.height() - 16.0),
-                                    ),
-                                    CornerRadius::same(2),
-                                    ACCENT,
-                                );
-                            } else if resp.hovered() {
-                                p.rect_filled(
-                                    btn_rect,
-                                    CornerRadius::same(10),
-                                    Color32::from_rgba_unmultiplied(255, 255, 255, 14),
-                                );
-                            }
-                            let icon_col = if is_active {
-                                ACCENT
-                            } else if resp.hovered() {
-                                TEXT
-                            } else {
-                                MUTED
-                            };
-                            draw_workspace_icon(
-                                p,
-                                Pos2::new(btn_rect.center().x, btn_rect.top() + 16.0),
-                                ws,
-                                icon_col,
-                            );
-                            p.text(
-                                Pos2::new(btn_rect.center().x, btn_rect.bottom() - 8.0),
-                                egui::Align2::CENTER_CENTER,
-                                ws.short_label(),
-                                egui::FontId::proportional(8.5),
-                                if is_active { TEXT } else { MUTED },
-                            );
-                            // Running stress indicator dot
-                            if ws == Workspace::Stress && running {
-                                p.circle_filled(
-                                    Pos2::new(btn_rect.right() - 6.0, btn_rect.top() + 7.0),
-                                    3.5,
-                                    RED,
-                                );
-                            }
-                        }
-                        if resp.clicked() && active_ws != ws {
-                            self.page = ws.default_page();
-                        }
-                        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(ws.label());
-                        ui.add_space(4.0);
-                    }
-                });
-
-                // Bottom utility icons on the rail
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                    let help_r = ui
-                        .add(
-                            egui::Button::new(RichText::new("?").monospace().strong().color(MUTED))
-                                .fill(INPUT)
-                                .stroke(Stroke::new(1.0_f32, BORDER))
-                                .corner_radius(CornerRadius::same(7))
-                                .min_size(Vec2::new(32.0, 26.0)),
-                        )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text("Keyboard shortcuts (? or F1)");
-                    if help_r.clicked() {
-                        self.show_help = !self.show_help;
-                    }
-                });
-            });
-
-        // Rail 2: Collapsible Slack Channel Tree (hidden in Compact Mode or < 760px)
-        if self.compact_mode || !self.sidebar_open || screen_w < SECONDARY_NAV_MIN_WIDTH {
+    pub fn navigation(&mut self, ctx: &egui::Context) {
+        if self.compact_mode
+            || !self.sidebar_open
+            || ctx.screen_rect().width() < SECONDARY_NAV_MIN_WIDTH
+        {
             return;
         }
-        let active_ws = self.page.workspace();
-        let tree_frame = egui::Frame {
-            fill: PANEL,
-            stroke: Stroke::NONE,
-            inner_margin: egui::Margin {
-                left: 10,
-                right: 10,
-                top: 12,
-                bottom: 10,
-            },
-            ..Default::default()
-        };
-        egui::SidePanel::left("channel-tree")
+        let frame = egui::Frame::NONE
+            .fill(RAIL)
+            .inner_margin(egui::Margin::symmetric(11, 8));
+        egui::SidePanel::left("navigation")
             .resizable(false)
-            .exact_width(190.0)
-            .frame(tree_frame)
+            .exact_width(184.0)
+            .frame(frame)
             .show(ctx, |ui| {
-                let rect = ui.max_rect();
-                ui.painter()
-                    .vline(rect.right(), rect.y_range(), Stroke::new(1.0_f32, BORDER));
-                ui.label(
-                    RichText::new(active_ws.label().to_uppercase())
-                        .size(10.0)
-                        .strong()
-                        .color(ACCENT),
-                );
-                ui.add_space(8.0);
-
-                egui::TopBottomPanel::bottom("tree-footer")
-                    .frame(egui::Frame::NONE)
-                    .show_inside(ui, |ui| {
-                        page_rule(ui);
-                        ui.add_space(8.0);
-                        if toggle(ui, &mut self.reduce_motion, "Reduce motion").changed() {
-                            set_reduce_motion(ui.ctx(), self.reduce_motion);
-                        }
-                        if running {
-                            ui.add_space(4.0);
-                            let stopping = self.cancel.load(Ordering::Relaxed);
-                            if ui
-                                .add_enabled_ui(!stopping, |ui| {
-                                    danger_button(
-                                        ui,
-                                        if stopping {
-                                            "Stopping…"
-                                        } else {
-                                            "Stop Check"
-                                        },
-                                        true,
-                                        26.0,
-                                    )
-                                })
-                                .inner
-                                .clicked()
-                            {
-                                self.cancel.store(true, Ordering::Relaxed);
-                                self.message = "Stopping check…".into();
-                            }
-                        }
-                        ui.add_space(6.0);
-                        let backend = if s.adapters.is_empty() {
-                            "Local · read-only".into()
-                        } else {
-                            format!("Local · wgpu · {}", s.gpu_backend)
-                        };
-                        ui.label(RichText::new(backend).monospace().size(9.5).color(MUTED));
-                    });
-
                 egui::ScrollArea::vertical()
-                    .id_salt("channel-pages")
-                    .auto_shrink([false, false])
+                    .id_salt("navigation-pages")
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        for &page in active_ws.pages() {
-                            if channel_item(ui, self.page == page, page).clicked() {
-                                self.page = page;
+                        for ws in Workspace::ALL {
+                            ui.add_space(9.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(ws.label().to_uppercase())
+                                        .monospace()
+                                        .size(TYPE_OVERLINE)
+                                        .color(MUTED),
+                                );
+                            });
+                            ui.add_space(3.0);
+                            for &page in ws.pages() {
+                                if channel_item(ui, self.page == page, page).clicked() {
+                                    self.page = page;
+                                }
                             }
                         }
                     });
             });
     }
 
-    /// Compact horizontal sub-tabs when the secondary channel tree is hidden
-    /// (Compact HWMonitor mode or narrow widths), so every sub-page stays 1 click away.
-    pub fn compact_subtabs(&mut self, ui: &mut egui::Ui) {
-        let pages = self.page.workspace().pages();
-        if pages.len() <= 1 {
-            return;
-        }
-        ui.horizontal_wrapped(|ui| {
-            for &p in pages {
-                let active = self.page == p;
-                let btn = egui::Button::new(RichText::new(p.label()).size(10.5).color(if active {
-                    TEXT
-                } else {
-                    TEXT_DIM
-                }))
-                .fill(if active { ACCENT_SOFT } else { INPUT })
-                .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
-                .corner_radius(CornerRadius::same(6));
-                if ui
-                    .add(btn)
+    /// Keep the main destinations visible while giving a narrow window its full width.
+    pub fn workspace_tabs(&mut self, ui: &mut egui::Ui) {
+        ui.columns(4, |columns| {
+            for (ws, ui) in Workspace::ALL.into_iter().zip(columns) {
+                let active = self.page.workspace() == ws;
+                let (rect, response) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), 29.0),
+                    egui::Sense::click(),
+                );
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::WidgetType::SelectableLabel,
+                        true,
+                        active,
+                        ws.label(),
+                    )
+                });
+                let painter = ui.painter();
+                let color = if active { ACCENT } else { TEXT_DIM };
+                if active || response.hovered() {
+                    painter.rect_filled(rect, 5.0, if active { ACCENT_SOFT } else { CARD_HI });
+                }
+                if response.has_focus() {
+                    painter.rect_stroke(
+                        rect,
+                        5.0,
+                        Stroke::new(1.0_f32, ACCENT),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                let font = egui::FontId::proportional(11.5);
+                let label = painter.layout_no_wrap(ws.short_label().into(), font, color);
+                let start = rect.center().x - (label.size().x + 22.0) / 2.0;
+                draw_workspace_icon(painter, egui::pos2(start + 8.0, rect.center().y), ws, color);
+                painter.galley(
+                    egui::pos2(start + 22.0, rect.center().y - label.size().y * 0.5),
+                    label,
+                    color,
+                );
+                if response
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(ws.label())
                     .clicked()
+                    && !active
                 {
-                    self.page = p;
+                    self.page = ws.default_page();
                 }
             }
         });
-        ui.add_space(8.0);
     }
 
-    pub fn status_bar(&mut self, ctx: &egui::Context, s: &Snapshot) {
-        let frame = egui::Frame::NONE.fill(PANEL);
+    pub fn status_bar(&mut self, ctx: &egui::Context, s: &Snapshot, running: bool) {
+        let frame = egui::Frame::NONE
+            .fill(PANEL)
+            .inner_margin(egui::Margin::symmetric(12, 4));
         egui::TopBottomPanel::bottom("status")
             .frame(frame)
             .show(ctx, |ui| {
-                let rect = ui.max_rect();
-                ui.painter().hline(
-                    rect.x_range(),
-                    rect.top() + 0.5,
-                    Stroke::new(1.0_f32, BORDER),
-                );
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
-                    if self.alert.active_since().is_some() {
-                        pill(ui, "TEMP ALERT", RED);
-                        ui.add_space(6.0);
-                    }
-                    if self.message.is_empty() {
-                        let (dot, text) = if !s.ready {
-                            (MUTED, "Collecting readings…".to_string())
-                        } else {
-                            let stale_after = self.stale_secs();
-                            match s.updated_at.map(|t| t.elapsed().as_secs_f32()) {
-                                Some(age) if age > stale_after => {
-                                    (AMBER, format!("Stale ({age:.0}s)"))
-                                }
-                                Some(age) => (GREEN, format!("Live · {age:.1}s ago")),
-                                None => (MUTED, "Waiting".to_string()),
-                            }
-                        };
-                        ui.painter().circle_filled(
-                            ui.cursor().left_center() + Vec2::new(4.0, 0.0),
-                            3.0,
-                            dot,
-                        );
-                        ui.add_space(12.0);
-                        ui.label(RichText::new(text).size(10.5).color(TEXT_DIM));
-                    } else {
-                        let is_err = self.message.contains("failed")
-                            || self.message.contains("Failed")
-                            || self.message.contains("exceeds")
-                            || self.message.contains("Limits");
-                        ui.colored_label(if is_err { RED } else { ACCENT }, &self.message);
-                    }
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add_space(12.0);
+                let compact = ui.available_width() < 600.0;
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if running && self.page != Page::Tests {
+                        self.stress_action(ui, s, true, false);
+                    } else if !compact {
                         ui.label(
                             RichText::new(std::env::consts::OS.to_uppercase())
                                 .monospace()
-                                .size(9.5)
+                                .size(10.5)
                                 .color(MUTED),
                         );
                         if s.ready {
-                            ui.add_space(10.0);
+                            let cpu = if s.cpu_usage.is_finite() && !s.cores.is_empty() {
+                                format!("{:.0}%", s.cpu_usage)
+                            } else {
+                                "—".into()
+                            };
                             let ram = if s.memory_total > 0 {
                                 format!(
-                                    "RAM {:.0}%",
-                                    s.memory_used as f32 * 100.0 / s.memory_total as f32
+                                    "{:.0}%",
+                                    s.memory_used as f64 * 100.0 / s.memory_total as f64
                                 )
                             } else {
-                                "RAM —".into()
-                            };
-                            let cpu = if s.cpu_usage.is_finite() && !s.cores.is_empty() {
-                                format!("CPU {:.0}%", s.cpu_usage)
-                            } else {
-                                "CPU —".into()
+                                "—".into()
                             };
                             ui.label(
-                                RichText::new(format!("{cpu}  {ram}"))
+                                RichText::new(format!("CPU {cpu}    RAM {ram}"))
                                     .monospace()
-                                    .size(10.0)
+                                    .size(11.0)
                                     .color(TEXT_DIM),
                             );
                         }
+                    }
+                    if self.alert.active_since().is_some() {
+                        pill(ui, "TEMP ALERT", RED);
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let (tone, status) = match s.updated_at.filter(|_| s.ready) {
+                            Some(at) if at.elapsed().as_secs_f32() >= self.stale_secs() => (
+                                AMBER,
+                                format!("Stale · {:.0}s ago", at.elapsed().as_secs_f32()),
+                            ),
+                            Some(at) => (
+                                GREEN,
+                                format!("Live · {:.1}s ago", at.elapsed().as_secs_f32()),
+                            ),
+                            None => (MUTED, "Waiting for readings…".into()),
+                        };
+                        let (dot, _) =
+                            ui.allocate_exact_size(Vec2::splat(7.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.0, tone);
+                        let message = if self.message.is_empty() {
+                            status.clone()
+                        } else if tone == GREEN {
+                            self.message.clone()
+                        } else {
+                            format!("{status} · {}", self.message)
+                        };
+                        ui.add(
+                            egui::Label::new(RichText::new(message).size(11.5).color(TEXT_DIM))
+                                .truncate(),
+                        )
+                        .on_hover_text(if self.message.is_empty() {
+                            status.clone()
+                        } else {
+                            format!("{status}\n{}", self.message)
+                        });
                     });
                 });
-                ui.add_space(6.0);
             });
     }
 
@@ -690,10 +480,15 @@ impl App {
                 let q = self.palette_query.trim().to_ascii_lowercase();
                 let mut results = Vec::new();
                 for page in Page::ALL {
-                    let rank = [page.nav_label(), page.label(), page.keywords()]
-                        .into_iter()
-                        .filter_map(|name| search_rank(name, &q))
-                        .min();
+                    let rank = [
+                        page.nav_label(),
+                        page.label(),
+                        page.title(),
+                        page.keywords(),
+                    ]
+                    .into_iter()
+                    .filter_map(|name| search_rank(name, &q))
+                    .min();
                     if let Some(rank) = rank {
                         results.push((
                             rank,
@@ -737,7 +532,7 @@ impl App {
                     }
                 }
                 results.sort_by(|a, b| (a.0, &a.2).cmp(&(b.0, &b.2)));
-                results.truncate(9);
+                results.truncate(50);
                 if results.is_empty() {
                     empty_note(ui, "No matches.");
                 }
@@ -837,7 +632,9 @@ impl App {
                     ("Esc", "Stop running check, or close overlay"),
                     ("?  /  F1", "Toggle shortcuts help"),
                 ];
+                egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() - 160.0).max(135.0)).show(ui, |ui| {
                 egui::Grid::new("help_grid")
+                    .max_col_width((ui.available_width() - 145.0).max(100.0))
                     .num_columns(2)
                     .spacing([14.0, 9.0])
                     .show(ui, |ui| {
@@ -847,6 +644,8 @@ impl App {
                             ui.end_row();
                         }
                     });
+                ui.collapsing("Inter font license", |ui| { ui.small(include_str!("../../assets/inter/OFL.txt")); });
+                });
             });
         if modal.should_close() {
             self.show_help = false;
@@ -857,6 +656,14 @@ impl App {
 fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 30.0), egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            true,
+            active,
+            page.nav_label(),
+        )
+    });
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         if active {
@@ -876,6 +683,14 @@ fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
                 Color32::from_rgba_unmultiplied(255, 255, 255, 12),
             );
         }
+        if response.has_focus() {
+            p.rect_stroke(
+                rect,
+                7.0,
+                Stroke::new(1.0_f32, ACCENT),
+                egui::StrokeKind::Inside,
+            );
+        }
         let icon_c = if active {
             ACCENT
         } else if response.hovered() {
@@ -893,13 +708,22 @@ fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
             rect.left_center() + Vec2::new(32.0, 0.0),
             egui::Align2::LEFT_CENTER,
             page.nav_label(),
-            egui::FontId::proportional(12.0),
+            egui::FontId::proportional(12.5),
             text_c,
         );
     }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(format!("{} · Ctrl+{}", page.nav_label(), page.shortcut()))
+        .on_hover_text(format!(
+            "{} · {}{}",
+            page.nav_label(),
+            if cfg!(target_os = "macos") {
+                "⌘"
+            } else {
+                "Ctrl+"
+            },
+            page.shortcut()
+        ))
 }
 
 /// Sleek compact Floating Monitor HUD showing CPU, RAM, Peak Temp, and any

@@ -1,36 +1,35 @@
-//! Obsidian Graphite design tokens, theme installation, formatting helpers, and
+//! Hardware Hub design tokens, theme installation, formatting helpers, and
 //! native Windows dark titlebar integration.
 
 use eframe::egui::{self, Color32, CornerRadius, Stroke};
 use hardware_hub::stress::Status;
 
 // ---------------------------------------------------------------- surface tokens
-// Obsidian Graphite dark hierarchy: canvas < rail/chrome < card < elevated hover.
-pub const BG: Color32 = Color32::from_rgb(17, 18, 21);
-pub const RAIL: Color32 = Color32::from_rgb(18, 20, 25);
-pub const PANEL: Color32 = Color32::from_rgb(22, 24, 29);
-pub const CARD: Color32 = Color32::from_rgb(28, 31, 38);
-pub const CARD_HI: Color32 = Color32::from_rgb(37, 42, 52);
-pub const BORDER: Color32 = Color32::from_rgb(42, 46, 57);
-pub const HAIRLINE: Color32 = Color32::from_rgb(35, 39, 49);
-pub const INPUT: Color32 = Color32::from_rgb(20, 22, 27);
-pub const TRACK: Color32 = Color32::from_rgb(48, 53, 66);
+// Hardware Hub dark hierarchy: canvas < rail/chrome < card < elevated hover.
+pub const BG: Color32 = Color32::from_rgb(12, 17, 22);
+pub const RAIL: Color32 = Color32::from_rgb(16, 22, 29);
+pub const PANEL: Color32 = Color32::from_rgb(18, 25, 33);
+pub const CARD: Color32 = Color32::from_rgb(23, 31, 40);
+pub const CARD_HI: Color32 = Color32::from_rgb(34, 45, 56);
+pub const BORDER: Color32 = Color32::from_rgb(51, 65, 78);
+pub const HAIRLINE: Color32 = Color32::from_rgb(39, 51, 63);
+pub const INPUT: Color32 = Color32::from_rgb(14, 20, 27);
+pub const TRACK: Color32 = Color32::from_rgb(55, 69, 82);
 
 // ---------------------------------------------------------------- text tokens
-pub const TEXT: Color32 = Color32::from_rgb(243, 244, 246);
-pub const TEXT_DIM: Color32 = Color32::from_rgb(180, 186, 198);
-pub const MUTED: Color32 = Color32::from_rgb(134, 142, 158);
+pub const TEXT: Color32 = Color32::from_rgb(239, 246, 248);
+pub const TEXT_DIM: Color32 = Color32::from_rgb(193, 205, 213);
+pub const MUTED: Color32 = Color32::from_rgb(151, 169, 184);
 
 // ---------------------------------------------------------------- semantic palette
-pub const ACCENT: Color32 = Color32::from_rgb(47, 129, 247);
-pub const CYAN: Color32 = Color32::from_rgb(34, 211, 238);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgb(24, 52, 92);
-pub const ACCENT_INK: Color32 = Color32::from_rgb(245, 249, 255);
+pub const ACCENT: Color32 = Color32::from_rgb(95, 230, 201);
+pub const CYAN: Color32 = Color32::from_rgb(108, 201, 255);
+pub const ACCENT_SOFT: Color32 = Color32::from_rgb(29, 62, 63);
 pub const ACTION_INK: Color32 = Color32::from_rgb(11, 14, 20);
-pub const GREEN: Color32 = Color32::from_rgb(48, 209, 88);
-pub const AMBER: Color32 = Color32::from_rgb(255, 159, 10);
-pub const RED: Color32 = Color32::from_rgb(255, 69, 58);
-pub const VIOLET: Color32 = Color32::from_rgb(163, 113, 247);
+pub const GREEN: Color32 = Color32::from_rgb(133, 224, 161);
+pub const AMBER: Color32 = Color32::from_rgb(255, 194, 108);
+pub const RED: Color32 = Color32::from_rgb(255, 124, 120);
+pub const VIOLET: Color32 = Color32::from_rgb(186, 163, 255);
 
 /// Subtle rounded row tint.
 pub const STRIPE: Color32 = Color32::from_rgba_premultiplied(8, 9, 12, 10);
@@ -38,15 +37,43 @@ pub const STRIPE: Color32 = Color32::from_rgba_premultiplied(8, 9, 12, 10);
 // ---------------------------------------------------------------- motion tokens
 pub const MOTION_FAST: f32 = 0.11;
 pub const MOTION_MEDIUM: f32 = 0.18;
-pub const MOTION_SLOW: f32 = 0.24;
 
 // ---------------------------------------------------------------- typography ramp
 pub const TYPE_OVERLINE: f32 = 10.0;
-pub const TYPE_TITLE: f32 = 22.0;
+pub const TYPE_TITLE: f32 = 29.0;
 pub const TYPE_SUBTITLE: f32 = 12.0;
-pub const TYPE_BODY: f32 = 12.5;
+pub const TYPE_BODY: f32 = 13.0;
+
+pub fn display_font() -> egui::FontFamily {
+    egui::FontFamily::Name("Inter Display".into())
+}
 
 pub fn install_theme(ctx: &egui::Context) {
+    // Keep egui's fallback fonts for symbols and names outside the Latin subset.
+    let mut fonts = egui::FontDefinitions::default();
+    for (name, bytes) in [
+        (
+            "Inter",
+            include_bytes!("../../assets/inter/InterText.ttf").as_slice(),
+        ),
+        (
+            "Inter Display",
+            include_bytes!("../../assets/inter/InterDisplay.ttf").as_slice(),
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), egui::FontData::from_static(bytes).into());
+    }
+    let body = fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default();
+    body.insert(0, "Inter".into());
+    let mut heading = body.clone();
+    heading.insert(0, "Inter Display".into());
+    fonts.families.insert(display_font(), heading);
+    ctx.set_fonts(fonts);
     ctx.set_theme(egui::Theme::Dark);
     let mut style = (*ctx.style()).clone();
     let visuals = &mut style.visuals;
@@ -75,10 +102,13 @@ pub fn install_theme(ctx: &egui::Context) {
     visuals.widgets.active.weak_bg_fill = ACCENT_SOFT;
     visuals.widgets.active.bg_fill = ACCENT;
     visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, ACCENT_INK);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, TEXT);
     visuals.widgets.active.corner_radius = CornerRadius::same(7);
     style.text_styles = [
-        (egui::TextStyle::Heading, egui::FontId::proportional(19.0)),
+        (
+            egui::TextStyle::Heading,
+            egui::FontId::new(19.0, display_font()),
+        ),
         (egui::TextStyle::Body, egui::FontId::proportional(TYPE_BODY)),
         (egui::TextStyle::Button, egui::FontId::proportional(12.0)),
         (egui::TextStyle::Small, egui::FontId::proportional(10.5)),
@@ -157,7 +187,7 @@ pub fn card_frame() -> egui::Frame {
         },
         shadow: egui::epaint::Shadow {
             offset: [0, 4],
-            blur: 14,
+            blur: 6,
             spread: 0,
             color: Color32::from_black_alpha(28),
         },
@@ -410,7 +440,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 // ---------------------------------------------------------------- native Windows dark titlebar
 /// Enable native dark titlebar (`DWMWA_USE_IMMERSIVE_DARK_MODE`) on every
 /// top-level window belonging to this process so Windows 10/11 does not render
-/// a bright white caption bar above the dark Obsidian Graphite workspace.
+/// a bright white caption bar above the dark Hardware Hub workspace.
 #[cfg(target_os = "windows")]
 pub fn apply_dark_titlebar() {
     use std::ffi::c_void;
@@ -461,8 +491,8 @@ pub fn apply_dark_titlebar() {
                     (&enabled as *const Bool).cast::<c_void>(),
                     std::mem::size_of::<Bool>() as Dword,
                 );
-                // COLORREF is 0x00BBGGRR — matches PANEL rgb(22, 24, 29).
-                let caption: Dword = (29 << 16) | (24 << 8) | 22;
+                // Windows COLORREF is 0x00BBGGRR.
+                let caption = u32::from_le_bytes([PANEL.r(), PANEL.g(), PANEL.b(), 0]);
                 let _ = DwmSetWindowAttribute(
                     hwnd,
                     DWMWA_CAPTION_COLOR,

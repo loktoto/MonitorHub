@@ -23,15 +23,24 @@ impl App {
         let narrow = self.compact_mode || ui.available_width() < 780.0;
 
         // Horizontal 5-mode segmented selector bar (standalone Stress Lab only)
-        if fixed.is_none() {
-            self.stress_mode_bar(ui, running);
+        if fixed.is_none() && !running {
+            self.stress_mode_bar(ui);
             ui.add_space(10.0);
         }
 
         if narrow {
-            self.stress_cockpit_panel(ui, s, fixed, running);
-            ui.add_space(10.0);
+            let has_result = self.state.lock().is_ok_and(|st| {
+                st.results
+                    .iter()
+                    .any(|r| fixed.is_none_or(|kind| r.kind == kind))
+            });
+            if running || has_result {
+                self.stress_cockpit_panel(ui, s, fixed, running);
+            }
             self.stress_config_panel(ui, s, fixed, running, logical_cores, safe_mem_max);
+            if !running && !has_result {
+                self.stress_cockpit_panel(ui, s, fixed, false);
+            }
         } else {
             let avail = ui.available_width();
             let left_w = (avail * 0.39).clamp(300.0, 440.0);
@@ -65,39 +74,68 @@ impl App {
         ui.add_space(8.0);
     }
 
-    fn stress_mode_bar(&mut self, ui: &mut egui::Ui, running: bool) {
-        compact_card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.add_enabled_ui(!running, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for (kind, label, hint) in STRESS_KINDS {
-                        let selected = self.kind == kind;
-                        let btn = egui::Button::new(
-                            RichText::new(label).size(11.5).strong().color(if selected {
-                                ACCENT_INK
-                            } else {
-                                TEXT_DIM
-                            }),
-                        )
-                        .fill(if selected { ACCENT } else { INPUT })
-                        .stroke(Stroke::new(1.0_f32, if selected { ACCENT } else { BORDER }))
-                        .corner_radius(CornerRadius::same(8))
-                        .min_size(Vec2::new(0.0, 30.0));
-                        let r = ui
-                            .add(btn)
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(hint);
-                        if r.clicked() && !selected {
-                            self.kind = kind;
-                            if kind == Kind::Disk {
-                                self.mib = self.mib.min(256);
-                                self.disk_write_limit_mib =
-                                    self.disk_write_limit_mib.max(self.mib as u64);
-                            }
+    fn stress_mode_bar(&mut self, ui: &mut egui::Ui) {
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            ui.spacing_mut().button_padding.x = 3.0;
+            ui.columns(STRESS_KINDS.len(), |cols| {
+                for (col, (kind, _, hint)) in cols.iter_mut().zip(STRESS_KINDS) {
+                    let selected = self.kind == kind;
+                    let label = match kind {
+                        Kind::Cpu => "CPU",
+                        Kind::Gpu => "GPU",
+                        Kind::Memory => "Memory",
+                        Kind::Disk => "File I/O",
+                        Kind::Combined => "CPU + RAM",
+                    };
+                    let button = egui::Button::new(
+                        RichText::new(label)
+                            .family(display_font())
+                            .size(11.5)
+                            .color(if selected { ACCENT } else { TEXT_DIM }),
+                    )
+                    .fill(if selected { ACCENT_SOFT } else { CARD })
+                    .stroke(Stroke::new(1.0_f32, if selected { ACCENT } else { BORDER }))
+                    .min_size(Vec2::new(col.available_width(), 32.0));
+                    if col
+                        .vertical_centered(|ui| ui.add(button))
+                        .inner
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(hint)
+                        .clicked()
+                        && !selected
+                    {
+                        self.kind = kind;
+                        if kind == Kind::Disk {
+                            self.mib = self.mib.min(256);
+                            self.disk_write_limit_mib =
+                                self.disk_write_limit_mib.max(self.mib as u64);
                         }
                     }
-                });
+                }
             });
+        });
+    }
+
+    pub fn stress_toolbar(&mut self, ui: &mut egui::Ui, s: &Snapshot, running: bool) {
+        let duration = match self.stress_mode {
+            RunMode::Timed => stress::format_duration(self.seconds),
+            RunMode::Continuous => "Until stopped".to_owned(),
+            RunMode::Passes => format!("{} passes", self.stress_passes),
+        };
+        let limit = if running {
+            self.run_thermal_rule.map(|rule| rule.celsius)
+        } else {
+            self.auto_stop_on_heat.then_some(self.alert_celsius)
+        };
+        let protection = limit.map_or_else(
+            || "Auto-stop off".to_owned(),
+            |t| format!("Auto-stop at {t:.0} °C"),
+        );
+        let summary = format!("{} · {duration} · {protection}", kind_label(self.kind));
+        ui.horizontal_wrapped(|ui| {
+            self.stress_action(ui, s, running, false);
+            ui.label(RichText::new(summary).size(12.0).color(TEXT_DIM));
         });
     }
 
@@ -115,8 +153,8 @@ impl App {
             ui.horizontal(|ui| {
                 section_title(
                     ui,
-                    "Test Configuration",
-                    Some(if fixed.is_some() { "this component" } else { "workload & duration" }),
+                    "Check settings",
+                    None,
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if running {
@@ -259,7 +297,7 @@ impl App {
 
                 match self.stress_mode {
                     RunMode::Timed => {
-                        ui.label(RichText::new("REAL-WORLD DURATION PRESETS").size(9.5).strong().color(MUTED));
+                        ui.label(RichText::new("DURATION").size(9.5).strong().color(MUTED));
                         ui.add_space(3.0);
                         ui.horizontal_wrapped(|ui| {
                             for &(secs, lbl) in &[
@@ -399,12 +437,12 @@ impl App {
 
     fn cpu_worker_controls(&mut self, ui: &mut egui::Ui, logical_cores: usize) {
         self.workers = self.workers.clamp(1, logical_cores.max(1));
-        let physical = (logical_cores / 2).max(1);
+        let half = (logical_cores / 2).max(1);
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Threads:").size(11.0).color(MUTED));
             for &(n, lbl) in &[
                 (1usize, "1T"),
-                (physical, "Physical"),
+                (half, "Half"),
                 (logical_cores, "All Logical"),
             ] {
                 let active = self.workers == n;
@@ -438,7 +476,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("RAM target:").size(11.0).color(MUTED));
             for &(pct, lbl) in &[(25usize, "25%"), (50, "50%"), (75, "75% Max")] {
-                let target = ((avail_mib * pct) / 100).clamp(1, safe_max);
+                let target = ((avail_mib * pct) / 100).clamp(1, safe_max.max(1));
                 let active = self.mib == target;
                 let btn =
                     egui::Button::new(RichText::new(lbl).monospace().size(10.5).color(if active {
@@ -547,7 +585,9 @@ impl App {
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             if running {
-                let heat_limit = self.run_thermal_rule.map_or(self.alert_celsius, |rule| rule.celsius);
+                let heat_limit = self
+                    .run_thermal_rule
+                    .map_or(self.alert_celsius, |rule| rule.celsius);
                 let (elapsed, active_cfg, live) = self
                     .state
                     .lock()
@@ -565,7 +605,10 @@ impl App {
                 let now = Instant::now();
                 if live.units != self.last_live_units {
                     if self.last_live_units > 0 {
-                        let dt = now.duration_since(self.last_live_at).as_secs_f64().max(1e-3);
+                        let dt = now
+                            .duration_since(self.last_live_at)
+                            .as_secs_f64()
+                            .max(1e-3);
                         let inst = (live.units.saturating_sub(self.last_live_units)) as f64 / dt;
                         self.rate_ema = if self.rate_ema <= 0.0 {
                             inst
@@ -580,37 +623,64 @@ impl App {
 
                 // Header with unmistakable 0 ERRORS · VERIFIED badge
                 ui.horizontal(|ui| {
-                    section_title(ui, "Live Supervision Cockpit", Some(&live.phase));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        match (live.errors, live.units) {
+                    section_title(ui, "Run progress", None);
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| match (live.errors, live.units) {
                             (0, 0) => pill(ui, "VERIFYING", MUTED),
                             (0, _) => pill(ui, "0 ERRORS", GREEN),
                             (errors, _) => pill(ui, &format!("{errors} ERRORS DETECTED"), RED),
-                        }
-                    });
+                        },
+                    );
                 });
                 ui.add_space(8.0);
 
+                ui.label(RichText::new(&live.phase).size(12.0).color(TEXT_DIM));
+
                 // Upper cockpit row: Circular Progress Gauge + 3 Tabular KPI Tiles
-                let run_mode = active_cfg.as_ref().map(|c| c.run_mode).unwrap_or(self.stress_mode);
-                let limit_secs = active_cfg.as_ref().map(|c| c.seconds).unwrap_or(self.seconds).max(1);
+                let run_mode = active_cfg
+                    .as_ref()
+                    .map(|c| c.run_mode)
+                    .unwrap_or(self.stress_mode);
+                let limit_secs = active_cfg
+                    .as_ref()
+                    .map(|c| c.seconds)
+                    .unwrap_or(self.seconds)
+                    .max(1);
                 let (ring_frac, ring_main, ring_sub) = match run_mode {
                     RunMode::Timed => {
                         let f = (elapsed / limit_secs as f32).clamp(0.0, 1.0);
                         let rem = (limit_secs as f32 - elapsed).max(0.0) as u64;
-                        (Some(f), format!("{:.0}%", f * 100.0), format!("-{}", stress::format_duration(rem)))
+                        (
+                            Some(f),
+                            format!("{:.0}%", f * 100.0),
+                            format!("-{}", stress::format_duration(rem)),
+                        )
                     }
                     RunMode::Continuous => {
                         (None, stress::format_duration(elapsed as u64), "CONT".into())
                     }
                     RunMode::Passes => {
-                        let denom = active_cfg.as_ref().and_then(Config::pass_target_units).unwrap_or(1).max(1);
+                        let denom = active_cfg
+                            .as_ref()
+                            .and_then(Config::pass_target_units)
+                            .unwrap_or(1)
+                            .max(1);
                         let f = (live.units as f32 / denom as f32).clamp(0.0, 1.0);
-                        (Some(f), format!("{:.0}%", f * 100.0), format!("{}/{}", live.units, denom))
+                        (
+                            Some(f),
+                            format!("{:.0}%", f * 100.0),
+                            format!("{}/{}", live.units, denom),
+                        )
                     }
                 };
 
-                ui.horizontal(|ui| {
+                let layout = if ui.available_width() < 480.0 {
+                    egui::Layout::top_down(egui::Align::Min)
+                } else {
+                    egui::Layout::left_to_right(egui::Align::Center)
+                };
+                ui.with_layout(layout, |ui| {
                     circular_progress(
                         ui,
                         "stress-ring",
@@ -635,30 +705,52 @@ impl App {
                             } else {
                                 format!("{rate:.2}/s")
                             };
-                            draw_kpi_box(&mut kpis[1], "RATE", &rate_str, &format!("{:.1}s elapsed", elapsed), CYAN);
+                            draw_kpi_box(
+                                &mut kpis[1],
+                                "RATE",
+                                &rate_str,
+                                &format!("{:.1}s elapsed", elapsed),
+                                CYAN,
+                            );
                             let (peak_val, peak_sub, peak_col) = match self.run_peak_c {
                                 Some(p) => {
                                     let (lbl, col) = thermal_safety(p, heat_limit);
                                     (format!("{p:.0} °C"), lbl.to_owned(), col)
                                 }
-                                None if s.temperatures.is_empty() => ("—".into(), "no sensor".into(), MUTED),
+                                None if s.temperatures.is_empty() => {
+                                    ("—".into(), "no sensor".into(), MUTED)
+                                }
                                 None => ("—".into(), "awaiting sample".into(), MUTED),
                             };
                             draw_kpi_box(&mut kpis[2], "PEAK TEMP", &peak_val, &peak_sub, peak_col);
                         });
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
-                            mono_badge(ui, &format!("CPU {:.0}%", s.cpu_usage), load_color(s.cpu_usage / 100.0));
+                            mono_badge(
+                                ui,
+                                &format!("CPU {:.0}%", s.cpu_usage),
+                                load_color(s.cpu_usage / 100.0),
+                            );
                             if s.memory_total > 0 {
                                 mono_badge(
                                     ui,
-                                    &format!("RAM {:.0}%", s.memory_used as f32 * 100.0 / s.memory_total as f32),
+                                    &format!(
+                                        "RAM {:.0}%",
+                                        s.memory_used as f32 * 100.0 / s.memory_total as f32
+                                    ),
                                     VIOLET,
                                 );
                             }
                             if let Some(rule) = self.run_thermal_rule {
                                 let (text, color) = if self.run_peak_c.is_some() {
-                                    (format!("AUTO-STOP {:.0} °C · {} s", rule.celsius, rule.hold.as_secs()), GREEN)
+                                    (
+                                        format!(
+                                            "AUTO-STOP {:.0} °C · {} s",
+                                            rule.celsius,
+                                            rule.hold.as_secs()
+                                        ),
+                                        GREEN,
+                                    )
                                 } else {
                                     ("AUTO-STOP · AWAITING SENSOR".into(), AMBER)
                                 };
@@ -674,28 +766,33 @@ impl App {
                     draw_worker_dots(ui, &live.worker_ok);
                 }
 
-                // Unclipped live temperature chart with dashed 85°C advisory limit
+                // Show the active run threshold only when auto-stop is enabled.
                 ui.add_space(10.0);
-                mini_temperature_graph(ui, &self.history, Some(heat_limit), 96.0);
+                mini_temperature_graph(
+                    ui,
+                    &self.history,
+                    self.history_gap(),
+                    self.run_thermal_rule.map(|rule| rule.celsius),
+                    112.0,
+                );
             } else {
                 // Idle state: show last run verdict or clean ready card
-                let last = self
-                    .state
-                    .lock()
-                    .ok()
-                    .and_then(|st| {
-                        st.results
-                            .iter()
-                            .rev()
-                            .find(|r| fixed.is_none_or(|kind| r.kind == kind))
-                            .cloned()
-                    });
-                ui.horizontal(|ui| {
-                    section_title(ui, "Live Supervision Cockpit", Some("ready"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        chip(ui, "IDLE", MUTED);
-                    });
+                let last = self.state.lock().ok().and_then(|st| {
+                    st.results
+                        .iter()
+                        .rev()
+                        .find(|r| fixed.is_none_or(|kind| r.kind == kind))
+                        .cloned()
                 });
+                section_title(
+                    ui,
+                    if last.is_some() {
+                        "Last check"
+                    } else {
+                        "Temperature before the check"
+                    },
+                    None,
+                );
                 ui.add_space(8.0);
                 match last {
                     Some(r) => {
@@ -708,7 +805,12 @@ impl App {
                         };
                         ui.horizontal_wrapped(|ui| {
                             chip(ui, verdict, status_color(&r.status));
-                            ui.label(RichText::new(kind_label(r.kind)).size(13.0).strong().color(TEXT));
+                            ui.label(
+                                RichText::new(kind_label(r.kind))
+                                    .size(13.0)
+                                    .strong()
+                                    .color(TEXT),
+                            );
                             ui.label(
                                 RichText::new(format!("{:.1}s", r.elapsed))
                                     .monospace()
@@ -719,32 +821,43 @@ impl App {
                         ui.add_space(6.0);
                         ui.label(RichText::new(&r.detail).size(11.5).color(TEXT_DIM));
                         ui.label(
-                            RichText::new(format!("{} · {}", timestamp_text(r.timestamp), config_summary(&r.config)))
-                                .monospace()
-                                .size(10.0)
-                                .color(MUTED),
+                            RichText::new(format!(
+                                "{} · {}",
+                                timestamp_text(r.timestamp),
+                                config_summary(&r.config)
+                            ))
+                            .monospace()
+                            .size(10.0)
+                            .color(MUTED),
                         );
                         error_details(ui, &r.errors, r.error_count);
                         ui.add_space(8.0);
-                        if ghost_button(ui, "View & Compare Reports >").clicked() {
+                        if ghost_button(ui, "Open results").clicked() {
                             self.page = Page::Reports;
                         }
                     }
                     None => {
-                        empty_note(
-                            ui,
-                            "Choose a workload, thread count, and duration (5m–24h, Continuous, or Pass Count) on the left, then click Start.",
-                        );
+                        if let Some((sensor, temp)) = hottest_reading(s) {
+                            let label = &sensor.label;
+                            ui.label(
+                                RichText::new(format!("{temp:.1} °C"))
+                                    .family(display_font())
+                                    .size(30.0)
+                                    .color(TEXT),
+                            );
+                            ui.label(
+                                RichText::new(format!("Hottest sensor · {label}")).color(TEXT_DIM),
+                            );
+                        }
                     }
                 }
                 ui.add_space(10.0);
-                mini_temperature_graph(ui, &self.history, Some(self.alert_celsius), 84.0);
-                ui.add_space(8.0);
-                callout(
+                mini_temperature_graph(
                     ui,
-                    ACCENT,
-                    "Verified correctness stress bench",
-                    "Supports full logical-core saturation, multi-hour or continuous runs, and exact mismatch capture. Advisory thermal auto-stop halts the software workload without modifying hardware fan curves or voltages.",
+                    &self.history,
+                    self.history_gap(),
+                    self.auto_stop_on_heat.then_some(self.alert_celsius),
+                    136.0,
                 );
             }
         });
