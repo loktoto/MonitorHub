@@ -425,6 +425,8 @@ impl Reader {
                     _ => out.metrics.push(sensor),
                 }
             }
+            #[cfg(target_arch = "x86_64")]
+            suppress_unavailable_intel_cpu_smc_zeros(&mut out.temps);
             out.temps.sort_by(|a, b| a.key.cmp(&b.key));
             out.fans.sort_by(|a, b| a.key.cmp(&b.key));
             out
@@ -457,6 +459,26 @@ fn smc_domain(key: &str, unit: Unit) -> HardwareDomain {
             HardwareDomain::Motherboard
         }
         _ => HardwareDomain::Other,
+    }
+}
+
+/// On affected Intel AppleSMC hardware, TC0G and TC0J can return a successful
+/// all-zero payload next to a warm CPU reading. Keep the channels visible but
+/// treat those placeholders as unavailable. Do not generalize to other
+/// sensor keys, cold systems, or stopped fans.
+#[cfg(any(all(target_os = "macos", target_arch = "x86_64"), test))]
+fn suppress_unavailable_intel_cpu_smc_zeros(temps: &mut [Sensor]) {
+    if !temps.iter().any(|sensor| {
+        sensor.domain == HardwareDomain::Cpu
+            && !matches!(sensor.key.as_str(), "TC0G" | "TC0J")
+            && sensor.value.is_some_and(|value| value >= 20.0)
+    }) {
+        return;
+    }
+    for sensor in temps {
+        if matches!(sensor.key.as_str(), "TC0G" | "TC0J") && sensor.value == Some(0.0) {
+            sensor.value = None;
+        }
     }
 }
 
@@ -1264,6 +1286,54 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smc_zero_placeholders_are_unavailable_only_with_a_warm_cpu_reference() {
+        let sensor = |key: &str, value| Sensor {
+            key: key.to_owned(),
+            label: label_for(key, Unit::Celsius),
+            source: "SMC",
+            domain: smc_domain(key, Unit::Celsius),
+            device: String::new(),
+            value: Some(value),
+            unit: Unit::Celsius,
+            cpu_core: false,
+            hot_spot: false,
+        };
+        let mut temps = [
+            sensor("TC0G", 0.0),
+            sensor("TC0J", 0.0),
+            sensor("TC0P", 63.0),
+            sensor("TA0P", 0.0),
+            sensor("TC0D", 0.0),
+        ];
+        suppress_unavailable_intel_cpu_smc_zeros(&mut temps);
+        assert_eq!(
+            temps.map(|sensor| sensor.value),
+            [None, None, Some(63.0), Some(0.0), Some(0.0)]
+        );
+
+        let mut cold = [
+            sensor("TC0P", 4.0),
+            sensor("TC0G", 0.0),
+            sensor("TC0J", 3.0),
+        ];
+        suppress_unavailable_intel_cpu_smc_zeros(&mut cold);
+        assert_eq!(
+            cold.map(|sensor| sensor.value),
+            [Some(4.0), Some(0.0), Some(3.0)]
+        );
+        let mut normal = [
+            sensor("TC0P", 63.0),
+            sensor("TC0G", 56.0),
+            sensor("TC0J", 57.0),
+        ];
+        suppress_unavailable_intel_cpu_smc_zeros(&mut normal);
+        assert_eq!(
+            normal.map(|sensor| sensor.value),
+            [Some(63.0), Some(56.0), Some(57.0)]
+        );
+    }
 
     #[test]
     fn domains_strictly_separate_cpu_gpu_ram_storage_and_board() {

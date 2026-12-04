@@ -442,7 +442,9 @@ impl App {
                 .inner
                 .clicked()
             {
-                self.cancel.store(true, Ordering::Relaxed);
+                if let Ok(mut state) = self.state.lock() {
+                    state.request_user_stop(&self.cancel);
+                }
                 self.message = "Stopping after the current work or I/O operation…".into();
             }
         } else if self

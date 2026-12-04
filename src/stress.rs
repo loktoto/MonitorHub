@@ -415,10 +415,31 @@ pub struct Progress {
     pub worker_ok: Vec<bool>,
 }
 
+/// Why a stopped run was cancelled. Missing means no cause was recorded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopCause {
+    User,
+    Thermal,
+    WindowClose,
+}
+
+impl StopCause {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::User => "STOPPED BY USER",
+            Self::Thermal => "STOPPED AUTOMATICALLY (THERMAL LIMIT)",
+            Self::WindowClose => "STOPPED ON WINDOW CLOSE",
+        }
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct ResultRecord {
     pub kind: Kind,
     pub status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_cause: Option<StopCause>,
     pub detail: String,
     pub verified_units: Option<u64>,
     pub verified_unit: &'static str,
@@ -472,15 +493,27 @@ pub struct State {
     pub results: Vec<ResultRecord>,
     /// Live work counters, updated by the worker and read by the UI each frame.
     pub live: Progress,
-    stop_reason: Option<String>,
+    pending_stop: Option<(StopCause, Option<String>)>,
 }
 
 impl State {
-    /// Associate the reason with the active run before signalling cancellation.
+    pub fn request_user_stop(&mut self, cancel: &AtomicBool) {
+        self.request_stop(cancel, StopCause::User, None);
+    }
+
+    pub fn request_window_close_stop(&mut self, cancel: &AtomicBool) {
+        self.request_stop(cancel, StopCause::WindowClose, None);
+    }
+
     pub fn request_thermal_stop(&mut self, cancel: &AtomicBool, reason: String) {
-        if self.running && !cancel.load(Ordering::Relaxed) {
-            self.stop_reason = Some(reason);
-            cancel.store(true, Ordering::Relaxed);
+        self.request_stop(cancel, StopCause::Thermal, Some(reason));
+    }
+
+    /// The state lock serializes active-run attribution and completion.
+    /// The first cancellation wins; later requests cannot relabel it.
+    fn request_stop(&mut self, cancel: &AtomicBool, cause: StopCause, detail: Option<String>) {
+        if self.running && !cancel.swap(true, Ordering::Relaxed) {
+            self.pending_stop = Some((cause, detail));
         }
     }
 }
@@ -615,7 +648,7 @@ fn start_with(
         }
         cancel.store(false, Ordering::Relaxed);
         s.running = true;
-        s.stop_reason = None;
+        s.pending_stop = None;
         s.progress = "Starting…".into();
         s.started = Some(Instant::now());
         s.active_config = Some(config.clone());
@@ -649,29 +682,34 @@ fn start_with(
                 "Test worker panicked; no result was verified".into(),
             ))
         });
-        let (status, outcome) = classify(result, cancel.load(Ordering::Relaxed));
-        let mut record = ResultRecord {
-            kind: config.kind,
-            status,
-            detail: outcome.detail,
-            verified_units: Some(outcome.verified),
-            verified_unit: config.kind.unit(),
-            elapsed: started.elapsed().as_secs_f64(),
-            timestamp: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs(),
-            config,
-            context,
-            error_count: outcome.error_count,
-            errors: outcome.errors,
-        };
         if let Ok(mut s) = state.lock() {
-            if let Some(reason) = s.stop_reason.take() {
-                if record.status == Status::Stopped {
-                    record.detail = format!("{reason} {}", record.detail);
+            let (status, mut outcome) = classify(result, cancel.load(Ordering::Relaxed));
+            let mut stop_cause = None;
+            if let Some((cause, detail)) = s.pending_stop.take() {
+                if status == Status::Stopped {
+                    stop_cause = Some(cause);
+                    if let Some(detail) = detail {
+                        outcome.detail = format!("{detail} {}", outcome.detail);
+                    }
                 }
             }
+            let record = ResultRecord {
+                kind: config.kind,
+                status,
+                stop_cause,
+                detail: outcome.detail,
+                verified_units: Some(outcome.verified),
+                verified_unit: config.kind.unit(),
+                elapsed: started.elapsed().as_secs_f64(),
+                timestamp: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+                config,
+                context,
+                error_count: outcome.error_count,
+                errors: outcome.errors,
+            };
             s.running = false;
             s.progress = "Idle".into();
             s.started = None;
@@ -1600,6 +1638,78 @@ mod tests {
         assert!(error.contains("at least 2 MiB"));
         assert!(!state.lock().unwrap().running);
     }
+    #[test]
+    fn stop_cause_survives_worker_and_report_without_relabeling() {
+        for (cause, label, json_cause) in [
+            (
+                Some(StopCause::Thermal),
+                "STOPPED AUTOMATICALLY (THERMAL LIMIT)",
+                Some("thermal"),
+            ),
+            (Some(StopCause::User), "STOPPED BY USER", Some("user")),
+            (
+                Some(StopCause::WindowClose),
+                "STOPPED ON WINDOW CLOSE",
+                Some("window_close"),
+            ),
+            (None, "STOPPED (CAUSE NOT RECORDED)", None),
+        ] {
+            let state = Arc::new(Mutex::new(State::default()));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (finish, worker) = std::sync::mpsc::channel();
+            start_with(
+                test_config(Kind::Gpu),
+                Arc::clone(&state),
+                Arc::clone(&cancel),
+                ReportContext::default(),
+                move |_, _, _, _| {
+                    worker
+                        .recv_timeout(Duration::from_secs(2))
+                        .map_err(|_| TestError::Failed("mock worker wait timed out".into()))?;
+                    Ok(Outcome::new(0, "Fixture finished.".into()))
+                },
+            )
+            .unwrap();
+            {
+                let mut run = state.lock().unwrap();
+                match cause {
+                    Some(StopCause::Thermal) => {
+                        run.request_thermal_stop(&cancel, "Simulated thermal threshold.".into());
+                    }
+                    Some(StopCause::User) => run.request_user_stop(&cancel),
+                    Some(StopCause::WindowClose) => run.request_window_close_stop(&cancel),
+                    None => cancel.store(true, Ordering::Relaxed),
+                }
+                run.request_window_close_stop(&cancel);
+            }
+            finish.send(()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                {
+                    let run = state.lock().unwrap();
+                    if let Some(result) = run.results.last() {
+                        assert_eq!(result.status, Status::Stopped);
+                        assert_eq!(result.stop_cause, cause);
+                        assert_eq!(
+                            result.detail.contains("Simulated thermal threshold."),
+                            cause == Some(StopCause::Thermal)
+                        );
+                        let report = crate::report::render_certificate(result, None);
+                        assert!(report.contains(&format!("Result:      {label}")));
+                        let value = serde_json::to_value(result).unwrap();
+                        assert_eq!(
+                            value.get("stop_cause").and_then(serde_json::Value::as_str),
+                            json_cause
+                        );
+                        break;
+                    }
+                }
+                assert!(Instant::now() < deadline, "mock worker did not complete");
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
     #[test]
     fn worker_cancellation_and_restart_clear_running_state() {
         let state = Arc::new(Mutex::new(State::default()));
