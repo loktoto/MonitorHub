@@ -24,13 +24,18 @@ Select any temperature sensor to inspect its recent history. Use **+ Compare sen
 ## Stress Lab
 Start with a short, manually supervised CPU, Memory, GPU, File I/O, or Combined check. Configure threads, duration or pass count, and enable thermal auto-stop only after confirming live temperature readings. Stop anytime with **Stop Check** or `Esc`. Do not run stress checks unattended.
 
+## Frame Analysis
+
+Import an offline frame-time CSV for one process and swap chain. If a recognized column name appears more than once, the import is rejected rather than choosing one quietly. Re-export one copy of each column. No in-game FPS capture is provided.
+
 ## Reports & Exports
-Use **Reports** to export text or JSON system reports and test results, compare session runs side by side, or export telemetry CSVs. Existing files are never overwritten. Keep redaction enabled to omit serial numbers, file paths, and host identifiers before sharing.
+Use **Reports** to export text or JSON system reports and test results, compare session runs side by side, or export telemetry CSVs. Existing files are never overwritten. Keep redaction enabled to omit serial numbers, file paths, and host identifiers before sharing. Run summaries distinguish manual stop, thermal auto-stop, window close, and cancellations without a recorded cause.
 
 ## Troubleshooting
 | Symptom | Action |
 | --- | --- |
 | Per-core CPU temps missing on Windows | Standard Windows APIs expose motherboard ACPI zones. Enable one of the read-only local sensor bridges on the CPU or Thermals page if you run a local telemetry provider. Bridge readings appear under the provider's sensor labels. Logical CPU tiles show temperatures only when the platform supplies a topology mapping. |
+| Intel Mac CPU (G) or (J) is unavailable | When those AppleSMC channels return a zero placeholder alongside a warm CPU reading, Monitor Hub retains their names but excludes the unverified reading from the chart and alerts. It does not manufacture a replacement temperature. |
 | GPU telemetry limited | Ensure current vendor graphics drivers are installed; native Hot Spot / RPM / voltage probes load automatically when supported by the installed driver. |
 | SMART attributes unavailable for SATA/USB | Monitor Hub queries Windows for drive temperatures and NVMe S.M.A.R.T. using a read-only device handle. Results depend on the drive, driver and access permissions. For additional SATA/USB attributes, install `smartmontools` or import a JSON report. |
 | Test hangs or temperature rises | Click **Stop Check** or press `Esc`; follow normal hardware cooling safety practices. |

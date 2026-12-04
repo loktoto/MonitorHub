@@ -43,20 +43,32 @@ fn parse(bytes: &[u8]) -> Result<FrameSummary, String> {
         .headers()
         .map_err(|e| format!("Invalid CSV header: {e}"))?
         .clone();
-    let index = |name: &str| {
-        headers
-            .iter()
-            .position(|h| h.trim_start_matches('\u{feff}').eq_ignore_ascii_case(name))
+    let index = |name: &str| -> Result<Option<usize>, String> {
+        let mut matches = headers.iter().enumerate().filter(|(_, header)| {
+            header
+                .trim_start_matches('\u{feff}')
+                .eq_ignore_ascii_case(name)
+        });
+        let index = matches.next().map(|(index, _)| index);
+        if matches.next().is_some() {
+            return Err(format!(
+                "Duplicate {name} columns; each recognized column must appear only once."
+            ));
+        }
+        Ok(index)
     };
-    let application = index("Application").ok_or("Missing Application column.")?;
-    let pid = index("ProcessID").ok_or("Missing ProcessID column.")?;
-    let chain = index("SwapChainAddress").ok_or("Missing SwapChainAddress column.")?;
-    let (time, column) = index("DisplayedTime")
+    let application = index("Application")?.ok_or("Missing Application column.")?;
+    let pid = index("ProcessID")?.ok_or("Missing ProcessID column.")?;
+    let chain = index("SwapChainAddress")?.ok_or("Missing SwapChainAddress column.")?;
+    // Both schema fields can coexist; DisplayedTime remains preferred.
+    let displayed_time = index("DisplayedTime")?;
+    let display_change = index("MsBetweenDisplayChange")?;
+    let (time, column) = displayed_time
         .map(|i| (i, "DisplayedTime"))
-        .or_else(|| index("MsBetweenDisplayChange").map(|i| (i, "MsBetweenDisplayChange")))
+        .or_else(|| display_change.map(|i| (i, "MsBetweenDisplayChange")))
         .ok_or("Missing displayed-frame time column; capture must include display metrics.")?;
-    let cpu = index("MsCPUBusy");
-    let gpu = index("MsGPUBusy");
+    let cpu = index("MsCPUBusy")?;
+    let gpu = index("MsGPUBusy")?;
     let mut identity: Option<(String, String, String)> = None;
     let mut times = Vec::new();
     let mut cpu_busy = (0.0, 0_usize);
@@ -197,6 +209,49 @@ mod tests {
     fn rejects_numeric_overflow() {
         assert!(parse(b"Application,ProcessID,SwapChainAddress,DisplayedTime\nGame,1,0x1,1e308\nGame,1,0x1,1e308\n").is_err());
     }
+    #[test]
+    fn rejects_duplicate_recognized_headers_before_computing_fps() {
+        for (name, duplicate) in [
+            ("Application", "\u{feff}application"),
+            ("ProcessID", "processid"),
+            ("SwapChainAddress", "swapchainaddress"),
+            ("DisplayedTime", "displayedtime"),
+            ("MsBetweenDisplayChange", "msbetweendisplaychange"),
+            ("MsCPUBusy", "mscpubusy"),
+            ("MsGPUBusy", "msgpubusy"),
+        ] {
+            let mut headers = vec![
+                "Application",
+                "ProcessID",
+                "SwapChainAddress",
+                "DisplayedTime",
+            ];
+            if !headers.contains(&name) {
+                headers.push(name);
+            }
+            headers.push(duplicate);
+            let csv = format!("{}\n", headers.join(","));
+            assert!(
+                matches!(parse(csv.as_bytes()), Err(err) if err.starts_with(&format!("Duplicate {name} columns")))
+            );
+        }
+        for values in ["10,100", "100,10"] {
+            let csv = format!(
+                "Application,ProcessID,SwapChainAddress,DisplayedTime,DisplayedTime\nGame,1,0x1,{values}\n"
+            );
+            assert!(
+                matches!(parse(csv.as_bytes()), Err(err) if err.starts_with("Duplicate DisplayedTime columns"))
+            );
+        }
+    }
+
+    #[test]
+    fn allows_distinct_timing_fields_and_repeated_unused_headers() {
+        let summary = parse(b"Application,ProcessID,SwapChainAddress,DisplayedTime,MsBetweenDisplayChange,Unused,Unused\nGame,1,0x1,10,100,x,y\n").unwrap();
+        assert_eq!(summary.column, "DisplayedTime");
+        assert_eq!(summary.average_fps, 100.0);
+    }
+
     #[test]
     fn refuses_ambiguous_or_missing_display_data() {
         assert!(parse(

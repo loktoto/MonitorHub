@@ -29,7 +29,12 @@ pub fn export(path: &Path, format: Format, records: &[ResultRecord]) -> Result<(
                     crate::stress::RunMode::Passes => format!("{} target pass(es)", r.config.target_passes),
                 };
                 let age=r.context.snapshot_age_seconds.map(|v|format!("{v:.1} s")).unwrap_or_else(||"unavailable".into());
-                out.push_str(&format!("{:?} | {} | {:.1}s | Unix {}\n{}\nVerified {}: {}\nSettings: {}, {}\nSystem: {}, {} logical CPUs, {} bytes RAM, OS {}, adapters: {}; snapshot age at start: {}\n\n",r.kind,r.status,r.elapsed,r.timestamp,r.detail,r.verified_unit,r.verified_units.map(|n|n.to_string()).unwrap_or_else(||"unknown".into()),run_limit,settings,r.context.cpu,r.context.logical_cpus,r.context.memory_total,r.context.os,r.context.adapters.join(", "),age));
+                let stop_line = if r.status == crate::stress::Status::Stopped {
+                    format!("Stop: {}\n", r.stop_cause.map_or("STOPPED (CAUSE NOT RECORDED)", crate::stress::StopCause::label))
+                } else {
+                    String::new()
+                };
+                out.push_str(&format!("{:?} | {} | {:.1}s | Unix {}\n{stop_line}{}\nVerified {}: {}\nSettings: {}, {}\nSystem: {}, {} logical CPUs, {} bytes RAM, OS {}, adapters: {}; snapshot age at start: {}\n\n",r.kind,r.status,r.elapsed,r.timestamp,r.detail,r.verified_unit,r.verified_units.map(|n|n.to_string()).unwrap_or_else(||"unknown".into()),run_limit,settings,r.context.cpu,r.context.logical_cpus,r.context.memory_total,r.context.os,r.context.adapters.join(", "),age));
             }
             out.into_bytes()
         }
@@ -52,7 +57,10 @@ pub fn export(path: &Path, format: Format, records: &[ResultRecord]) -> Result<(
 pub fn render_certificate(record: &ResultRecord, peak_c: Option<f32>) -> String {
     let verdict = match record.status {
         crate::stress::Status::Completed => "PASSED (bounded check)",
-        crate::stress::Status::Stopped => "STOPPED BY USER",
+        crate::stress::Status::Stopped => record.stop_cause.map_or(
+            "STOPPED (CAUSE NOT RECORDED)",
+            crate::stress::StopCause::label,
+        ),
         crate::stress::Status::Failed => "FAILED",
         crate::stress::Status::Inconclusive => "INCONCLUSIVE",
         crate::stress::Status::Unavailable => "UNAVAILABLE",
@@ -169,6 +177,7 @@ mod tests {
         let record = ResultRecord {
             kind: Kind::Cpu,
             status: Status::Completed,
+            stop_cause: None,
             detail: "verified".into(),
             verified_units: Some(1),
             verified_unit: "compute rounds",
@@ -217,6 +226,7 @@ mod tests {
         let record = ResultRecord {
             kind: Kind::Disk,
             status: Status::Completed,
+            stop_cause: None,
             detail: "1 verified pass".into(),
             verified_units: Some(1),
             verified_unit: "file passes",

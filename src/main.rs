@@ -590,7 +590,9 @@ impl App {
                 }
             }
             if running {
-                self.cancel.store(true, Ordering::Relaxed);
+                if let Ok(mut state) = self.state.lock() {
+                    state.request_window_close_stop(&self.cancel);
+                }
                 self.page = Page::Tests;
                 notices.push("Stopping the test");
             }
@@ -760,7 +762,9 @@ impl App {
             } else if typing {
                 // Let the focused field handle Escape (usually it surrenders focus).
             } else if running && !self.cancel.load(Ordering::Relaxed) {
-                self.cancel.store(true, Ordering::Relaxed);
+                if let Ok(mut state) = self.state.lock() {
+                    state.request_user_stop(&self.cancel);
+                }
                 self.message = "Stopping after the current work or I/O operation…".into();
             } else if let Some(bench) = &self.disk_benchmark {
                 bench.stop();
@@ -1611,6 +1615,7 @@ mod tests {
         ResultRecord {
             kind,
             status: Status::Completed,
+            stop_cause: None,
             detail: "QA fixture completed a verified pass.".into(),
             verified_units: Some(12),
             verified_unit: "passes",
