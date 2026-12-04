@@ -21,9 +21,13 @@ pub(crate) mod hwinfo;
 #[cfg(any(target_os = "windows", test))]
 pub(crate) mod lhm;
 pub mod nvapi;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub mod nvml;
 #[cfg(target_os = "windows")]
 pub mod win_perf;
 pub mod win_storage;
+#[cfg(target_os = "windows")]
+mod win_wmi;
 
 use serde::{Deserialize, Serialize};
 
@@ -489,7 +493,7 @@ fn tenths_kelvin_to_celsius(raw: u32) -> f32 {
 }
 
 /// The `Thermal Zone Information` performance counter's plain value is kelvin.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(test)]
 fn kelvin_to_celsius(raw: u32) -> f32 {
     raw as f32 - 273.15
 }
@@ -806,79 +810,43 @@ mod linux {
 }
 
 /// Windows exposes firmware ACPI thermal zones through `MSAcpi_ThermalZoneTemperature`
-/// (elevated) and `Win32_PerfRawData_Counters_ThermalZoneInformation` (standard user).
+/// (elevated) and the `Thermal Zone Information` PDH performance counter (standard user).
 /// These belong to the Motherboard/ACPI firmware domain, not individual CPU cores.
 #[cfg(target_os = "windows")]
 mod win {
     use super::{
-        kelvin_to_celsius, tenths_kelvin_to_celsius, thermal_zone_label, HardwareDomain, Readings,
-        Sensor, Unit,
+        tenths_kelvin_to_celsius, thermal_zone_label, win_perf::AcpiThermalReader,
+        win_wmi::WmiNamespace, HardwareDomain, Readings, Sensor, Unit,
     };
-    use serde::Deserialize;
-    use wmi::WMIConnection;
-
-    #[derive(Deserialize)]
-    #[serde(rename = "MSAcpi_ThermalZoneTemperature")]
-    #[serde(rename_all = "PascalCase")]
-    struct ThermalZone {
-        instance_name: String,
-        current_temperature: Option<u32>,
-    }
-
-    #[derive(Deserialize)]
-    #[serde(rename = "Win32_PerfRawData_Counters_ThermalZoneInformation")]
-    #[serde(rename_all = "PascalCase")]
-    struct PerfZone {
-        name: String,
-        temperature: Option<u32>,
-        high_precision_temperature: Option<u32>,
-    }
-
-    /// Optional read-only local WMI hardware telemetry namespace (when a local
-    /// sensor service publishes standard `Sensor` records to WMI).
-    #[derive(Deserialize)]
-    #[serde(rename = "Sensor")]
-    #[serde(rename_all = "PascalCase")]
-    struct WmiBridgeSensor {
-        identifier: String,
-        name: String,
-        parent: String,
-        sensor_type: String,
-        value: Option<f32>,
-    }
-
-    #[derive(Deserialize)]
-    #[serde(rename = "Hardware")]
-    #[serde(rename_all = "PascalCase")]
-    struct WmiBridgeHardware {
-        identifier: String,
-        name: String,
-    }
 
     pub struct Wmi {
-        acpi: Option<WMIConnection>,
-        perf: Option<WMIConnection>,
-        bridge: Option<WMIConnection>,
+        acpi: Option<WmiNamespace>,
+        pdh: Option<AcpiThermalReader>,
+        bridge: Option<WmiNamespace>,
     }
 
     impl Wmi {
         pub fn open() -> Option<Wmi> {
-            let acpi = WMIConnection::with_namespace_path("ROOT\\WMI")
-                .ok()
-                .filter(|c| matches!(c.query::<ThermalZone>(), Ok(z) if !z.is_empty()));
-            let perf = WMIConnection::new()
-                .ok()
-                .filter(|c| matches!(c.query::<PerfZone>(), Ok(z) if !z.is_empty()));
+            let acpi = WmiNamespace::connect("ROOT\\WMI").filter(|c| {
+                matches!(
+                    c.query("SELECT InstanceName, CurrentTemperature FROM MSAcpi_ThermalZoneTemperature"),
+                    Some(rows) if !rows.is_empty()
+                )
+            });
+            let pdh = AcpiThermalReader::open();
             let bridge = ["ROOT\\LibreHardwareMonitor", "ROOT\\OpenHardwareMonitor"]
                 .into_iter()
                 .find_map(|ns| {
-                    WMIConnection::with_namespace_path(ns).ok().filter(
-                        |c| matches!(c.query::<WmiBridgeSensor>(), Ok(rows) if !rows.is_empty()),
-                    )
+                    WmiNamespace::connect(ns).filter(|c| {
+                        matches!(
+                            c.query("SELECT Identifier FROM Sensor"),
+                            Some(rows) if !rows.is_empty()
+                        )
+                    })
                 });
-            (acpi.is_some() || perf.is_some() || bridge.is_some()).then_some(Wmi {
+            (acpi.is_some() || pdh.is_some() || bridge.is_some()).then_some(Wmi {
                 acpi,
-                perf,
+                pdh,
                 bridge,
             })
         }
@@ -886,40 +854,46 @@ mod win {
         pub fn readings(&mut self) -> Readings {
             let mut out = Readings::default();
             if let Some(connection) = &self.acpi {
-                if let Ok(zones) = connection.query::<ThermalZone>() {
-                    for zone in zones {
-                        let Some(raw) = zone.current_temperature else {
+                if let Some(zones) = connection.query(
+                    "SELECT InstanceName, CurrentTemperature FROM MSAcpi_ThermalZoneTemperature",
+                ) {
+                    for row in zones {
+                        let (Some(instance_name), Some(raw)) =
+                            (row.string("InstanceName"), row.u32("CurrentTemperature"))
+                        else {
                             continue;
                         };
-                        push_temp(&mut out, zone.instance_name, tenths_kelvin_to_celsius(raw));
+                        push_temp(&mut out, instance_name, tenths_kelvin_to_celsius(raw));
                     }
                 }
             }
             if out.temps.is_empty() {
-                if let Some(connection) = &self.perf {
-                    if let Ok(zones) = connection.query::<PerfZone>() {
-                        for zone in zones {
-                            let celsius = match (zone.high_precision_temperature, zone.temperature)
-                            {
-                                (Some(tenths), _) if tenths > 0 => tenths_kelvin_to_celsius(tenths),
-                                (_, Some(kelvin)) if kelvin > 0 => kelvin_to_celsius(kelvin),
-                                _ => continue,
-                            };
-                            push_temp(&mut out, zone.name, celsius);
-                        }
+                if let Some(pdh) = self.pdh.as_mut() {
+                    for (name, celsius) in pdh.sample() {
+                        push_temp(&mut out, name, celsius);
                     }
                 }
             }
             if let Some(connection) = &self.bridge {
                 let hw_names: std::collections::HashMap<String, String> = connection
-                    .query::<WmiBridgeHardware>()
+                    .query("SELECT Identifier, Name FROM Hardware")
                     .unwrap_or_default()
                     .into_iter()
-                    .map(|h| (h.identifier, h.name))
+                    .filter_map(|row| Some((row.string("Identifier")?, row.string("Name")?)))
                     .collect();
-                if let Ok(rows) = connection.query::<WmiBridgeSensor>() {
+                if let Some(rows) = connection
+                    .query("SELECT Identifier, Name, Parent, SensorType, Value FROM Sensor")
+                {
                     for row in rows {
-                        let unit = match row.sensor_type.as_str() {
+                        let (Some(identifier), Some(name), Some(parent), Some(sensor_type)) = (
+                            row.string("Identifier"),
+                            row.string("Name"),
+                            row.string("Parent"),
+                            row.string("SensorType"),
+                        ) else {
+                            continue;
+                        };
+                        let unit = match sensor_type.as_str() {
                             "Temperature" => Unit::Celsius,
                             "Fan" => Unit::Rpm,
                             "Voltage" => Unit::Volts,
@@ -927,11 +901,11 @@ mod win {
                             "Clock" => Unit::Mhz,
                             _ => continue,
                         };
-                        let lower_name = row.name.to_ascii_lowercase();
+                        let lower_name = name.to_ascii_lowercase();
                         if lower_name.contains("distance to tjmax") {
                             continue;
                         }
-                        let value = row.value.filter(|v| {
+                        let value = row.f32("Value").filter(|v| {
                             v.is_finite()
                                 && match unit {
                                     Unit::Celsius => (-20.0..=150.0).contains(v),
@@ -942,19 +916,16 @@ mod win {
                                     Unit::Percent => (0.0..=100.0).contains(v),
                                 }
                         });
-                        let device = hw_names
-                            .get(&row.parent)
-                            .cloned()
-                            .unwrap_or_else(|| row.parent.clone());
-                        let key = format!("wmi-bus:{}", row.identifier);
-                        let domain = super::classify_domain(&device, &row.name, &row.identifier);
+                        let device = hw_names.get(&parent).cloned().unwrap_or(parent);
+                        let key = format!("wmi-bus:{identifier}");
+                        let domain = super::classify_domain(&device, &name, &identifier);
                         let cpu_core = unit == Unit::Celsius
                             && domain == HardwareDomain::Cpu
-                            && super::lhm::is_cpu_core_channel(&row.identifier, &row.name);
-                        let hot_spot = unit == Unit::Celsius && super::is_hotspot_label(&row.name);
+                            && super::lhm::is_cpu_core_channel(&identifier, &name);
+                        let hot_spot = unit == Unit::Celsius && super::is_hotspot_label(&name);
                         let sensor = Sensor {
                             key,
-                            label: row.name,
+                            label: name,
                             source: "Sensor Bus",
                             domain,
                             device,

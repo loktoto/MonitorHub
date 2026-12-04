@@ -510,3 +510,34 @@ pub fn kind_label(kind: Kind) -> &'static str {
         Kind::Combined => "Combined CPU + memory",
     }
 }
+
+pub fn localized_kind_label(kind: Kind, locale: Locale) -> &'static str {
+    match kind {
+        Kind::Cpu => locale.text("CPU compute", "CPU 運算驗證", "CPU 运算验证"),
+        Kind::Gpu => locale.text("GPU check", "GPU 運算檢測", "GPU 运算检测"),
+        Kind::Memory => locale.text("Memory patterns", "記憶體圖樣驗證", "内存图样验证"),
+        Kind::Disk => locale.text("File I/O", "檔案讀寫驗證", "文件读写验证"),
+        Kind::Combined => locale.text(
+            "Combined CPU + memory",
+            "CPU + 記憶體綜合負載",
+            "CPU + 内存综合负载",
+        ),
+    }
+}
+
+pub fn localized_domain_label(
+    domain: monitor_hub::telemetry::HardwareDomain,
+    locale: Locale,
+) -> &'static str {
+    use monitor_hub::telemetry::HardwareDomain as D;
+    match domain {
+        D::Cpu => "CPU",
+        D::Gpu => "GPU",
+        D::Memory => locale.text("Memory", "記憶體", "内存"),
+        D::Storage => locale.text("Storage", "儲存裝置", "存储设备"),
+        D::Motherboard => locale.text("Motherboard", "主機板", "主板"),
+        D::Battery => locale.text("Battery", "電池", "电池"),
+        D::Network => locale.text("Network", "網路", "网络"),
+        D::Other => locale.text("System", "系統", "系统"),
+    }
+}

@@ -48,14 +48,14 @@ Captured from Monitor Hub on macOS. The Stability Checks screenshot shows the id
 | --- | --- |
 | Live monitor | Hardware-grouped sensor tree (CPU, GPU, Memory, Storage, Motherboard, Battery, Network), 4-card vitals strip, liquid logical-core grid, and instant click-to-plot sensor inspector |
 | Processor (CPU) | Direct CPUID microarchitecture codename & lithography, socket, stepping, BCLK, full L1I/L1D/L2/L3 cache hierarchy & associativity, all instruction sets, live per-core boost clocks, and per-core / die temperatures |
-| Graphics (GPU) | Live GPU die temperature, **Hot Spot temperature**, fan tachometer RPM & duty %, core voltage (mV), power draw & limits, graphics/SM/memory/video clocks, live VRAM bar, VRAM type (GDDR6/GDDR6X/GDDR7/HBM), bus width, VRAM vendor, bandwidth, CUDA cores, PCIe Gen/Width, VBIOS, and API limits |
+| Graphics (GPU) | Live GPU die temperature, **Hot Spot temperature**, fan tachometer RPM & duty %, core voltage (mV), power draw & limits, graphics/SM/memory/video clocks, live VRAM bar (NVML/NVAPI + native Windows PDH GPU Engine & Adapter Memory for AMD/Intel/NVIDIA), VRAM type (GDDR6/GDDR6X/GDDR7/HBM), bus width, VRAM vendor, bandwidth, CUDA cores, PCIe Gen/Width, VBIOS, and API limits |
 | Memory (RAM) | Visual multi-DIMM topology, channel mode (Single/Dual/Quad), brand/manufacturer, model/part number, rank (1R/2R), rated vs. configured MT/s & real bus clock, configured voltage, ECC status, physical + swap usage, and DIMM thermal sensors |
 | Storage | Physical drive brand, model, protocol (NVMe/SATA), NAND flash architecture (SLC/MLC/3D TLC/3D QLC), controller, DRAM cache, form factor, TRIM, firmware, live drive temperatures, zero-admin NVMe S.M.A.R.T. health (remaining life %, wear, spare, TBW, power-on hours, cycles, unsafe shutdowns, media errors), mounted volumes, drive benchmark, and optional `smartctl` reader |
 | Motherboard & Peripherals | Mainboard vendor/model, chipset, BIOS/UEFI, TPM, EDID attached displays (brand, model, physical diagonal size), audio devices, motherboard/VRM/chassis cooling sensors, dedicated Network page with physical NICs + live RX/TX + TCP reachability, Bluetooth, and virtualized OS driver table |
 | Thermals & Alerts | Current and session min/max/average readings grouped strictly by hardware domain, multi-sensor chart comparison (up to 4 sensors), sustained advisory thresholds, and CSV exports |
-| Stress Lab | Manual supervised CPU (Integer ALU / FP64 FMA / Cache Blend), Memory, isolated GPU compute, File I/O, and combined CPU + Memory verification checks with thermal auto-stop |
+| Stress Lab | Manual supervised CPU (Integer ALU / FP64 FMA / Cache Blend), Memory, isolated GPU compute (native Direct3D 11 Compute on Windows, Metal/Vulkan on macOS/Linux), File I/O, and combined CPU + Memory verification checks with thermal auto-stop |
 | Frame analysis | Offline frame-time CSV analysis for displayed FPS, 1% lows, 99th-percentile frame time, and CPU/GPU busy times |
-| Reports & HUD | Text/JSON system and check reports with optional redaction, side-by-side run comparison, session CSV logging, compact/expanded layouts, and an optional always-on-top floating HUD |
+| Reports, CLI & Localization | Full **English / 繁體中文 / 简体中文** UI, headless CLI hardware audit (`--export-system`), Text/JSON system and check reports with optional redaction, side-by-side run comparison, session CSV logging, compact/expanded layouts, and an optional always-on-top floating HUD |
 
 Hardware coverage depends on OS, drivers, permissions, and physical sensors. Missing sensors are shown honestly as unavailable rather than invented. See [platform compatibility](docs/COMPATIBILITY.md).
 
@@ -74,6 +74,22 @@ Install Rust 1.88 or newer and the platform prerequisites in the [developer guid
 git clone https://github.com/loktoto/MonitorHub.git
 cd MonitorHub
 cargo run --release --locked
+```
+
+### Headless CLI hardware audit (IT Support & automation)
+
+Monitor Hub also supports non-interactive CLI hardware audits without opening a desktop window (reports never overwrite existing files):
+
+```sh
+# Export redacted JSON hardware & live sensor audit
+monitor-hub --export-system hardware-audit.json
+
+# Export unredacted text audit (includes serial numbers and device paths)
+monitor-hub --export-system hardware-audit.txt --no-redact
+
+# Version & help
+monitor-hub --version
+monitor-hub --help
 ```
 
 ### First session

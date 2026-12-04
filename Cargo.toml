@@ -12,43 +12,50 @@ keywords = ["hardware", "monitor", "diagnostics", "egui", "desktop"]
 categories = ["gui", "hardware-support", "visualization"]
 
 [dependencies]
-egui_plot = "0.31"
-sysinfo = "0.33"
-nvml-wrapper = "0.11"
-wgpu = "24"
-pollster = "0.4"
+sysinfo = { version = "0.33", default-features = false, features = ["component", "disk", "network", "system"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 csv = "1.3"
-ttf-parser = "0.25"
+ahash = { version = "0.8", default-features = false, features = ["no-rng", "std"] }
+egui = { version = "0.31", default-features = false, features = ["bytemuck", "log"] }
+egui_glow = { version = "0.31", default-features = false }
+glow = "0.16"
 
-# Linux uses either Wayland or X11. Windows and macOS use their native windows.
-[target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
-
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
-
-# Windows reports temperature through the ACPI thermal zones: the WMI class in
-# ROOT\WMI (elevated only) and the "Thermal Zone Information" performance
-# counters in ROOT\CIMV2 (readable as a standard user). `sysinfo` has no
-# component provider on Windows.
+# Compile only each platform's native graphics & windowing stack (zero eframe/image/png/icu bloat).
 [target.'cfg(target_os = "windows")'.dependencies]
-ureq = { version = "~3.2.1", default-features = false }
+egui-winit = { version = "0.31", default-features = false }
+glutin = { version = "0.32", default-features = false, features = ["wgl"] }
+glutin-winit = { version = "0.5", default-features = false, features = ["wgl"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 winreg = "0.55"
-wmi = "0.18"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "24", default-features = false, features = ["metal", "wgsl"] }
+pollster = "0.4"
+egui-winit = { version = "0.31", default-features = false }
+glutin = { version = "0.32", default-features = false }
+glutin-winit = { version = "0.5", default-features = false }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "24", default-features = false, features = ["wgsl"] }
+pollster = "0.4"
+egui-winit = { version = "0.31", default-features = false, features = ["wayland", "x11"] }
+glutin = { version = "0.32", default-features = false, features = ["egl", "glx", "wayland", "x11"] }
+glutin-winit = { version = "0.5", default-features = false, features = ["egl", "glx", "wayland", "x11"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "wayland", "wayland-dlopen", "x11"] }
+
+[target.'cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))'.dependencies]
+wgpu = { version = "24", default-features = false, features = ["wgsl"] }
+pollster = "0.4"
+egui-winit = { version = "0.31", default-features = false }
+glutin = { version = "0.32", default-features = false, features = ["egl"] }
+glutin-winit = { version = "0.5", default-features = false, features = ["egl"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 [profile.release]
-opt-level = "s"
-# Thin LTO stalls for many minutes in the MSVC linker on some machines; keep
-# codegen-units = 1 and panic = "abort" for a much smaller binary with zero
-# missing features and fast link times.
-lto = false
+opt-level = "z"
+lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
-
-# Keep the core stress/telemetry crate optimized for speed while trimming
-# UI, GPU shader compiler, and transitive dependency footprint.
-[profile.release.package.monitor-hub]
-opt-level = 3

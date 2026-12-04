@@ -1,7 +1,7 @@
 use crate::stress::ResultRecord;
 use std::{fs::OpenOptions, io::Write, path::Path};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Text,
     Json,

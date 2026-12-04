@@ -8,7 +8,7 @@
 //! - **Virtualized Process & Driver Tables** (`ScrollArea::show_rows`)
 
 use crate::ui::{theme::*, Page, Workspace};
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
+use egui::{Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
 use monitor_hub::{
     history::{History, Sample},
     specs::{DriverSpec, MemoryProfile},

@@ -1,6 +1,7 @@
 pub mod alerts;
 pub mod diskbench;
 pub mod frames;
+pub mod gpu_backend;
 pub mod history;
 pub mod logging;
 pub mod netcheck;

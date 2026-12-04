@@ -38,6 +38,15 @@ impl Locale {
     pub fn name(self) -> &'static str {
         self.text("English", "繁體中文", "简体中文")
     }
+
+    pub fn from_code(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "en" | "english" => Some(Self::English),
+            "zh-hant" | "zh-tw" | "zh-hk" | "zh_tw" | "zh_hk" => Some(Self::TraditionalChinese),
+            "zh-hans" | "zh-cn" | "zh_cn" => Some(Self::SimplifiedChinese),
+            _ => None,
+        }
+    }
 }
 
 /// Which Overview sections are expanded. Every section can be folded away so a

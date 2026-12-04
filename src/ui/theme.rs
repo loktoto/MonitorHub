@@ -1,7 +1,7 @@
 //! Monitor Hub design tokens, theme installation, formatting helpers, and
 //! native Windows dark titlebar integration.
 
-use eframe::egui::{self, Color32, CornerRadius, Stroke};
+use egui::{Color32, CornerRadius, Stroke};
 use monitor_hub::stress::Status;
 use std::{fs, path::PathBuf, sync::OnceLock};
 
@@ -51,6 +51,135 @@ pub fn display_font() -> egui::FontFamily {
     egui::FontFamily::Name("Inter Display".into())
 }
 
+/// Lightweight SFNT/TrueType/OpenType/TTC header check (zero external parser crate).
+fn is_valid_sfnt_or_ttc(bytes: &[u8]) -> bool {
+    if bytes.len() < 12 {
+        return false;
+    }
+    match &bytes[0..4] {
+        [0x00, 0x01, 0x00, 0x00] | b"OTTO" | b"true" => {
+            let num_tables = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
+            num_tables > 0 && bytes.len() >= 12 + num_tables * 16
+        }
+        b"ttcf" => {
+            let num_fonts = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+            num_fonts > 0 && bytes.len() >= 12 + num_fonts.min(64) * 4
+        }
+        _ => false,
+    }
+}
+
+fn load_first_font(
+    candidates: Vec<PathBuf>,
+    max_bytes: u64,
+    scale: f32,
+) -> Option<std::sync::Arc<egui::FontData>> {
+    candidates.into_iter().find_map(|path| {
+        let metadata = fs::metadata(&path).ok()?;
+        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > max_bytes {
+            return None;
+        }
+        let bytes = fs::read(path).ok()?;
+        if !is_valid_sfnt_or_ttc(&bytes) {
+            return None;
+        }
+        let mut data = egui::FontData::from_owned(bytes);
+        data.tweak.scale = scale;
+        Some(data.into())
+    })
+}
+
+fn system_ui_font() -> Option<std::sync::Arc<egui::FontData>> {
+    static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
+    FONT.get_or_init(|| {
+        let (candidates, scale): (Vec<PathBuf>, f32) = match std::env::consts::OS {
+            "windows" => {
+                let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
+                // Segoe UI reports a taller Windows OS/2 line box (~1.33em) than Inter (~1.21em).
+                (
+                    ["segoeui.ttf", "SegUIVar.ttf", "arial.ttf", "tahoma.ttf"]
+                        .map(|file| directory.join(file))
+                        .into(),
+                    0.90,
+                )
+            }
+            "macos" => (
+                [
+                    "/System/Library/Fonts/SFNS.ttf",
+                    "/System/Library/Fonts/HelveticaNeue.ttc",
+                    "/System/Library/Fonts/Helvetica.ttc",
+                    "/Library/Fonts/Arial.ttf",
+                ]
+                .into_iter()
+                .map(PathBuf::from)
+                .collect(),
+                1.0,
+            ),
+            "linux" => (
+                [
+                    "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+                ]
+                .into_iter()
+                .map(PathBuf::from)
+                .collect(),
+                1.0,
+            ),
+            _ => (Vec::new(), 1.0),
+        };
+        load_first_font(candidates, 16 * 1024 * 1024, scale)
+    })
+    .clone()
+}
+
+fn system_display_font() -> Option<std::sync::Arc<egui::FontData>> {
+    static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
+    FONT.get_or_init(|| {
+        let (candidates, scale): (Vec<PathBuf>, f32) = match std::env::consts::OS {
+            "windows" => {
+                let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
+                (
+                    ["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf"]
+                        .map(|file| directory.join(file))
+                        .into(),
+                    0.90,
+                )
+            }
+            "macos" => (
+                [
+                    "/System/Library/Fonts/SFNS.ttf",
+                    "/System/Library/Fonts/HelveticaNeue.ttc",
+                    "/System/Library/Fonts/Helvetica.ttc",
+                ]
+                .into_iter()
+                .map(PathBuf::from)
+                .collect(),
+                1.0,
+            ),
+            "linux" => (
+                [
+                    "/usr/share/fonts/truetype/inter/Inter-SemiBold.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+                    "/usr/share/fonts/noto/NotoSans-SemiBold.ttf",
+                ]
+                .into_iter()
+                .map(PathBuf::from)
+                .collect(),
+                1.0,
+            ),
+            _ => (Vec::new(), 1.0),
+        };
+        load_first_font(candidates, 16 * 1024 * 1024, scale)
+    })
+    .clone()
+}
+
 fn system_cjk_font() -> Option<std::sync::Arc<egui::FontData>> {
     static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
     FONT.get_or_init(|| {
@@ -78,51 +207,88 @@ fn system_cjk_font() -> Option<std::sync::Arc<egui::FontData>> {
             .collect(),
             _ => Vec::new(),
         };
-        candidates.into_iter().find_map(|path| {
-            let metadata = fs::metadata(&path).ok()?;
-            if !metadata.is_file() || metadata.len() > 40 * 1024 * 1024 {
-                return None;
+        load_first_font(candidates, 40 * 1024 * 1024, 1.0)
+    })
+    .clone()
+}
+
+fn system_mono_font() -> Option<std::sync::Arc<egui::FontData>> {
+    static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
+    FONT.get_or_init(|| {
+        let candidates: Vec<PathBuf> = match std::env::consts::OS {
+            "windows" => {
+                let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
+                ["consola.ttf", "CascadiaMono.ttf", "lucon.ttf"]
+                    .map(|file| directory.join(file))
+                    .into()
             }
-            let bytes = fs::read(path).ok()?;
-            ttf_parser::Face::parse(&bytes, 0).ok()?;
-            Some(egui::FontData::from_owned(bytes).into())
-        })
+            "macos" => [
+                "/System/Library/Fonts/Menlo.ttc",
+                "/System/Library/Fonts/SFNSMono.ttf",
+                "/System/Library/Fonts/Monaco.ttf",
+            ]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect(),
+            "linux" => [
+                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+                "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+                "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+            ]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect(),
+            _ => Vec::new(),
+        };
+        load_first_font(candidates, 16 * 1024 * 1024, 1.0)
     })
     .clone()
 }
 
 pub fn install_theme(ctx: &egui::Context) {
-    // Keep egui's fallback fonts for symbols and names outside the Latin subset.
-    let mut fonts = egui::FontDefinitions::default();
-    for (name, bytes) in [
-        (
-            "Inter",
-            include_bytes!("../../assets/inter/InterText.ttf").as_slice(),
-        ),
-        (
-            "Inter Display",
-            include_bytes!("../../assets/inter/InterDisplay.ttf").as_slice(),
-        ),
-    ] {
-        fonts
-            .font_data
-            .insert(name.into(), egui::FontData::from_static(bytes).into());
+    // Load crisp native OS UI, display, monospace, and CJK fonts directly from
+    // the operating system — zero embedded font bloat in the executable.
+    let mut fonts = egui::FontDefinitions::empty();
+    let mut proportional = Vec::new();
+    let mut heading = Vec::new();
+    let mut monospace = Vec::new();
+
+    if let Some(ui_font) = system_ui_font() {
+        const NAME: &str = "System UI";
+        fonts.font_data.insert(NAME.into(), ui_font);
+        proportional.push(NAME.to_owned());
     }
-    let body = fonts
-        .families
-        .entry(egui::FontFamily::Proportional)
-        .or_default();
-    body.insert(0, "Inter".into());
-    let mut heading = body.clone();
-    heading.insert(0, "Inter Display".into());
-    fonts.families.insert(display_font(), heading);
-    if let Some(font) = system_cjk_font() {
+    if let Some(disp_font) = system_display_font() {
+        const NAME: &str = "System Display";
+        fonts.font_data.insert(NAME.into(), disp_font);
+        heading.push(NAME.to_owned());
+    }
+    if fonts.font_data.contains_key("System UI") {
+        heading.push("System UI".to_owned());
+    }
+    if let Some(mono) = system_mono_font() {
+        const NAME: &str = "System Mono";
+        fonts.font_data.insert(NAME.into(), mono);
+        monospace.push(NAME.to_owned());
+    }
+    if fonts.font_data.contains_key("System UI") {
+        monospace.push("System UI".to_owned());
+    }
+    if let Some(cjk) = system_cjk_font() {
         const NAME: &str = "System CJK";
-        fonts.font_data.insert(NAME.into(), font);
-        for family in fonts.families.values_mut() {
-            family.push(NAME.into());
-        }
+        fonts.font_data.insert(NAME.into(), cjk);
+        proportional.push(NAME.to_owned());
+        heading.push(NAME.to_owned());
+        monospace.push(NAME.to_owned());
     }
+    fonts
+        .families
+        .insert(egui::FontFamily::Proportional, proportional);
+    fonts.families.insert(display_font(), heading);
+    fonts
+        .families
+        .insert(egui::FontFamily::Monospace, monospace);
     ctx.set_fonts(fonts);
     ctx.set_theme(egui::Theme::Dark);
     let mut style = (*ctx.style()).clone();
@@ -703,12 +869,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn installed_chinese_font_renders_names_in_both_ui_families() {
-        let Some(font) = system_cjk_font() else {
-            return;
-        };
-        if !ttf_parser::Face::parse(font.font.as_ref(), 0)
-            .is_ok_and(|face| "乙太網路".chars().all(|c| face.glyph_index(c).is_some()))
-        {
+        if system_cjk_font().is_none() {
             return;
         }
         let ctx = egui::Context::default();

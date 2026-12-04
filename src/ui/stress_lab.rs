@@ -3,9 +3,9 @@
 //! logical-core scaling, safe percentage-based RAM sizing, and an in-place
 //! Stop Check (Esc) control.
 
-use crate::ui::{kind_label, theme::*, widgets::*, Page, STRESS_KINDS};
+use crate::ui::{localized_kind_label, theme::*, widgets::*, Page, STRESS_KINDS};
 use crate::App;
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
+use egui::{Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
 use monitor_hub::{
     stress::{
         self, Config, CpuWorkload, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext,
@@ -89,9 +89,11 @@ impl App {
                     let label = match kind {
                         Kind::Cpu => "CPU",
                         Kind::Gpu => "GPU",
-                        Kind::Memory => "Memory",
-                        Kind::Disk => "File I/O",
-                        Kind::Combined => "CPU + RAM",
+                        Kind::Memory => self.locale.text("Memory", "記憶體", "内存"),
+                        Kind::Disk => self.locale.text("File I/O", "檔案讀寫", "文件读写"),
+                        Kind::Combined => {
+                            self.locale.text("CPU + RAM", "CPU + 記憶體", "CPU + 内存")
+                        }
                     };
                     let button = egui::Button::new(
                         RichText::new(label)
@@ -137,8 +139,15 @@ impl App {
     pub fn stress_toolbar(&mut self, ui: &mut egui::Ui, s: &Snapshot, running: bool) {
         let duration = match self.stress_mode {
             RunMode::Timed => stress::format_duration(self.seconds),
-            RunMode::Continuous => "Until stopped".to_owned(),
-            RunMode::Passes => format!("{} passes", self.stress_passes),
+            RunMode::Continuous => self
+                .locale
+                .text("Until stopped", "持續執行直到停止", "持续运行直至停止")
+                .to_owned(),
+            RunMode::Passes => format!(
+                "{} {}",
+                self.stress_passes,
+                self.locale.text("passes", "回合", "轮次")
+            ),
         };
         let limit = if running {
             self.run_thermal_rule.map(|rule| rule.celsius)
@@ -146,10 +155,22 @@ impl App {
             self.auto_stop_on_heat.then_some(self.alert_celsius)
         };
         let protection = limit.map_or_else(
-            || "Auto-stop off".to_owned(),
-            |t| format!("Auto-stop at {t:.0} °C"),
+            || {
+                self.locale
+                    .text("Auto-stop off", "過熱自動停止：關", "过热自动停止：关")
+                    .to_owned()
+            },
+            |t| {
+                format!(
+                    "{} {t:.0} °C",
+                    self.locale.text("Auto-stop at", "過熱停止於", "过热停止于")
+                )
+            },
         );
-        let summary = format!("{} · {duration} · {protection}", kind_label(self.kind));
+        let summary = format!(
+            "{} · {duration} · {protection}",
+            localized_kind_label(self.kind, self.locale)
+        );
         ui.horizontal_wrapped(|ui| {
             self.stress_action(ui, s, running, false);
             ui.label(RichText::new(summary).size(12.0).color(TEXT_DIM));
@@ -168,10 +189,14 @@ impl App {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                section_title(ui, "Check settings", None);
+                section_title(
+                    ui,
+                    self.locale.text("Check settings", "測試設定", "测试设置"),
+                    None,
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if running {
-                        chip(ui, "LOCKED", AMBER);
+                        chip(ui, self.locale.text("LOCKED", "已鎖定", "已锁定"), AMBER);
                     }
                 });
             });
@@ -295,22 +320,41 @@ impl App {
                 ui.add_space(8.0);
 
                 // Run Mode selector: Timed | Continuous | Pass Count
-                ui.label(RichText::new("RUN MODE").size(9.5).strong().color(MUTED));
+                ui.label(
+                    RichText::new(self.locale.text("RUN MODE", "執行模式", "运行模式"))
+                        .size(9.5)
+                        .strong()
+                        .color(MUTED),
+                );
                 ui.add_space(4.0);
                 segmented(
                     ui,
                     &mut self.stress_mode,
                     &[
-                        (RunMode::Timed, "Timed"),
-                        (RunMode::Continuous, "Continuous"),
-                        (RunMode::Passes, "Pass count"),
+                        (
+                            RunMode::Timed,
+                            self.locale.text("Timed", "計時", "定时"),
+                        ),
+                        (
+                            RunMode::Continuous,
+                            self.locale.text("Continuous", "持續", "持续"),
+                        ),
+                        (
+                            RunMode::Passes,
+                            self.locale.text("Pass count", "指定次數", "指定次数"),
+                        ),
                     ],
                 );
                 ui.add_space(6.0);
 
                 match self.stress_mode {
                     RunMode::Timed => {
-                        ui.label(RichText::new("DURATION").size(9.5).strong().color(MUTED));
+                        ui.label(
+                            RichText::new(self.locale.text("DURATION", "持續時間", "持续时间"))
+                                .size(9.5)
+                                .strong()
+                                .color(MUTED),
+                        );
                         ui.add_space(3.0);
                         ui.horizontal_wrapped(|ui| {
                             for &(secs, lbl) in &[
@@ -392,18 +436,26 @@ impl App {
 
             ui.add_space(8.0);
             ui.add_enabled_ui(!running, |ui| {
-                toggle(ui, &mut self.auto_stop_on_heat, "Thermal auto-stop").on_hover_text(
+                toggle(
+                    ui,
+                    &mut self.auto_stop_on_heat,
+                    self.locale
+                        .text("Thermal auto-stop", "高溫自動保護停止", "高温自动保护停止"),
+                )
+                .on_hover_text(self.locale.text(
                     "Stops this check after consecutive fresh readings above the set limit.",
-                );
+                    "當連續新取樣超過設定溫度上限時自動停止測試。",
+                    "当连续新采样超过设定温度上限时自动停止测试。",
+                ));
                 if self.auto_stop_on_heat {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label("Limit");
+                        ui.label(self.locale.text("Limit", "上限", "上限"));
                         ui.add(
                             egui::DragValue::new(&mut self.alert_celsius)
                                 .range(30.0..=125.0)
                                 .suffix(" °C"),
                         );
-                        ui.label("Hold");
+                        ui.label(self.locale.text("Hold", "持續", "持续"));
                         ui.add(
                             egui::DragValue::new(&mut self.alert_hold_secs)
                                 .range(1..=120)
@@ -433,9 +485,11 @@ impl App {
         if running {
             let stopping = self.cancel.load(Ordering::Relaxed);
             let label = if stopping {
-                "Stopping check…"
+                self.locale
+                    .text("Stopping check…", "正在停止測試…", "正在停止测试…")
             } else {
-                "Stop Check (Esc)"
+                self.locale
+                    .text("Stop Check (Esc)", "停止測試 (Esc)", "停止测试 (Esc)")
             };
             if ui
                 .add_enabled_ui(!stopping, |ui| danger_button(ui, label, full_width, 32.0))
@@ -452,8 +506,20 @@ impl App {
             .as_ref()
             .is_some_and(|run| run.progress().running)
         {
-            ui.label("The storage benchmark is running. Press Esc to stop it.");
-        } else if primary_button(ui, "Start stability check", full_width, 32.0).clicked() {
+            ui.label(self.locale.text(
+                "The storage benchmark is running. Press Esc to stop it.",
+                "儲存效能基準測試進行中，按 Esc 可停止。",
+                "存储性能基准测试进行中，按 Esc 可停止。",
+            ));
+        } else if primary_button(
+            ui,
+            self.locale
+                .text("Start stability check", "開始穩定性測試", "开始稳定性测试"),
+            full_width,
+            32.0,
+        )
+        .clicked()
+        {
             self.launch_stress_check(s);
             ui.ctx().request_repaint();
         }
@@ -655,12 +721,20 @@ impl App {
 
                 // Header with unmistakable 0 ERRORS · VERIFIED badge
                 ui.horizontal(|ui| {
-                    section_title(ui, "Run progress", None);
+                    section_title(
+                        ui,
+                        self.locale.text("Run progress", "執行進度", "运行进度"),
+                        None,
+                    );
                     ui.with_layout(
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| match (live.errors, live.units) {
-                            (0, 0) => pill(ui, "VERIFYING", MUTED),
-                            (0, _) => pill(ui, "0 ERRORS", GREEN),
+                            (0, 0) => {
+                                pill(ui, self.locale.text("VERIFYING", "驗證中", "验证中"), MUTED)
+                            }
+                            (0, _) => {
+                                pill(ui, self.locale.text("0 ERRORS", "0 錯誤", "0 错误"), GREEN)
+                            }
                             (errors, _) => pill(ui, &format!("{errors} ERRORS DETECTED"), RED),
                         },
                     );
@@ -863,9 +937,14 @@ impl App {
                 section_title(
                     ui,
                     if last.is_some() {
-                        "Last check"
+                        self.locale
+                            .text("Last check", "上次測試結果", "上次测试结果")
                     } else {
-                        "Temperature before the check"
+                        self.locale.text(
+                            "Temperature before the check",
+                            "測試前基準溫度",
+                            "测试前基准温度",
+                        )
                     },
                     None,
                 );
@@ -873,16 +952,20 @@ impl App {
                 match last {
                     Some(r) => {
                         let verdict = match r.status {
-                            Status::Completed => "PASSED",
-                            Status::Stopped => "STOPPED",
-                            Status::Failed => "FAILED",
-                            Status::Inconclusive => "INCONCLUSIVE",
-                            Status::Unavailable => "— UNAVAILABLE",
+                            Status::Completed => self.locale.text("PASSED", "通過", "通过"),
+                            Status::Stopped => self.locale.text("STOPPED", "已停止", "已停止"),
+                            Status::Failed => self.locale.text("FAILED", "失敗", "失败"),
+                            Status::Inconclusive => {
+                                self.locale.text("INCONCLUSIVE", "結果未明", "结果未定")
+                            }
+                            Status::Unavailable => {
+                                self.locale.text("— UNAVAILABLE", "— 無法使用", "— 不可用")
+                            }
                         };
                         ui.horizontal_wrapped(|ui| {
                             chip(ui, verdict, status_color(&r.status));
                             ui.label(
-                                RichText::new(kind_label(r.kind))
+                                RichText::new(localized_kind_label(r.kind, self.locale))
                                     .size(13.0)
                                     .strong()
                                     .color(TEXT),
@@ -908,7 +991,12 @@ impl App {
                         );
                         error_details(ui, &r.errors, r.error_count);
                         ui.add_space(8.0);
-                        if ghost_button(ui, "Open results").clicked() {
+                        if ghost_button(
+                            ui,
+                            self.locale.text("Open results", "查看報告", "查看报告"),
+                        )
+                        .clicked()
+                        {
                             self.page = Page::Reports;
                         }
                     }

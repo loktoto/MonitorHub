@@ -1,0 +1,1209 @@
+//! Platform-native graphics adapter discovery and verified compute stress backend.
+//!
+//! - **Windows**: Native DXGI 1.1 (`dxgi.dll`) + Direct3D 11 Compute (`d3d11.dll`,
+//!   `d3dcompiler_47.dll`) via dynamic loading. Eliminates heavy cross-API
+//!   shader translation crates on Windows while keeping exact DXGI LUID/VRAM
+//!   attribution and deterministic GPU compute verification.
+//! - **macOS / Linux / other**: Uses `wgpu` (Metal on macOS, Vulkan/GL on Linux).
+
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Debug)]
+pub struct AdapterLimits {
+    pub max_texture_dimension_2d: u32,
+    pub max_compute_workgroup_size_x: u32,
+    pub max_compute_workgroup_size_y: u32,
+    pub max_compute_workgroup_size_z: u32,
+    pub max_storage_buffer_binding_size: u64,
+    pub optional_features_count: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct AdapterInfo {
+    pub name: String,
+    pub backend: String,
+    pub software: bool,
+    pub driver: String,
+    pub driver_info: String,
+    pub vendor_id: u32,
+    pub device_id: u32,
+    pub native_id: Option<u64>,
+    pub dedicated_video_memory: Option<u64>,
+    pub shared_system_memory: Option<u64>,
+}
+
+pub(crate) struct ComputeOutcome {
+    pub verified: u64,
+    pub detail: String,
+    pub mismatch: Option<(usize, u32, u32)>,
+}
+
+pub(crate) enum ComputeError {
+    Failed(String),
+    Unavailable(String),
+}
+
+pub const fn preferred_backend_label() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        "DX11"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "Metal"
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        "Vulkan"
+    }
+}
+
+fn reached_deadline(deadline: Option<Instant>) -> bool {
+    deadline.is_some_and(|d| Instant::now() >= d)
+}
+
+fn compute_expected_lcg(words: usize, steps: u32) -> Vec<u32> {
+    let mut expected = Vec::with_capacity(words);
+    for i in 0..words {
+        let mut x = i as u32;
+        for _ in 0..steps {
+            x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+        }
+        expected.push(x);
+    }
+    expected
+}
+
+// ============================================================================
+// Windows native DXGI + D3D11 Compute backend
+// ============================================================================
+#[cfg(target_os = "windows")]
+mod platform {
+    use super::*;
+    use std::ffi::{c_char, c_void};
+
+    #[derive(Clone, Debug)]
+    pub struct AdapterHandle {
+        info: AdapterInfo,
+        limits: AdapterLimits,
+    }
+
+    impl AdapterHandle {
+        pub fn info(&self) -> AdapterInfo {
+            self.info.clone()
+        }
+
+        pub fn limits(&self) -> AdapterLimits {
+            self.limits.clone()
+        }
+
+        pub fn dxgi_details(&self) -> Option<(u64, u64, u64)> {
+            Some((
+                self.info.native_id?,
+                self.info.dedicated_video_memory?,
+                self.info.shared_system_memory?,
+            ))
+        }
+
+        pub fn probe_device(&self) -> Result<(), String> {
+            let luid = self
+                .info
+                .native_id
+                .ok_or_else(|| "Adapter LUID unavailable".to_owned())?;
+            let dxgi = DxgiLib::load()?;
+            let d3d11 = D3d11Lib::load()?;
+            let adapter = dxgi.find_adapter_by_luid(luid)?;
+            let (_device, _ctx, _fl) = d3d11.create_device(&adapter)?;
+            Ok(())
+        }
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Guid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+
+    const IID_IDXGI_FACTORY1: Guid = Guid {
+        data1: 0x770a_ae78,
+        data2: 0xf26f,
+        data3: 0x4dba,
+        data4: [0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87],
+    };
+
+    const IID_IDXGI_DEVICE: Guid = Guid {
+        data1: 0x54ec_77fa,
+        data2: 0x1377,
+        data3: 0x44e6,
+        data4: [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c],
+    };
+
+    const DXGI_ADAPTER_FLAG_SOFTWARE: u32 = 2;
+    const DXGI_ERROR_NOT_FOUND: i32 = 0x887A_0002u32 as i32;
+    const DXGI_ERROR_WAS_STILL_DRAWING: i32 = 0x887A_000Au32 as i32;
+
+    const D3D_DRIVER_TYPE_UNKNOWN: u32 = 0;
+    const D3D_FEATURE_LEVEL_11_0: u32 = 0xb000;
+    const D3D_FEATURE_LEVEL_11_1: u32 = 0xb100;
+    const D3D11_SDK_VERSION: u32 = 7;
+
+    const D3D11_USAGE_DEFAULT: u32 = 0;
+    const D3D11_USAGE_IMMUTABLE: u32 = 1;
+    const D3D11_USAGE_STAGING: u32 = 3;
+    const D3D11_BIND_CONSTANT_BUFFER: u32 = 0x4;
+    const D3D11_BIND_UNORDERED_ACCESS: u32 = 0x80;
+    const D3D11_CPU_ACCESS_READ: u32 = 0x20000;
+    const D3D11_RESOURCE_MISC_BUFFER_STRUCTURED: u32 = 0x40;
+    const D3D11_UAV_DIMENSION_BUFFER: u32 = 1;
+    const D3D11_MAP_READ: u32 = 1;
+    const D3D11_MAP_FLAG_DO_NOT_WAIT: u32 = 0x100000;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Luid {
+        low_part: u32,
+        high_part: i32,
+    }
+
+    #[repr(C)]
+    struct DxgiAdapterDesc1 {
+        description: [u16; 128],
+        vendor_id: u32,
+        device_id: u32,
+        sub_sys_id: u32,
+        revision: u32,
+        dedicated_video_memory: usize,
+        dedicated_system_memory: usize,
+        shared_system_memory: usize,
+        adapter_luid: Luid,
+        flags: u32,
+    }
+
+    #[repr(C)]
+    struct D3d11BufferDesc {
+        byte_width: u32,
+        usage: u32,
+        bind_flags: u32,
+        cpu_access_flags: u32,
+        misc_flags: u32,
+        structure_byte_stride: u32,
+    }
+
+    #[repr(C)]
+    struct D3d11SubresourceData {
+        sys_mem: *const c_void,
+        sys_mem_pitch: u32,
+        sys_mem_slice_pitch: u32,
+    }
+
+    #[repr(C)]
+    struct D3d11UavBufferDesc {
+        format: u32,
+        view_dimension: u32,
+        first_element: u32,
+        num_elements: u32,
+        flags: u32,
+    }
+
+    #[repr(C)]
+    struct D3d11MappedSubresource {
+        data: *mut c_void,
+        row_pitch: u32,
+        depth_pitch: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryW(name: *const u16) -> *mut c_void;
+        fn FreeLibrary(module: *mut c_void) -> i32;
+        fn GetProcAddress(module: *mut c_void, proc_name: *const c_char) -> *const c_void;
+    }
+
+    struct LibHandle(*mut c_void);
+
+    impl LibHandle {
+        fn load(name: &str) -> Result<Self, String> {
+            let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            let h = unsafe { LoadLibraryW(wide.as_ptr()) };
+            if h.is_null() {
+                Err(format!("Could not load {name}"))
+            } else {
+                Ok(Self(h))
+            }
+        }
+
+        fn sym(&self, proc_name: &[u8]) -> Result<*const c_void, String> {
+            debug_assert!(proc_name.ends_with(&[0]));
+            let ptr = unsafe { GetProcAddress(self.0, proc_name.as_ptr() as *const c_char) };
+            if ptr.is_null() {
+                Err(format!(
+                    "Missing symbol {}",
+                    String::from_utf8_lossy(&proc_name[..proc_name.len().saturating_sub(1)])
+                ))
+            } else {
+                Ok(ptr)
+            }
+        }
+    }
+
+    impl Drop for LibHandle {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { FreeLibrary(self.0) };
+            }
+        }
+    }
+
+    /// Minimal RAII COM interface pointer calling `IUnknown::Release` on drop.
+    struct ComPtr(*mut c_void);
+
+    impl ComPtr {
+        fn as_ptr(&self) -> *mut c_void {
+            self.0
+        }
+
+        unsafe fn vtable_fn(&self, index: usize) -> *const c_void {
+            let vtbl = *(self.0 as *const *const *const c_void);
+            *vtbl.add(index)
+        }
+    }
+
+    impl Drop for ComPtr {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    let release: extern "system" fn(*mut c_void) -> u32 =
+                        std::mem::transmute(self.vtable_fn(2));
+                    release(self.0);
+                }
+            }
+        }
+    }
+
+    type FnCreateDxgiFactory1 = unsafe extern "system" fn(*const Guid, *mut *mut c_void) -> i32;
+    type FnD3d11CreateDevice = unsafe extern "system" fn(
+        *mut c_void,
+        u32,
+        *mut c_void,
+        u32,
+        *const u32,
+        u32,
+        u32,
+        *mut *mut c_void,
+        *mut u32,
+        *mut *mut c_void,
+    ) -> i32;
+    type FnD3dCompile = unsafe extern "system" fn(
+        *const c_void,
+        usize,
+        *const c_char,
+        *const c_void,
+        *const c_void,
+        *const c_char,
+        *const c_char,
+        u32,
+        u32,
+        *mut *mut c_void,
+        *mut *mut c_void,
+    ) -> i32;
+
+    struct DxgiLib {
+        _lib: LibHandle,
+        create_factory1: FnCreateDxgiFactory1,
+    }
+
+    impl DxgiLib {
+        fn load() -> Result<Self, String> {
+            let lib = LibHandle::load("dxgi.dll")?;
+            let sym = lib.sym(b"CreateDXGIFactory1\0")?;
+            let create_factory1: FnCreateDxgiFactory1 = unsafe { std::mem::transmute(sym) };
+            Ok(Self {
+                _lib: lib,
+                create_factory1,
+            })
+        }
+
+        fn create_factory(&self) -> Result<ComPtr, String> {
+            let mut factory: *mut c_void = std::ptr::null_mut();
+            let hr = unsafe { (self.create_factory1)(&IID_IDXGI_FACTORY1, &mut factory) };
+            if hr < 0 || factory.is_null() {
+                return Err(format!("CreateDXGIFactory1 failed (HRESULT {hr:#010x})"));
+            }
+            Ok(ComPtr(factory))
+        }
+
+        fn enum_adapters(&self) -> Result<Vec<(ComPtr, DxgiAdapterDesc1)>, String> {
+            let factory = self.create_factory()?;
+            let mut out = Vec::new();
+            let mut index = 0u32;
+            loop {
+                let mut adapter_ptr: *mut c_void = std::ptr::null_mut();
+                let hr = unsafe {
+                    let enum_fn: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+                        std::mem::transmute(factory.vtable_fn(12));
+                    enum_fn(factory.as_ptr(), index, &mut adapter_ptr)
+                };
+                if hr == DXGI_ERROR_NOT_FOUND {
+                    break;
+                }
+                if hr < 0 || adapter_ptr.is_null() {
+                    break;
+                }
+                let adapter = ComPtr(adapter_ptr);
+                let mut desc: DxgiAdapterDesc1 = unsafe { std::mem::zeroed() };
+                let hr_desc = unsafe {
+                    let get_desc1: extern "system" fn(*mut c_void, *mut DxgiAdapterDesc1) -> i32 =
+                        std::mem::transmute(adapter.vtable_fn(10));
+                    get_desc1(adapter.as_ptr(), &mut desc)
+                };
+                if hr_desc >= 0 {
+                    out.push((adapter, desc));
+                }
+                index = index.saturating_add(1);
+                if index >= 32 {
+                    break;
+                }
+            }
+            Ok(out)
+        }
+
+        fn find_adapter_by_luid(&self, target_luid: u64) -> Result<ComPtr, String> {
+            for (adapter, desc) in self.enum_adapters()? {
+                if pack_luid(desc.adapter_luid) == target_luid {
+                    return Ok(adapter);
+                }
+            }
+            Err("Selected DXGI adapter was not found".into())
+        }
+    }
+
+    struct D3d11Lib {
+        _lib: LibHandle,
+        create_device: FnD3d11CreateDevice,
+    }
+
+    impl D3d11Lib {
+        fn load() -> Result<Self, String> {
+            let lib = LibHandle::load("d3d11.dll")?;
+            let sym = lib.sym(b"D3D11CreateDevice\0")?;
+            let create_device: FnD3d11CreateDevice = unsafe { std::mem::transmute(sym) };
+            Ok(Self {
+                _lib: lib,
+                create_device,
+            })
+        }
+
+        fn create_device(&self, adapter: &ComPtr) -> Result<(ComPtr, ComPtr, u32), String> {
+            let levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
+            let mut device: *mut c_void = std::ptr::null_mut();
+            let mut ctx: *mut c_void = std::ptr::null_mut();
+            let mut fl = 0u32;
+            let hr = unsafe {
+                (self.create_device)(
+                    adapter.as_ptr(),
+                    D3D_DRIVER_TYPE_UNKNOWN,
+                    std::ptr::null_mut(),
+                    0,
+                    levels.as_ptr(),
+                    levels.len() as u32,
+                    D3D11_SDK_VERSION,
+                    &mut device,
+                    &mut fl,
+                    &mut ctx,
+                )
+            };
+            if hr < 0 || device.is_null() || ctx.is_null() {
+                return Err(format!("D3D11CreateDevice failed (HRESULT {hr:#010x})"));
+            }
+            Ok((ComPtr(device), ComPtr(ctx), fl))
+        }
+    }
+
+    fn pack_luid(luid: Luid) -> u64 {
+        (u64::from(luid.high_part as u32) << 32) | u64::from(luid.low_part)
+    }
+
+    fn umd_driver_version(adapter: &ComPtr) -> String {
+        let mut version: i64 = 0;
+        let hr = unsafe {
+            let check_fn: extern "system" fn(*mut c_void, *const Guid, *mut i64) -> i32 =
+                std::mem::transmute(adapter.vtable_fn(9));
+            check_fn(adapter.as_ptr(), &IID_IDXGI_DEVICE, &mut version)
+        };
+        if hr < 0 || version == 0 {
+            return String::new();
+        }
+        let v = version as u64;
+        let p0 = (v >> 48) & 0xffff;
+        let p1 = (v >> 32) & 0xffff;
+        let p2 = (v >> 16) & 0xffff;
+        let p3 = v & 0xffff;
+        format!("{p0}.{p1}.{p2}.{p3}")
+    }
+
+    fn compile_hlsl_cs(source: &str) -> Result<Vec<u8>, String> {
+        let lib = LibHandle::load("d3dcompiler_47.dll")?;
+        let sym = lib.sym(b"D3DCompile\0")?;
+        let d3d_compile: FnD3dCompile = unsafe { std::mem::transmute(sym) };
+        let mut code_ptr: *mut c_void = std::ptr::null_mut();
+        let mut err_ptr: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe {
+            d3d_compile(
+                source.as_ptr() as *const c_void,
+                source.len(),
+                c"verified_compute.hlsl".as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                c"main".as_ptr(),
+                c"cs_5_0".as_ptr(),
+                0,
+                0,
+                &mut code_ptr,
+                &mut err_ptr,
+            )
+        };
+        let err_blob = (!err_ptr.is_null()).then_some(ComPtr(err_ptr));
+        if hr < 0 || code_ptr.is_null() {
+            let msg = err_blob
+                .as_ref()
+                .map(|b| String::from_utf8_lossy(blob_bytes(b)).trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| format!("HRESULT {hr:#010x}"));
+            return Err(format!("HLSL compute shader compile failed: {msg}"));
+        }
+        let code_blob = ComPtr(code_ptr);
+        Ok(blob_bytes(&code_blob).to_vec())
+    }
+
+    fn blob_bytes(blob: &ComPtr) -> &[u8] {
+        unsafe {
+            let get_ptr: extern "system" fn(*mut c_void) -> *const u8 =
+                std::mem::transmute(blob.vtable_fn(3));
+            let get_size: extern "system" fn(*mut c_void) -> usize =
+                std::mem::transmute(blob.vtable_fn(4));
+            let ptr = get_ptr(blob.as_ptr());
+            let size = get_size(blob.as_ptr());
+            if ptr.is_null() || size == 0 {
+                &[]
+            } else {
+                std::slice::from_raw_parts(ptr, size)
+            }
+        }
+    }
+
+    fn utf16_z_to_string(buf: &[u16]) -> String {
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..len]).trim().to_owned()
+    }
+
+    pub fn discover_adapters() -> Vec<crate::telemetry::Adapter> {
+        let Ok(dxgi) = DxgiLib::load() else {
+            return Vec::new();
+        };
+        let Ok(raw_adapters) = dxgi.enum_adapters() else {
+            return Vec::new();
+        };
+        raw_adapters
+            .into_iter()
+            .map(|(adapter, desc)| {
+                let name = utf16_z_to_string(&desc.description);
+                let software = (desc.flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0
+                    || (desc.vendor_id == 0x1414 && desc.device_id == 0x008c);
+                let driver_info = umd_driver_version(&adapter);
+                let luid = pack_luid(desc.adapter_luid);
+                let dedicated = desc.dedicated_video_memory as u64;
+                let shared = desc.shared_system_memory as u64;
+                let info = AdapterInfo {
+                    name: name.clone(),
+                    backend: "DX11".into(),
+                    software,
+                    driver: "Direct3D 11 / DXGI".into(),
+                    driver_info: driver_info.clone(),
+                    vendor_id: desc.vendor_id,
+                    device_id: desc.device_id,
+                    native_id: Some(luid),
+                    dedicated_video_memory: Some(dedicated),
+                    shared_system_memory: Some(shared),
+                };
+                // Direct3D 11 Feature Level 11_0 guaranteed compute/resource limits.
+                let limits = AdapterLimits {
+                    max_texture_dimension_2d: 16_384,
+                    max_compute_workgroup_size_x: 1024,
+                    max_compute_workgroup_size_y: 1024,
+                    max_compute_workgroup_size_z: 64,
+                    max_storage_buffer_binding_size: 128 * 1024 * 1024,
+                    optional_features_count: if software { 0 } else { 11 },
+                };
+                let handle = AdapterHandle { info, limits };
+                crate::telemetry::Adapter {
+                    handle,
+                    name,
+                    backend: "DX11".into(),
+                    software,
+                    driver: "Direct3D 11 / DXGI".into(),
+                    driver_info,
+                    vendor_id: desc.vendor_id,
+                    device_id: desc.device_id,
+                }
+            })
+            .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_compute_stress(
+        adapter: Option<&AdapterHandle>,
+        words: usize,
+        steps: u32,
+        intensity_label: &'static str,
+        target_dispatches: Option<u64>,
+        cancel: &AtomicBool,
+        deadline: Option<Instant>,
+        on_progress: &mut dyn FnMut(u64, u64, &str),
+    ) -> Result<ComputeOutcome, ComputeError> {
+        let adapter = adapter.ok_or_else(|| {
+            ComputeError::Unavailable("No GPU adapter was selected or discovered".into())
+        })?;
+        let info = adapter.info();
+        if info.software {
+            return Err(ComputeError::Unavailable(
+                "Only a software adapter was selected; GPU test unavailable".into(),
+            ));
+        }
+        let luid = info.native_id.ok_or_else(|| {
+            ComputeError::Unavailable("Selected GPU has no DXGI adapter LUID".into())
+        })?;
+
+        let dxgi = DxgiLib::load().map_err(ComputeError::Unavailable)?;
+        let d3d11 = D3d11Lib::load().map_err(ComputeError::Unavailable)?;
+        let raw_adapter = dxgi
+            .find_adapter_by_luid(luid)
+            .map_err(ComputeError::Unavailable)?;
+        let (device, ctx, _feature_level) = d3d11
+            .create_device(&raw_adapter)
+            .map_err(|e| ComputeError::Unavailable(format!("GPU device request failed: {e}")))?;
+
+        const HLSL: &str = r#"
+cbuffer Params : register(b0) {
+    uint steps;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+};
+RWStructuredBuffer<uint> output : register(u0);
+[numthreads(64, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    uint x = id.x;
+    [loop]
+    for (uint i = 0u; i < steps; i++) {
+        x = x * 1664525u + 1013904223u;
+    }
+    output[id.x] = x;
+}
+"#;
+        let bytecode = compile_hlsl_cs(HLSL).map_err(ComputeError::Failed)?;
+
+        // CreateComputeShader (vtable[18])
+        let mut cs_ptr: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe {
+            let create_cs: extern "system" fn(
+                *mut c_void,
+                *const c_void,
+                usize,
+                *mut c_void,
+                *mut *mut c_void,
+            ) -> i32 = std::mem::transmute(device.vtable_fn(18));
+            create_cs(
+                device.as_ptr(),
+                bytecode.as_ptr() as *const c_void,
+                bytecode.len(),
+                std::ptr::null_mut(),
+                &mut cs_ptr,
+            )
+        };
+        if hr < 0 || cs_ptr.is_null() {
+            return Err(ComputeError::Failed(format!(
+                "CreateComputeShader failed (HRESULT {hr:#010x})"
+            )));
+        }
+        let cs = ComPtr(cs_ptr);
+
+        let create_buffer = |desc: &D3d11BufferDesc,
+                             init: Option<&D3d11SubresourceData>|
+         -> Result<ComPtr, ComputeError> {
+            let mut buf_ptr: *mut c_void = std::ptr::null_mut();
+            let hr = unsafe {
+                let create_fn: extern "system" fn(
+                    *mut c_void,
+                    *const D3d11BufferDesc,
+                    *const D3d11SubresourceData,
+                    *mut *mut c_void,
+                ) -> i32 = std::mem::transmute(device.vtable_fn(3));
+                create_fn(
+                    device.as_ptr(),
+                    desc,
+                    init.map_or(std::ptr::null(), |d| d as *const _),
+                    &mut buf_ptr,
+                )
+            };
+            if hr < 0 || buf_ptr.is_null() {
+                Err(ComputeError::Failed(format!(
+                    "CreateBuffer failed (HRESULT {hr:#010x})"
+                )))
+            } else {
+                Ok(ComPtr(buf_ptr))
+            }
+        };
+
+        let byte_width = (words * 4) as u32;
+        let output_buf = create_buffer(
+            &D3d11BufferDesc {
+                byte_width,
+                usage: D3D11_USAGE_DEFAULT,
+                bind_flags: D3D11_BIND_UNORDERED_ACCESS,
+                cpu_access_flags: 0,
+                misc_flags: D3D11_RESOURCE_MISC_BUFFER_STRUCTURED,
+                structure_byte_stride: 4,
+            },
+            None,
+        )?;
+        let staging_buf = create_buffer(
+            &D3d11BufferDesc {
+                byte_width,
+                usage: D3D11_USAGE_STAGING,
+                bind_flags: 0,
+                cpu_access_flags: D3D11_CPU_ACCESS_READ,
+                misc_flags: 0,
+                structure_byte_stride: 0,
+            },
+            None,
+        )?;
+        let params: [u32; 4] = [steps, 0, 0, 0];
+        let cbuf_init = D3d11SubresourceData {
+            sys_mem: params.as_ptr() as *const c_void,
+            sys_mem_pitch: 0,
+            sys_mem_slice_pitch: 0,
+        };
+        let const_buf = create_buffer(
+            &D3d11BufferDesc {
+                byte_width: 16,
+                usage: D3D11_USAGE_IMMUTABLE,
+                bind_flags: D3D11_BIND_CONSTANT_BUFFER,
+                cpu_access_flags: 0,
+                misc_flags: 0,
+                structure_byte_stride: 0,
+            },
+            Some(&cbuf_init),
+        )?;
+
+        // CreateUnorderedAccessView (vtable[8])
+        let uav_desc = D3d11UavBufferDesc {
+            format: 0, // DXGI_FORMAT_UNKNOWN for structured buffer
+            view_dimension: D3D11_UAV_DIMENSION_BUFFER,
+            first_element: 0,
+            num_elements: words as u32,
+            flags: 0,
+        };
+        let mut uav_ptr: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe {
+            let create_uav: extern "system" fn(
+                *mut c_void,
+                *mut c_void,
+                *const D3d11UavBufferDesc,
+                *mut *mut c_void,
+            ) -> i32 = std::mem::transmute(device.vtable_fn(8));
+            create_uav(
+                device.as_ptr(),
+                output_buf.as_ptr(),
+                &uav_desc,
+                &mut uav_ptr,
+            )
+        };
+        if hr < 0 || uav_ptr.is_null() {
+            return Err(ComputeError::Failed(format!(
+                "CreateUnorderedAccessView failed (HRESULT {hr:#010x})"
+            )));
+        }
+        let uav = ComPtr(uav_ptr);
+
+        // Bind compute shader, constant buffer, and UAV once.
+        unsafe {
+            let cs_set_shader: extern "system" fn(
+                *mut c_void,
+                *mut c_void,
+                *const *mut c_void,
+                u32,
+            ) = std::mem::transmute(ctx.vtable_fn(69));
+            cs_set_shader(ctx.as_ptr(), cs.as_ptr(), std::ptr::null(), 0);
+
+            let cb_arr = [const_buf.as_ptr()];
+            let cs_set_cb: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void) =
+                std::mem::transmute(ctx.vtable_fn(71));
+            cs_set_cb(ctx.as_ptr(), 0, 1, cb_arr.as_ptr());
+
+            let uav_arr = [uav.as_ptr()];
+            let cs_set_uav: extern "system" fn(
+                *mut c_void,
+                u32,
+                u32,
+                *const *mut c_void,
+                *const u32,
+            ) = std::mem::transmute(ctx.vtable_fn(68));
+            cs_set_uav(ctx.as_ptr(), 0, 1, uav_arr.as_ptr(), std::ptr::null());
+        }
+
+        let dispatch_fn: extern "system" fn(*mut c_void, u32, u32, u32) =
+            unsafe { std::mem::transmute(ctx.vtable_fn(41)) };
+        let copy_fn: extern "system" fn(*mut c_void, *mut c_void, *mut c_void) =
+            unsafe { std::mem::transmute(ctx.vtable_fn(47)) };
+        let flush_fn: extern "system" fn(*mut c_void) =
+            unsafe { std::mem::transmute(ctx.vtable_fn(111)) };
+        let map_fn: extern "system" fn(
+            *mut c_void,
+            *mut c_void,
+            u32,
+            u32,
+            u32,
+            *mut D3d11MappedSubresource,
+        ) -> i32 = unsafe { std::mem::transmute(ctx.vtable_fn(14)) };
+        let unmap_fn: extern "system" fn(*mut c_void, *mut c_void, u32) =
+            unsafe { std::mem::transmute(ctx.vtable_fn(15)) };
+
+        let expected = compute_expected_lcg(words, steps);
+        let groups_x = (words / 64) as u32;
+        let mut rounds = 0u64;
+        let mut last_publish = Instant::now();
+
+        while !reached_deadline(deadline)
+            && !cancel.load(Ordering::Relaxed)
+            && target_dispatches.is_none_or(|t| rounds < t)
+        {
+            dispatch_fn(ctx.as_ptr(), groups_x, 1, 1);
+            copy_fn(ctx.as_ptr(), staging_buf.as_ptr(), output_buf.as_ptr());
+            flush_fn(ctx.as_ptr());
+
+            let mut mapped = D3d11MappedSubresource {
+                data: std::ptr::null_mut(),
+                row_pitch: 0,
+                depth_pitch: 0,
+            };
+            let dispatch_started = Instant::now();
+            loop {
+                let hr = map_fn(
+                    ctx.as_ptr(),
+                    staging_buf.as_ptr(),
+                    0,
+                    D3D11_MAP_READ,
+                    D3D11_MAP_FLAG_DO_NOT_WAIT,
+                    &mut mapped,
+                );
+                if hr >= 0 {
+                    break;
+                }
+                if hr != DXGI_ERROR_WAS_STILL_DRAWING {
+                    return Err(ComputeError::Failed(format!(
+                        "GPU readback failed (HRESULT {hr:#010x}) after {rounds} verified dispatches"
+                    )));
+                }
+                if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
+                    on_progress(rounds, 0, intensity_label);
+                    return Ok(ComputeOutcome {
+                        verified: rounds,
+                        detail: format!(
+                            "{rounds} verified compute dispatches on {}; pending dispatch was not verified",
+                            info.name
+                        ),
+                        mismatch: None,
+                    });
+                }
+                if dispatch_started.elapsed() >= Duration::from_secs(15) {
+                    return Err(ComputeError::Failed(format!(
+                        "GPU readback timed out after {rounds} verified dispatches"
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+
+            let mut mismatch = None;
+            if !mapped.data.is_null() {
+                let actual =
+                    unsafe { std::slice::from_raw_parts(mapped.data as *const u32, words) };
+                for (index, (&got, &want)) in actual.iter().zip(expected.iter()).enumerate() {
+                    if got != want {
+                        mismatch = Some((index, want, got));
+                        break;
+                    }
+                }
+            } else {
+                unmap_fn(ctx.as_ptr(), staging_buf.as_ptr(), 0);
+                return Err(ComputeError::Failed(
+                    "GPU readback returned a null staging pointer".into(),
+                ));
+            }
+            unmap_fn(ctx.as_ptr(), staging_buf.as_ptr(), 0);
+
+            if let Some((index, want, got)) = mismatch {
+                on_progress(rounds, 1, intensity_label);
+                return Ok(ComputeOutcome {
+                    verified: rounds,
+                    detail: format!(
+                        "GPU result mismatch at word {index} after {rounds} verified dispatches"
+                    ),
+                    mismatch: Some((index, want, got)),
+                });
+            }
+
+            rounds += 1;
+            if last_publish.elapsed() >= Duration::from_millis(200) {
+                last_publish = Instant::now();
+                on_progress(rounds, 0, intensity_label);
+            }
+        }
+
+        on_progress(rounds, 0, intensity_label);
+        Ok(ComputeOutcome {
+            verified: rounds,
+            detail: format!(
+                "{rounds} verified compute dispatches on {} ({}) with {}; no mismatches detected",
+                info.name, info.backend, intensity_label
+            ),
+            mismatch: None,
+        })
+    }
+}
+
+// ============================================================================
+// macOS / Linux / other wgpu backend
+// ============================================================================
+#[cfg(not(target_os = "windows"))]
+mod platform {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    pub struct AdapterHandle(wgpu::Adapter);
+
+    impl AdapterHandle {
+        pub fn info(&self) -> AdapterInfo {
+            let info = self.0.get_info();
+            AdapterInfo {
+                name: info.name,
+                backend: format!("{:?}", info.backend),
+                software: info.device_type == wgpu::DeviceType::Cpu,
+                driver: info.driver,
+                driver_info: info.driver_info,
+                vendor_id: info.vendor,
+                device_id: info.device,
+                native_id: None,
+                dedicated_video_memory: None,
+                shared_system_memory: None,
+            }
+        }
+
+        pub fn limits(&self) -> AdapterLimits {
+            let limits = self.0.limits();
+            AdapterLimits {
+                max_texture_dimension_2d: limits.max_texture_dimension_2d,
+                max_compute_workgroup_size_x: limits.max_compute_workgroup_size_x,
+                max_compute_workgroup_size_y: limits.max_compute_workgroup_size_y,
+                max_compute_workgroup_size_z: limits.max_compute_workgroup_size_z,
+                max_storage_buffer_binding_size: u64::from(limits.max_storage_buffer_binding_size),
+                optional_features_count: self.0.features().bits().count_ones(),
+            }
+        }
+
+        pub fn dxgi_details(&self) -> Option<(u64, u64, u64)> {
+            None
+        }
+
+        pub fn probe_device(&self) -> Result<(), String> {
+            pollster::block_on(
+                self.0
+                    .request_device(&wgpu::DeviceDescriptor::default(), None),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+        }
+    }
+
+    const fn preferred_backends() -> wgpu::Backends {
+        #[cfg(target_os = "macos")]
+        {
+            wgpu::Backends::METAL
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            wgpu::Backends::VULKAN
+        }
+    }
+
+    pub fn discover_adapters() -> Vec<crate::telemetry::Adapter> {
+        std::panic::catch_unwind(|| {
+            let preferred = preferred_backends();
+            let enumerate = |backend| {
+                wgpu::Instance::new(&wgpu::InstanceDescriptor {
+                    backends: backend,
+                    ..Default::default()
+                })
+                .enumerate_adapters(backend)
+            };
+            let mut found = enumerate(preferred);
+            if wgpu::Instance::enabled_backend_features().contains(wgpu::Backends::GL)
+                && found
+                    .iter()
+                    .all(|a| a.get_info().device_type == wgpu::DeviceType::Cpu)
+            {
+                let fallback = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    enumerate(wgpu::Backends::GL)
+                }))
+                .unwrap_or_default();
+                if found.is_empty()
+                    || fallback
+                        .iter()
+                        .any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+                {
+                    found = fallback;
+                }
+            }
+            found
+                .into_iter()
+                .map(|raw| {
+                    let info = raw.get_info();
+                    crate::telemetry::Adapter {
+                        name: info.name,
+                        backend: format!("{:?}", info.backend),
+                        software: info.device_type == wgpu::DeviceType::Cpu,
+                        driver: info.driver,
+                        driver_info: info.driver_info,
+                        vendor_id: info.vendor,
+                        device_id: info.device,
+                        handle: AdapterHandle(raw),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_compute_stress(
+        adapter: Option<&AdapterHandle>,
+        words: usize,
+        steps: u32,
+        intensity_label: &'static str,
+        target_dispatches: Option<u64>,
+        cancel: &AtomicBool,
+        deadline: Option<Instant>,
+        on_progress: &mut dyn FnMut(u64, u64, &str),
+    ) -> Result<ComputeOutcome, ComputeError> {
+        use wgpu::util::DeviceExt;
+        let adapter = adapter
+            .ok_or_else(|| {
+                ComputeError::Unavailable("No GPU adapter was selected or discovered".into())
+            })?
+            .0
+            .clone();
+        let info = adapter.get_info();
+        if info.device_type == wgpu::DeviceType::Cpu {
+            return Err(ComputeError::Unavailable(
+                "Only a software adapter was selected; GPU test unavailable".into(),
+            ));
+        }
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
+                .map_err(|e| {
+                    ComputeError::Unavailable(format!("GPU device request failed: {e}"))
+                })?;
+        let errors = Arc::new(Mutex::new(None::<String>));
+        let error_out = errors.clone();
+        device.on_uncaptured_error(Box::new(move |e| {
+            if let Ok(mut value) = error_out.lock() {
+                *value = Some(e.to_string());
+            }
+        }));
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let shader_source = format!(
+            r#"
+@group(0) @binding(0) var<storage, read_write> output: array<u32>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
+    var x = id.x;
+    for (var i = 0u; i < {steps}u; i = i + 1u) {{ x = x * 1664525u + 1013904223u; }}
+    output[id.x] = x;
+}}
+"#
+        );
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("verified compute"),
+            source: wgpu::ShaderSource::Wgsl(shader_source.into()),
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("verified compute"),
+            layout: None,
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let bytes = vec![0u8; words * 4];
+        let output = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("compute output"),
+            contents: &bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        });
+        let staging = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: bytes.len() as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: output.as_entire_binding(),
+            }],
+        });
+        if let Some(e) = pollster::block_on(device.pop_error_scope()) {
+            return Err(ComputeError::Failed(format!("GPU setup failed: {e}")));
+        }
+        let expected = compute_expected_lcg(words, steps);
+        let mut rounds = 0u64;
+        let mut last_publish = Instant::now();
+        while !reached_deadline(deadline)
+            && !cancel.load(Ordering::Relaxed)
+            && target_dispatches.is_none_or(|t| rounds < t)
+        {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            {
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.dispatch_workgroups((words / 64) as u32, 1, 1);
+            }
+            encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, bytes.len() as u64);
+            queue.submit(Some(encoder.finish()));
+            let slice = staging.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |r| {
+                let _ = tx.send(r);
+            });
+            let dispatch_started = Instant::now();
+            loop {
+                device.poll(wgpu::Maintain::Poll);
+                match rx.try_recv() {
+                    Ok(result) => {
+                        result.map_err(|e| {
+                            ComputeError::Failed(format!("GPU readback failed: {e}"))
+                        })?;
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        return Err(ComputeError::Failed(
+                            "GPU readback callback disconnected".into(),
+                        ));
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                }
+                if let Some(e) = errors
+                    .lock()
+                    .map_err(|_| ComputeError::Failed("GPU error state unavailable".into()))?
+                    .take()
+                {
+                    return Err(ComputeError::Failed(format!("GPU error: {e}")));
+                }
+                if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
+                    on_progress(rounds, 0, intensity_label);
+                    return Ok(ComputeOutcome {
+                        verified: rounds,
+                        detail: format!(
+                            "{rounds} verified compute dispatches on {}; pending dispatch was not verified",
+                            info.name
+                        ),
+                        mismatch: None,
+                    });
+                }
+                if dispatch_started.elapsed() >= Duration::from_secs(15) {
+                    return Err(ComputeError::Failed(format!(
+                        "GPU readback timed out after {rounds} verified dispatches"
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            {
+                let data = slice.get_mapped_range();
+                let (chunks, _) = data.as_chunks::<4>();
+                for (index, word) in chunks.iter().enumerate() {
+                    let value = u32::from_le_bytes(*word);
+                    if value != expected[index] {
+                        on_progress(rounds, 1, intensity_label);
+                        return Ok(ComputeOutcome {
+                            verified: rounds,
+                            detail: format!(
+                                "GPU result mismatch at word {index} after {rounds} verified dispatches"
+                            ),
+                            mismatch: Some((index, expected[index], value)),
+                        });
+                    }
+                }
+            }
+            staging.unmap();
+            if let Some(e) = errors
+                .lock()
+                .map_err(|_| ComputeError::Failed("GPU error state unavailable".into()))?
+                .take()
+            {
+                return Err(ComputeError::Failed(format!("GPU error: {e}")));
+            }
+            rounds += 1;
+            if last_publish.elapsed() >= Duration::from_millis(200) {
+                last_publish = Instant::now();
+                on_progress(rounds, 0, intensity_label);
+            }
+        }
+        on_progress(rounds, 0, intensity_label);
+        Ok(ComputeOutcome {
+            verified: rounds,
+            detail: format!(
+                "{rounds} verified compute dispatches on {} ({:?}) with {}; no mismatches detected",
+                info.name, info.backend, intensity_label
+            ),
+            mismatch: None,
+        })
+    }
+}
+
+pub use platform::AdapterHandle;
+
+pub(crate) fn discover_adapters() -> Vec<crate::telemetry::Adapter> {
+    platform::discover_adapters()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_compute_stress(
+    adapter: Option<&AdapterHandle>,
+    words: usize,
+    steps: u32,
+    intensity_label: &'static str,
+    target_dispatches: Option<u64>,
+    cancel: &AtomicBool,
+    deadline: Option<Instant>,
+    on_progress: &mut dyn FnMut(u64, u64, &str),
+) -> Result<ComputeOutcome, ComputeError> {
+    platform::run_compute_stress(
+        adapter,
+        words,
+        steps,
+        intensity_label,
+        target_dispatches,
+        cancel,
+        deadline,
+        on_progress,
+    )
+}

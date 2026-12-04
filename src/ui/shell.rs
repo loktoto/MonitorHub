@@ -2,7 +2,7 @@
 
 use crate::ui::{kind_label, theme::*, widgets::*, Page, Workspace, STRESS_KINDS};
 use crate::App;
-use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Stroke, Vec2};
+use egui::{Color32, CornerRadius, Rect, RichText, Stroke, Vec2};
 use monitor_hub::{history::History, settings::Locale, stress::Kind, telemetry::Snapshot};
 use std::time::Duration;
 
@@ -598,7 +598,7 @@ impl App {
                             page_rule(ui);
                             ui.add_space(6.0);
                             let backend = if s.gpu_backend.is_empty() {
-                                "wgpu"
+                                monitor_hub::gpu_backend::preferred_backend_label()
                             } else {
                                 s.gpu_backend.as_str()
                             };

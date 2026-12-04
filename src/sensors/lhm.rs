@@ -220,7 +220,6 @@ pub(crate) fn is_cpu_core_channel(id: &str, label: &str) -> bool {
 
 #[cfg(target_os = "windows")]
 pub(crate) struct Feed {
-    agent: ureq::Agent,
     last_port: u16,
     retry_at: std::time::Instant,
 }
@@ -228,16 +227,9 @@ pub(crate) struct Feed {
 #[cfg(target_os = "windows")]
 impl Feed {
     pub(crate) fn new() -> Self {
-        use std::time::{Duration, Instant};
         Self {
-            agent: ureq::Agent::config_builder()
-                .proxy(None)
-                .max_redirects(0)
-                .timeout_global(Some(Duration::from_millis(350)))
-                .build()
-                .into(),
             last_port: 0,
-            retry_at: Instant::now(),
+            retry_at: std::time::Instant::now(),
         }
     }
 
@@ -260,19 +252,80 @@ impl Feed {
     }
 
     fn read(&self, port: u16) -> Option<Vec<Sensor>> {
-        let url = format!("http://127.0.0.1:{port}/data.json");
-        let mut response = self.agent.get(&url).call().ok()?;
-        if response.status().as_u16() != 200 {
+        use std::io::{Read, Write};
+        use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+        use std::time::Duration;
+
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let timeout = Duration::from_millis(350);
+        let mut stream = TcpStream::connect_timeout(&addr, timeout).ok()?;
+        let _ = stream.set_read_timeout(Some(timeout));
+        let _ = stream.set_write_timeout(Some(timeout));
+        let req = format!(
+            "GET /data.json HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nAccept: application/json\r\n\r\n"
+        );
+        stream.write_all(req.as_bytes()).ok()?;
+
+        let mut raw = Vec::new();
+        let mut chunk = [0u8; 8192];
+        let limit = MAX_FEED_BYTES as usize + 16_384;
+        loop {
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if raw.len().saturating_add(n) > limit {
+                        return None;
+                    }
+                    raw.extend_from_slice(&chunk[..n]);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => return None,
+            }
+        }
+        let body = extract_http_200_body(&raw)?;
+        decode(&body)
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn extract_http_200_body(raw: &[u8]) -> Option<Vec<u8>> {
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let header_text = std::str::from_utf8(&raw[..split]).ok()?;
+    let status_line = header_text.lines().next()?;
+    let code = status_line.split_whitespace().nth(1)?;
+    if code != "200" {
+        return None;
+    }
+    let body = &raw[split + 4..];
+    let is_chunked = header_text.lines().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.starts_with("transfer-encoding:") && lower.contains("chunked")
+    });
+    if !is_chunked {
+        return (body.len() as u64 <= MAX_FEED_BYTES).then(|| body.to_vec());
+    }
+    // Decode HTTP/1.1 chunked transfer encoding cleanly within MAX_FEED_BYTES.
+    let mut out = Vec::new();
+    let mut rest = body;
+    loop {
+        let crlf = rest.windows(2).position(|w| w == b"\r\n")?;
+        let size_str = std::str::from_utf8(&rest[..crlf])
+            .ok()?
+            .split(';')
+            .next()?
+            .trim();
+        let size = usize::from_str_radix(size_str, 16).ok()?;
+        rest = &rest[crlf + 2..];
+        if size == 0 {
+            break;
+        }
+        if rest.len() < size + 2 || (out.len() + size) as u64 > MAX_FEED_BYTES {
             return None;
         }
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_FEED_BYTES)
-            .read_to_vec()
-            .ok()?;
-        decode(&bytes)
+        out.extend_from_slice(&rest[..size]);
+        rest = &rest[size + 2..];
     }
+    Some(out)
 }
 
 #[cfg(test)]

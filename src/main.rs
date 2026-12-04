@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod host;
 mod ui;
 
 use crate::ui::{
@@ -10,7 +11,7 @@ use crate::ui::{
     widgets::*,
     Page,
 };
-use eframe::egui::{self, RichText};
+use egui::RichText;
 use monitor_hub::{
     alerts::{self, Severity, Threshold},
     frames::FrameSummary,
@@ -35,39 +36,197 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn main() -> eframe::Result {
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == monitor_hub::stress::GPU_WORKER_FLAG)
-    {
-        return monitor_hub::stress::run_gpu_worker()
-            .map_err(|error| eframe::Error::AppCreation(std::io::Error::other(error).into()));
+#[derive(Debug, PartialEq, Eq)]
+enum CliAction {
+    Gui,
+    GpuWorker,
+    Version,
+    Help,
+    ExportSystem {
+        path: std::path::PathBuf,
+        format: Format,
+        redact: bool,
+    },
+}
+
+fn parse_cli_args(args: &[std::ffi::OsString]) -> Result<CliAction, String> {
+    if args.is_empty() {
+        return Ok(CliAction::Gui);
     }
-    let settings = Settings::load();
+    if args[0] == monitor_hub::stress::GPU_WORKER_FLAG {
+        return Ok(CliAction::GpuWorker);
+    }
+    let mut export_path: Option<std::path::PathBuf> = None;
+    let mut format = Format::Text;
+    let mut format_explicit = false;
+    let mut redact = true;
+    let mut i = 0usize;
+    while i < args.len() {
+        let arg = args[i].to_string_lossy();
+        match arg.as_ref() {
+            "--version" | "-V" => return Ok(CliAction::Version),
+            "--help" | "-h" => return Ok(CliAction::Help),
+            "--export-system" => {
+                i += 1;
+                let Some(path) = args.get(i) else {
+                    return Err("Missing output path after --export-system".into());
+                };
+                export_path = Some(std::path::PathBuf::from(path));
+            }
+            "--json" => {
+                format = Format::Json;
+                format_explicit = true;
+            }
+            "--text" => {
+                format = Format::Text;
+                format_explicit = true;
+            }
+            "--no-redact" => redact = false,
+            other => {
+                return Err(format!(
+                    "Unknown option '{other}'. Run with --help to see supported CLI flags."
+                ));
+            }
+        }
+        i += 1;
+    }
+    if let Some(path) = export_path {
+        if !format_explicit
+            && path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+        {
+            format = Format::Json;
+        }
+        return Ok(CliAction::ExportSystem {
+            path,
+            format,
+            redact,
+        });
+    }
+    Ok(CliAction::Gui)
+}
+
+#[cfg(target_os = "windows")]
+fn attach_parent_console() {
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(process_id: u32) -> i32;
+    }
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn attach_parent_console() {}
+
+fn run_headless_export(path: &std::path::Path, format: Format, redact: bool) -> Result<(), String> {
+    let snapshot_slot = Arc::new(Mutex::new(Arc::new(Snapshot::default())));
+    let stop = Arc::new(AtomicBool::new(false));
+    let reset = Arc::new(AtomicBool::new(false));
+    let interval = Arc::new(AtomicU64::new(500));
+    let worker = telemetry::spawn(
+        Arc::clone(&snapshot_slot),
+        Arc::clone(&stop),
+        reset,
+        interval,
+        Arc::new(AtomicBool::new(false)),
+    );
+    let specs_data = specs::collect();
+    let deadline = Instant::now() + Duration::from_secs(12);
+    while Instant::now() < deadline {
+        if snapshot_slot.lock().map(|s| s.ready).unwrap_or(false) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    stop.store(true, Ordering::Relaxed);
+    let _ = worker.join();
+    let snapshot = snapshot_slot
+        .lock()
+        .map(|s| Arc::clone(&s))
+        .unwrap_or_default();
+    monitor_hub::system_report::export(path, &specs_data, &snapshot, format, redact)?;
+    println!("Saved system hardware audit report to {}", path.display());
+    Ok(())
+}
+
+fn main() -> Result<(), String> {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    match parse_cli_args(&args) {
+        Ok(CliAction::GpuWorker) => return monitor_hub::stress::run_gpu_worker(),
+        Ok(CliAction::Version) => {
+            attach_parent_console();
+            println!(
+                "Monitor Hub {} ({}-{})",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            );
+            return Ok(());
+        }
+        Ok(CliAction::Help) => {
+            attach_parent_console();
+            println!(
+                "Monitor Hub {} — local hardware monitor & diagnostic suite\n\n\
+                 Usage:\n  \
+                 monitor-hub                                  Launch desktop GUI\n  \
+                 monitor-hub --export-system <path> [flags]   Headless hardware & live sensor audit\n  \
+                 monitor-hub --version                        Print version and platform\n  \
+                 monitor-hub --help                           Show this help message\n\n\
+                 Export flags:\n  \
+                 --json         Export structured JSON (also inferred from .json extension)\n  \
+                 --text         Export human-readable text report (default)\n  \
+                 --no-redact    Include serial numbers, MAC addresses, and local file paths\n\n\
+                 Safety: reports never overwrite existing files.",
+                env!("CARGO_PKG_VERSION")
+            );
+            return Ok(());
+        }
+        Ok(CliAction::ExportSystem {
+            path,
+            format,
+            redact,
+        }) => {
+            attach_parent_console();
+            return run_headless_export(&path, format, redact);
+        }
+        Err(err) => {
+            attach_parent_console();
+            return Err(err);
+        }
+        Ok(CliAction::Gui) => {}
+    }
+    let mut settings = Settings::load();
+    if let Ok(raw) = std::env::var("HH_LOCALE") {
+        if let Some(locale) = Locale::from_code(&raw) {
+            settings.locale = locale;
+        }
+    }
     let compact = env_bool("HH_COMPACT").unwrap_or(settings.compact_mode);
     let initial_size = if compact {
         COMPACT_SIZE
     } else {
         expanded_window_size([settings.window_width, settings.window_height], None)
     };
-    // Never force maximized/fullscreen: launch as a sleek, resizable desktop
-    // window that fits beside other apps (and shrinks cleanly to ~420x680 in
-    // Compact Mode).
-    let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Monitor Hub")
-            .with_inner_size(initial_size)
-            .with_min_inner_size(MIN_WINDOW_SIZE)
-            .with_icon(app_icon()),
-        renderer: eframe::Renderer::Glow,
-        centered: true,
-        ..Default::default()
+    let icon = app_icon();
+    let cfg = host::WindowConfig {
+        title: "Monitor Hub".into(),
+        inner_size: initial_size,
+        min_inner_size: MIN_WINDOW_SIZE,
+        icon_rgba: icon.rgba,
+        icon_width: icon.width,
+        icon_height: icon.height,
+        clear_color: [
+            f32::from(BG.r()) / 255.0,
+            f32::from(BG.g()) / 255.0,
+            f32::from(BG.b()) / 255.0,
+        ],
     };
-    eframe::run_native(
-        "Monitor Hub",
-        opts,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, settings, compact)))),
-    )
+    host::run(cfg, move |ctx| App::new(ctx, settings, compact))
 }
 
 fn env_bool(name: &str) -> Option<bool> {
@@ -292,11 +451,11 @@ pub(crate) struct App {
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>, settings: Settings, compact_mode: bool) -> Self {
-        install_theme(&cc.egui_ctx);
-        set_reduce_motion(&cc.egui_ctx, settings.reduce_motion);
+    fn new(egui_ctx: &egui::Context, settings: Settings, compact_mode: bool) -> Self {
+        install_theme(egui_ctx);
+        set_reduce_motion(egui_ctx, settings.reduce_motion);
         let app = Self::from_settings(settings, compact_mode);
-        let telemetry_ctx = cc.egui_ctx.clone();
+        let telemetry_ctx = egui_ctx.clone();
         telemetry::spawn_with_control(
             Arc::clone(&app.snapshot),
             Arc::clone(&app.stop),
@@ -322,7 +481,7 @@ impl App {
         }
         let specs_slot = Arc::clone(&app.specs);
         let refreshed_flag = Arc::clone(&app.specs_refreshed);
-        let inventory_ctx = cc.egui_ctx.clone();
+        let inventory_ctx = egui_ctx.clone();
         std::thread::spawn(move || {
             let collected = specs::collect();
             if !collected.cpu.name.is_empty() || !collected.model_name.is_empty() {
@@ -1016,12 +1175,12 @@ impl App {
     }
 }
 
-impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+impl host::DesktopApp for App {
+    fn update(&mut self, ctx: &egui::Context) {
         self.render(ctx);
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         self.sampling_control.wake();
         self.persist_settings();
@@ -3454,5 +3613,59 @@ mod tests {
                 .any(|t| t.contains("Deep S.M.A.R.T. Attribute Reader")),
             "Details page must not duplicate the Storage S.M.A.R.T. reader"
         );
+    }
+
+    #[test]
+    fn cli_parser_handles_version_help_and_export_flags() {
+        let os = |items: &[&str]| -> Vec<std::ffi::OsString> {
+            items.iter().map(std::ffi::OsString::from).collect()
+        };
+        assert_eq!(parse_cli_args(&os(&[])), Ok(CliAction::Gui));
+        assert_eq!(parse_cli_args(&os(&["--version"])), Ok(CliAction::Version));
+        assert_eq!(parse_cli_args(&os(&["-V"])), Ok(CliAction::Version));
+        assert_eq!(parse_cli_args(&os(&["--help"])), Ok(CliAction::Help));
+        assert_eq!(
+            parse_cli_args(&os(&["--export-system", "audit.json"])),
+            Ok(CliAction::ExportSystem {
+                path: std::path::PathBuf::from("audit.json"),
+                format: Format::Json,
+                redact: true,
+            })
+        );
+        assert_eq!(
+            parse_cli_args(&os(&["--export-system", "audit.txt", "--no-redact"])),
+            Ok(CliAction::ExportSystem {
+                path: std::path::PathBuf::from("audit.txt"),
+                format: Format::Text,
+                redact: false,
+            })
+        );
+        assert!(parse_cli_args(&os(&["--export-system"])).is_err());
+        assert!(parse_cli_args(&os(&["--bogus-flag"])).is_err());
+    }
+
+    #[test]
+    fn every_page_renders_in_all_three_locales_without_id_collisions() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        for locale in Locale::ALL {
+            app.locale = locale;
+            for page in Page::ALL {
+                app.page = page;
+                let output = qa_frame(&ctx, &mut app, 1180.0, 900.0, vec![]);
+                let labels = qa_labels(&output);
+                assert!(!labels.is_empty(), "{page:?} rendered empty in {locale:?}");
+                for (text, _) in &labels {
+                    assert!(
+                        !text.contains("ID clash"),
+                        "ID collision on {page:?} in {locale:?}: {text}"
+                    );
+                }
+            }
+        }
     }
 }

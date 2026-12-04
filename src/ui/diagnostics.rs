@@ -3,8 +3,7 @@
 
 use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
-use eframe::egui::{self, RichText};
-use egui_plot::{HLine, LineStyle, Plot, Points};
+use egui::{CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
 use monitor_hub::{
     frames,
     report::{self, Format},
@@ -18,13 +17,26 @@ impl App {
     pub fn view_processes(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "Live Processes", Some("virtualized · OS-reported"));
+            section_title(
+                ui,
+                self.locale
+                    .text("Live Processes", "即時處理程序", "实时进程"),
+                Some(self.locale.text(
+                    "virtualized · OS-reported",
+                    "虛擬捲動 · 作業系統回報",
+                    "虚拟滚动 · 操作系统报告",
+                )),
+            );
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 text_field(
                     ui,
                     &mut self.process_query,
-                    "Filter by process name or PID…",
+                    self.locale.text(
+                        "Filter by process name or PID…",
+                        "依處理程序名稱或 PID 篩選…",
+                        "按进程名称或 PID 筛选…",
+                    ),
                     240.0,
                 );
                 ui.add_space(6.0);
@@ -32,7 +44,17 @@ impl App {
                 if segmented(
                     ui,
                     &mut by_memory,
-                    &[(false, "Sort: CPU"), (true, "Sort: Memory")],
+                    &[
+                        (
+                            false,
+                            self.locale.text("Sort: CPU", "排序：CPU", "排序：CPU"),
+                        ),
+                        (
+                            true,
+                            self.locale
+                                .text("Sort: Memory", "排序：記憶體", "排序：内存"),
+                        ),
+                    ],
                 ) {
                     self.process_sort_memory = by_memory;
                 }
@@ -86,18 +108,34 @@ impl App {
         self.poll_frame_analysis();
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "Frame Analysis", Some("Frame-time CSV"));
+            section_title(
+                ui,
+                self.locale
+                    .text("Frame Analysis", "幀時間分析", "帧时间分析"),
+                Some(
+                    self.locale
+                        .text("Frame-time CSV", "幀時間 CSV", "帧时间 CSV"),
+                ),
+            );
             ui.add_space(6.0);
             ui.label(
-                RichText::new("Choose a saved capture with one process and one swap chain.")
-                    .size(11.0)
-                    .color(MUTED),
+                RichText::new(self.locale.text(
+                    "Choose a saved capture with one process and one swap chain.",
+                    "選擇包含單一處理程序與單一交換鏈的擷取記錄檔。",
+                    "选择包含单个进程与单个交换链的捕获记录文件。",
+                ))
+                .size(11.0)
+                .color(MUTED),
             );
             ui.add_space(8.0);
             text_field(
                 ui,
                 &mut self.frame_path,
-                "Path to frame-time CSV",
+                self.locale.text(
+                    "Path to frame-time CSV",
+                    "幀時間 CSV 檔案路徑",
+                    "帧时间 CSV 文件路径",
+                ),
                 f32::INFINITY,
             );
             ui.add_space(8.0);
@@ -105,14 +143,28 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 if loading {
                     ui.spinner();
-                    ui.label("Analyzing capture…");
+                    ui.label(self.locale.text(
+                        "Analyzing capture…",
+                        "正在分析擷取檔…",
+                        "正在分析捕获文件…",
+                    ));
                 } else {
                     ui.add_enabled_ui(!self.frame_path.trim().is_empty(), |ui| {
-                        if primary_button(ui, "Analyze capture", false, 30.0).clicked() {
+                        if primary_button(
+                            ui,
+                            self.locale
+                                .text("Analyze capture", "分析擷取檔", "分析捕获文件"),
+                            false,
+                            30.0,
+                        )
+                        .clicked()
+                        {
                             self.begin_frame_analysis(ui.ctx());
                         }
                     });
-                    if self.frame_summary.is_some() && ghost_button(ui, "Clear").clicked() {
+                    if self.frame_summary.is_some()
+                        && ghost_button(ui, self.locale.text("Clear", "清除", "清除")).clicked()
+                    {
                         self.frame_summary = None;
                     }
                 }
@@ -223,19 +275,31 @@ impl App {
                 ui.vertical_centered(|ui| {
                     ui.add_space(14.0);
                     ui.label(
-                        RichText::new("No stress checks recorded this session")
-                            .size(13.0)
-                            .strong()
-                            .color(TEXT_DIM),
+                        RichText::new(self.locale.text(
+                            "No stress checks recorded this session",
+                            "本次工作階段尚未執行壓力測試",
+                            "本次会话尚未执行压力测试",
+                        ))
+                        .size(13.0)
+                        .strong()
+                        .color(TEXT_DIM),
                     );
                     ui.label(
-                        RichText::new(
+                        RichText::new(self.locale.text(
                             "Run any check in Stress Lab to export or compare results here.",
-                        )
+                            "在壓力測試中執行任意項目後，即可在此匯出或比較結果。",
+                            "在压力测试中运行任意项目后，即可在此导出或对比结果。",
+                        ))
                         .size(11.0)
                         .color(MUTED),
                     );
-                    if ghost_button(ui, "Open Stress Lab").clicked() {
+                    if ghost_button(
+                        ui,
+                        self.locale
+                            .text("Open Stress Lab", "開啟壓力測試", "打开压力测试"),
+                    )
+                    .clicked()
+                    {
                         self.page = Page::Tests;
                     }
                     ui.add_space(10.0);
@@ -246,11 +310,21 @@ impl App {
             return;
         }
 
-        section_title(ui, "Latest check", None);
+        section_title(
+            ui,
+            self.locale
+                .text("Latest check", "最新測試結果", "最新测试结果"),
+            None,
+        );
         let latest = records.len() - 1;
         self.run_report(ui, latest, &records[latest], peak);
         if latest > 0 {
-            egui::CollapsingHeader::new(format!("Earlier checks ({latest})")).show(ui, |ui| {
+            egui::CollapsingHeader::new(format!(
+                "{} ({latest})",
+                self.locale
+                    .text("Earlier checks", "較早的測試", "较早的测试")
+            ))
+            .show(ui, |ui| {
                 for (idx, record) in records[..latest].iter().enumerate().rev() {
                     self.run_report(ui, idx, record, None);
                 }
@@ -260,7 +334,16 @@ impl App {
             ui.add_space(10.0);
             glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                section_title(ui, "Compare Runs", Some("side by side · this session"));
+                section_title(
+                    ui,
+                    self.locale
+                        .text("Compare Runs", "比較測試紀錄", "对比测试记录"),
+                    Some(self.locale.text(
+                        "side by side · this session",
+                        "並列比較 · 本次工作階段",
+                        "并排对比 · 本次会话",
+                    )),
+                );
                 ui.add_space(6.0);
                 let labels: Vec<String> = records
                     .iter()
@@ -430,7 +513,13 @@ impl App {
             ui.push_id(format!("cert-{idx}"), |ui| {
                 ui.horizontal_wrapped(|ui| {
                     text_field(ui, &mut self.certificate_path, "Run summary path", 290.0);
-                    if ghost_button(ui, "Save Run Summary").clicked() {
+                    if ghost_button(
+                        ui,
+                        self.locale
+                            .text("Save Run Summary", "儲存測試摘要", "保存测试摘要"),
+                    )
+                    .clicked()
+                    {
                         self.message = match report::export_certificate(
                             std::path::Path::new(&self.certificate_path),
                             r,
@@ -440,7 +529,9 @@ impl App {
                             Err(e) => format!("Export failed: {e}"),
                         };
                     }
-                    if ghost_button(ui, "Copy Summary").clicked() {
+                    if ghost_button(ui, self.locale.text("Copy Summary", "複製摘要", "复制摘要"))
+                        .clicked()
+                    {
                         let summary = format!(
                             "Monitor Hub Verification · {} [{}]\n{} ({:.1}s · {})\nConfig: {}",
                             kind_label(r.kind),
@@ -488,14 +579,25 @@ impl App {
     fn inventory_export(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "System inventory report", Some("local export"));
+            section_title(
+                ui,
+                self.locale.text(
+                    "System inventory report",
+                    "系統硬件規格報告",
+                    "系统硬件规格报告",
+                ),
+                Some(self.locale.text("local export", "本機匯出", "本地导出")),
+            );
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 let before = self.system_report_format;
                 segmented(
                     ui,
                     &mut self.system_report_format,
-                    &[(Format::Text, "Text"), (Format::Json, "JSON")],
+                    &[
+                        (Format::Text, self.locale.text("Text", "純文字", "纯文本")),
+                        (Format::Json, "JSON"),
+                    ],
                 );
                 if self.system_report_format != before {
                     match self.system_report_format {
@@ -511,17 +613,37 @@ impl App {
                     }
                 }
                 ui.add_space(8.0);
-                toggle(ui, &mut self.system_report_redact, "Redact serials & paths");
+                toggle(
+                    ui,
+                    &mut self.system_report_redact,
+                    self.locale.text(
+                        "Redact serials & paths",
+                        "遮蔽序號與路徑",
+                        "隐藏序列号与路径",
+                    ),
+                );
             });
             ui.add_space(8.0);
             text_field(
                 ui,
                 &mut self.system_report_path,
-                "Output path (never overwrites)",
+                self.locale.text(
+                    "Output path (never overwrites)",
+                    "輸出路徑（絕不覆寫既有檔案）",
+                    "输出路径（绝不覆盖已有文件）",
+                ),
                 f32::INFINITY,
             );
             ui.add_space(8.0);
-            if primary_button(ui, "Export System Report", false, 30.0).clicked() {
+            if primary_button(
+                ui,
+                self.locale
+                    .text("Export System Report", "匯出系統報告", "导出系统报告"),
+                false,
+                30.0,
+            )
+            .clicked()
+            {
                 let specs = self.specs.lock().ok().and_then(|held| held.clone());
                 self.message = match specs {
                     Some(specs) => match system_report::export(
@@ -543,36 +665,85 @@ impl App {
 
 fn frame_timeline(ui: &mut egui::Ui, capture: &frames::FrameSummary) {
     section_title(ui, "Frame-time timeline", Some("milliseconds"));
-    Plot::new("frame-timeline")
-        .height(155.0)
-        .include_x(1.0)
-        .include_x((capture.valid + capture.skipped) as f64)
-        .include_y(0.0)
-        .x_axis_label("CSV data row")
-        .allow_drag(false)
-        .allow_zoom(false)
-        .allow_boxed_zoom(false)
-        .allow_scroll(false)
-        .label_formatter(|name, point| {
-            if name == "Frame time" {
-                format!("Row {:.0}: {:.2} ms", point.x, point.y)
-            } else {
-                String::new()
+    ui.add_space(4.0);
+    let height = 155.0;
+    let width = ui.available_width().max(180.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, CornerRadius::same(8), INPUT);
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(8),
+            Stroke::new(1.0_f32, BORDER),
+            egui::StrokeKind::Inside,
+        );
+        let plot = Rect::from_min_max(
+            rect.left_top() + Vec2::new(8.0, 10.0),
+            rect.right_bottom() - Vec2::new(42.0, 20.0),
+        );
+        let max_x = ((capture.valid + capture.skipped) as f64).max(2.0);
+        let max_y = capture
+            .timeline
+            .iter()
+            .map(|p| p[1])
+            .fold(capture.p99_ms.max(16.7), f64::max)
+            * 1.12;
+        let to_pos = |x: f64, y: f64| {
+            let fx = ((x - 1.0) / (max_x - 1.0).max(1.0)).clamp(0.0, 1.0) as f32;
+            let fy = (y / max_y.max(1.0)).clamp(0.0, 1.0) as f32;
+            Pos2::new(
+                plot.left() + fx * plot.width(),
+                plot.bottom() - fy * plot.height(),
+            )
+        };
+        for frac in [0.0_f32, 0.5, 1.0] {
+            let y = plot.bottom() - frac * plot.height();
+            painter.hline(plot.x_range(), y, Stroke::new(0.75_f32, HAIRLINE));
+            painter.text(
+                Pos2::new(rect.right() - 5.0, y),
+                egui::Align2::RIGHT_CENTER,
+                format!("{:.0}ms", max_y * f64::from(frac)),
+                egui::FontId::monospace(9.0),
+                MUTED,
+            );
+        }
+        // Dashed amber P99 reference line
+        let p99_y = to_pos(1.0, capture.p99_ms).y;
+        let mut dx = plot.left();
+        while dx < plot.right() {
+            let end = (dx + 6.0).min(plot.right());
+            painter.line_segment(
+                [Pos2::new(dx, p99_y), Pos2::new(end, p99_y)],
+                Stroke::new(1.1_f32, AMBER),
+            );
+            dx += 11.0;
+        }
+        // Scatter points
+        for &[row, ms] in &capture.timeline {
+            let pos = to_pos(row, ms);
+            let col = if ms >= capture.p99_ms { AMBER } else { CYAN };
+            painter.circle_filled(pos, 2.2_f32, col);
+        }
+        painter.text(
+            Pos2::new(plot.center().x, rect.bottom() - 4.0),
+            egui::Align2::CENTER_BOTTOM,
+            "CSV data row",
+            egui::FontId::proportional(9.5),
+            MUTED,
+        );
+        if let Some(pointer) = response.hover_pos() {
+            if let Some(&[row, ms]) = capture.timeline.iter().min_by(|a, b| {
+                let da = (to_pos(a[0], a[1]).x - pointer.x).abs();
+                let db = (to_pos(b[0], b[1]).x - pointer.x).abs();
+                da.total_cmp(&db)
+            }) {
+                let p = to_pos(row, ms);
+                painter.circle_stroke(p, 4.5_f32, Stroke::new(1.2_f32, TEXT));
+                response.on_hover_text(format!("Row {row:.0}: {ms:.2} ms"));
             }
-        })
-        .show(ui, |plot| {
-            plot.hline(
-                HLine::new(capture.p99_ms)
-                    .color(AMBER)
-                    .style(LineStyle::Dashed { length: 6.0 }),
-            );
-            plot.points(
-                Points::new(capture.timeline.clone())
-                    .name("Frame time")
-                    .color(CYAN)
-                    .radius(2.0_f32),
-            );
-        });
+        }
+    }
     let caption = if capture.rows_per_point > 1 {
         format!(
             "Each point shows the slowest displayed frame per {} rows. Dashes mark P99.",

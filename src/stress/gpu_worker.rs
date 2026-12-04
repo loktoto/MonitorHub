@@ -33,21 +33,17 @@ pub(super) struct AdapterKey {
     native_id: Option<u64>,
 }
 
-impl From<&wgpu::Adapter> for AdapterKey {
-    fn from(adapter: &wgpu::Adapter) -> Self {
-        let info = adapter.get_info();
-        #[cfg(target_os = "windows")]
-        let native_id = crate::telemetry::dxgi_adapter_details(adapter).map(|(luid, _, _)| luid);
-        #[cfg(not(target_os = "windows"))]
-        let native_id = None;
+impl From<&crate::gpu_backend::AdapterHandle> for AdapterKey {
+    fn from(adapter: &crate::gpu_backend::AdapterHandle) -> Self {
+        let info = adapter.info();
         Self {
             name: info.name,
-            vendor: info.vendor,
-            device: info.device,
+            vendor: info.vendor_id,
+            device: info.device_id,
             driver: info.driver,
             driver_info: info.driver_info,
-            backend: format!("{:?}", info.backend),
-            native_id,
+            backend: info.backend,
+            native_id: info.native_id,
         }
     }
 }

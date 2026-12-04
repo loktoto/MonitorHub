@@ -3,7 +3,7 @@
 
 use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
-use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
+use egui::{Color32, CornerRadius, RichText, Stroke};
 use monitor_hub::{
     diskbench, netcheck, smart,
     specs::{self, SystemSpecs},
@@ -188,7 +188,13 @@ impl App {
                             "A {} check is already running. Only one check can run at a time.",
                             kind_label(self.kind)
                         ));
-                        if ghost_button(ui, "Open Stress Lab").clicked() {
+                        if ghost_button(
+                            ui,
+                            self.locale
+                                .text("Open Stress Lab", "開啟壓力測試", "打开压力测试"),
+                        )
+                        .clicked()
+                        {
                             self.page = Page::Tests;
                         }
                     });
@@ -250,7 +256,7 @@ impl App {
                 let out = sensor_table(
                     ui,
                     &format!("{id_prefix}-temps"),
-                    "Temperatures",
+                    self.locale.text("Temperatures", "溫度", "温度"),
                     &temps,
                     (!self.selected_temp_key.is_empty()).then_some(self.selected_temp_key.as_str()),
                     &self.pinned_sensors,
@@ -272,7 +278,8 @@ impl App {
                 let out = sensor_table(
                     ui,
                     &format!("{id_prefix}-fans"),
-                    "Cooling / Fans",
+                    self.locale
+                        .text("Cooling / Fans", "散熱 / 風扇", "散热 / 风扇"),
                     &fans,
                     None,
                     &self.pinned_sensors,
@@ -289,7 +296,11 @@ impl App {
                 sensor_table(
                     ui,
                     &format!("{id_prefix}-metrics"),
-                    "Power, Voltage & Clocks",
+                    self.locale.text(
+                        "Power, Voltage & Clocks",
+                        "功耗、電壓與時脈",
+                        "功耗、电压与频率",
+                    ),
                     &metrics,
                     None,
                     &self.pinned_sensors,
@@ -342,7 +353,13 @@ impl App {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ghost_button(ui, "Export System Report").clicked() {
+                    if ghost_button(
+                        ui,
+                        self.locale
+                            .text("Export System Report", "匯出系統報告", "导出系统报告"),
+                    )
+                    .clicked()
+                    {
                         self.page = Page::Reports;
                     }
                 });
@@ -616,31 +633,45 @@ impl App {
         let draw_topology = |ui: &mut egui::Ui| {
             glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                let hint = format!("{} logical processors", snapshot.cores.len());
-                section_title(ui, "CPU Thread Activity", Some(&hint));
+                let hint = format!(
+                    "{} {}",
+                    snapshot.cores.len(),
+                    self.locale
+                        .text("logical processors", "個邏輯處理器", "个逻辑处理器")
+                );
+                section_title(
+                    ui,
+                    self.locale
+                        .text("CPU Thread Activity", "CPU 執行緒動態", "CPU 线程活动"),
+                    Some(&hint),
+                );
                 ui.add_space(6.0);
                 liquid_core_grid(ui, "cpu-dive-cores", snapshot, narrow);
                 ui.add_space(10.0);
-                egui::CollapsingHeader::new("Recent CPU history")
-                    .default_open(!narrow)
-                    .show(ui, |ui| {
-                        telemetry_canvas(
-                            ui,
-                            "cpu-dive-hist-canvas",
-                            110.0,
-                            &self.history,
-                            self.history_gap(),
-                            (0.0, 100.0),
-                            "%",
-                            None,
-                            &[TelemetrySeries {
-                                name: "CPU",
-                                color: ACCENT,
-                                fill_alpha: 60,
-                                read: &|s| s.cpu,
-                            }],
-                        );
-                    });
+                egui::CollapsingHeader::new(self.locale.text(
+                    "Recent CPU history",
+                    "近期 CPU 使用率曲線",
+                    "近期 CPU 使用率曲线",
+                ))
+                .default_open(!narrow)
+                .show(ui, |ui| {
+                    telemetry_canvas(
+                        ui,
+                        "cpu-dive-hist-canvas",
+                        110.0,
+                        &self.history,
+                        self.history_gap(),
+                        (0.0, 100.0),
+                        "%",
+                        None,
+                        &[TelemetrySeries {
+                            name: "CPU",
+                            color: ACCENT,
+                            fill_alpha: 60,
+                            read: &|s| s.cpu,
+                        }],
+                    );
+                });
             });
         };
 
@@ -659,8 +690,16 @@ impl App {
         self.render_hardware_domain_sensors_card(
             ui,
             "cpu-domain-extra",
-            "CPU Package, Cooling & Electrical Sensors",
-            "CPU-owned telemetry channels",
+            self.locale.text(
+                "CPU Package, Cooling & Electrical Sensors",
+                "CPU 封裝、散熱與供電感測器",
+                "CPU 封装、散热与供电传感器",
+            ),
+            self.locale.text(
+                "CPU-owned telemetry channels",
+                "CPU 專屬遙測通道",
+                "CPU 专属遥测通道",
+            ),
             HardwareDomain::Cpu,
             snapshot,
             false,
@@ -1055,8 +1094,13 @@ impl App {
                 ui.horizontal(|ui| {
                     section_title(
                         ui,
-                        "Graphics Adapters",
-                        Some("wgpu devices & OS graphics profile"),
+                        self.locale
+                            .text("Graphics Adapters", "顯示卡裝置", "显卡设备"),
+                        Some(self.locale.text(
+                            "Graphics devices & OS graphics profile",
+                            "圖形介面卡與作業系統顯示設定檔",
+                            "图形适配器与操作系统显示配置",
+                        )),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         mono_badge(ui, &snapshot.gpu_backend, CYAN);
@@ -1125,8 +1169,12 @@ impl App {
         self.render_hardware_domain_sensors_card(
             ui,
             "gpu-domain",
-            "GPU Sensors",
-            "Core, Hot Spot, cooling, power & clocks · click a temperature to plot",
+            self.locale.text("GPU Sensors", "GPU 感測器", "GPU 传感器"),
+            self.locale.text(
+                "Core, Hot Spot, cooling, power & clocks · click a temperature to plot",
+                "核心、熱點、散熱、功耗與時脈 · 點擊溫度繪製曲線",
+                "核心、热点、散热、功耗与频率 · 点击温度绘制曲线",
+            ),
             HardwareDomain::Gpu,
             snapshot,
             true,
@@ -1137,53 +1185,63 @@ impl App {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             if !snapshot.adapters.is_empty() {
-                egui::CollapsingHeader::new("Graphics API Capabilities & Limits")
-                    .default_open(snapshot.gpu_telemetry.is_empty())
-                    .show(ui, |ui| {
-                        let mut rows = Vec::new();
-                        for (index, adapter) in snapshot.adapters.iter().enumerate() {
-                            let limits = adapter.handle.limits();
-                            spec_row(&mut rows, format!("Device {index}"), &adapter.name);
-                            spec_row(&mut rows, "Backend", &adapter.backend);
-                            spec_row(
-                                &mut rows,
-                                "PCI Vendor / Device",
-                                format!("{:#06x} / {:#06x}", adapter.vendor_id, adapter.device_id),
-                            );
-                            spec_row(
-                                &mut rows,
-                                "Max 2D texture",
-                                format!("{} px", limits.max_texture_dimension_2d),
-                            );
-                            spec_row(
-                                &mut rows,
-                                "Max compute workgroup",
-                                format!(
-                                    "{} × {} × {}",
-                                    limits.max_compute_workgroup_size_x,
-                                    limits.max_compute_workgroup_size_y,
-                                    limits.max_compute_workgroup_size_z
-                                ),
-                            );
-                            spec_row(
-                                &mut rows,
-                                "Max storage buffer",
-                                format!(
-                                    "{} MiB",
-                                    limits.max_storage_buffer_binding_size / (1024 * 1024)
-                                ),
-                            );
-                            spec_row(
-                                &mut rows,
-                                "Optional features",
-                                adapter.handle.features().bits().count_ones().to_string(),
-                            );
-                        }
-                        spec_grid(ui, "gpu-caps", &rows);
-                    });
+                egui::CollapsingHeader::new(self.locale.text(
+                    "Graphics API Capabilities & Limits",
+                    "圖形 API 能力與規格上限",
+                    "图形 API 能力与规格上限",
+                ))
+                .default_open(snapshot.gpu_telemetry.is_empty())
+                .show(ui, |ui| {
+                    let mut rows = Vec::new();
+                    for (index, adapter) in snapshot.adapters.iter().enumerate() {
+                        let limits = adapter.handle.limits();
+                        spec_row(&mut rows, format!("Device {index}"), &adapter.name);
+                        spec_row(&mut rows, "Backend", &adapter.backend);
+                        spec_row(
+                            &mut rows,
+                            "PCI Vendor / Device",
+                            format!("{:#06x} / {:#06x}", adapter.vendor_id, adapter.device_id),
+                        );
+                        spec_row(
+                            &mut rows,
+                            "Max 2D texture",
+                            format!("{} px", limits.max_texture_dimension_2d),
+                        );
+                        spec_row(
+                            &mut rows,
+                            "Max compute workgroup",
+                            format!(
+                                "{} × {} × {}",
+                                limits.max_compute_workgroup_size_x,
+                                limits.max_compute_workgroup_size_y,
+                                limits.max_compute_workgroup_size_z
+                            ),
+                        );
+                        spec_row(
+                            &mut rows,
+                            "Max storage buffer",
+                            format!(
+                                "{} MiB",
+                                limits.max_storage_buffer_binding_size / (1024 * 1024)
+                            ),
+                        );
+                        spec_row(
+                            &mut rows,
+                            "Optional features",
+                            limits.optional_features_count.to_string(),
+                        );
+                    }
+                    spec_grid(ui, "gpu-caps", &rows);
+                });
                 ui.add_space(6.0);
             }
-            if ghost_button(ui, "Open Frame Analysis").clicked() {
+            if ghost_button(
+                ui,
+                self.locale
+                    .text("Open Frame Analysis", "開啟幀時間分析", "打开帧时间分析"),
+            )
+            .clicked()
+            {
                 self.page = Page::Frames;
             }
         });
@@ -1353,83 +1411,86 @@ impl App {
                     memory_slots_view(ui, &sp.memory, narrow);
                     if !sp.memory.modules.is_empty() {
                         ui.add_space(10.0);
-                        egui::CollapsingHeader::new("Detailed Per-Slot Specifications")
-                            .default_open(sp.memory.modules.len() <= 4)
-                            .show(ui, |ui| {
-                                for (index, module) in sp.memory.modules.iter().enumerate() {
-                                    let heading = module.display_slot(index);
-                                    let size =
-                                        module.size_bytes.map(ram_size_text).unwrap_or_default();
-                                    section_title(
-                                        ui,
-                                        &heading,
-                                        (!size.is_empty()).then_some(size.as_str()),
-                                    );
-                                    let mut rows = Vec::new();
-                                    spec_row(
-                                        &mut rows,
-                                        "Brand / Manufacturer",
-                                        module.manufacturer.as_str(),
-                                    );
-                                    spec_row(
-                                        &mut rows,
-                                        "Model / Part number",
-                                        module.part_number.as_str(),
-                                    );
-                                    spec_row(&mut rows, "Memory type", module.kind.as_str());
-                                    spec_row(&mut rows, "Form factor", module.form_factor.as_str());
-                                    spec_row(&mut rows, "Channel / Bank", module.bank.as_str());
-                                    spec_row(&mut rows, "Slot locator", module.slot.as_str());
-                                    if let Some(rank) = module.rank {
-                                        let label = match rank {
-                                            1 => "1R (Single Rank)".to_owned(),
-                                            2 => "2R (Dual Rank)".to_owned(),
-                                            4 => "4R (Quad Rank)".to_owned(),
-                                            r => format!("{r}R"),
-                                        };
-                                        spec_row(&mut rows, "Rank", label);
-                                    }
-                                    if let Some(speed) = module.speed_mhz {
-                                        spec_row(&mut rows, "Rated speed", format!("{speed} MT/s"));
-                                    }
-                                    if let Some(speed) = module.configured_mhz {
-                                        spec_row(
-                                            &mut rows,
-                                            "Configured speed",
-                                            format!("{speed} MT/s ({} MHz bus)", speed / 2),
-                                        );
-                                    }
-                                    if let Some(mv) = module.configured_voltage_mv {
-                                        let v_str =
-                                            match (module.min_voltage_mv, module.max_voltage_mv) {
-                                                (Some(lo), Some(hi)) if lo != hi => format!(
-                                                    "{:.3} V (range {:.2}–{:.2} V)",
-                                                    mv as f64 / 1000.0,
-                                                    lo as f64 / 1000.0,
-                                                    hi as f64 / 1000.0
-                                                ),
-                                                _ => format!("{:.3} V", mv as f64 / 1000.0),
-                                            };
-                                        spec_row(&mut rows, "Voltage", v_str);
-                                    }
-                                    if let (Some(data), Some(total)) =
-                                        (module.data_width, module.total_width)
-                                    {
-                                        spec_row(
-                                            &mut rows,
-                                            "Bus width",
-                                            if total > data {
-                                                format!("{data}-bit data · {total}-bit total (ECC)")
-                                            } else {
-                                                format!("{data}-bit")
-                                            },
-                                        );
-                                    }
-                                    spec_row(&mut rows, "Serial number", module.serial.as_str());
-                                    spec_grid(ui, &format!("mem-mod-{index}"), &rows);
-                                    ui.add_space(6.0);
+                        egui::CollapsingHeader::new(self.locale.text(
+                            "Detailed Per-Slot Specifications",
+                            "各插槽記憶體詳細規格",
+                            "各插槽内存详细规格",
+                        ))
+                        .default_open(sp.memory.modules.len() <= 4)
+                        .show(ui, |ui| {
+                            for (index, module) in sp.memory.modules.iter().enumerate() {
+                                let heading = module.display_slot(index);
+                                let size = module.size_bytes.map(ram_size_text).unwrap_or_default();
+                                section_title(
+                                    ui,
+                                    &heading,
+                                    (!size.is_empty()).then_some(size.as_str()),
+                                );
+                                let mut rows = Vec::new();
+                                spec_row(
+                                    &mut rows,
+                                    "Brand / Manufacturer",
+                                    module.manufacturer.as_str(),
+                                );
+                                spec_row(
+                                    &mut rows,
+                                    "Model / Part number",
+                                    module.part_number.as_str(),
+                                );
+                                spec_row(&mut rows, "Memory type", module.kind.as_str());
+                                spec_row(&mut rows, "Form factor", module.form_factor.as_str());
+                                spec_row(&mut rows, "Channel / Bank", module.bank.as_str());
+                                spec_row(&mut rows, "Slot locator", module.slot.as_str());
+                                if let Some(rank) = module.rank {
+                                    let label = match rank {
+                                        1 => "1R (Single Rank)".to_owned(),
+                                        2 => "2R (Dual Rank)".to_owned(),
+                                        4 => "4R (Quad Rank)".to_owned(),
+                                        r => format!("{r}R"),
+                                    };
+                                    spec_row(&mut rows, "Rank", label);
                                 }
-                            });
+                                if let Some(speed) = module.speed_mhz {
+                                    spec_row(&mut rows, "Rated speed", format!("{speed} MT/s"));
+                                }
+                                if let Some(speed) = module.configured_mhz {
+                                    spec_row(
+                                        &mut rows,
+                                        "Configured speed",
+                                        format!("{speed} MT/s ({} MHz bus)", speed / 2),
+                                    );
+                                }
+                                if let Some(mv) = module.configured_voltage_mv {
+                                    let v_str = match (module.min_voltage_mv, module.max_voltage_mv)
+                                    {
+                                        (Some(lo), Some(hi)) if lo != hi => format!(
+                                            "{:.3} V (range {:.2}–{:.2} V)",
+                                            mv as f64 / 1000.0,
+                                            lo as f64 / 1000.0,
+                                            hi as f64 / 1000.0
+                                        ),
+                                        _ => format!("{:.3} V", mv as f64 / 1000.0),
+                                    };
+                                    spec_row(&mut rows, "Voltage", v_str);
+                                }
+                                if let (Some(data), Some(total)) =
+                                    (module.data_width, module.total_width)
+                                {
+                                    spec_row(
+                                        &mut rows,
+                                        "Bus width",
+                                        if total > data {
+                                            format!("{data}-bit data · {total}-bit total (ECC)")
+                                        } else {
+                                            format!("{data}-bit")
+                                        },
+                                    );
+                                }
+                                spec_row(&mut rows, "Serial number", module.serial.as_str());
+                                spec_grid(ui, &format!("mem-mod-{index}"), &rows);
+                                ui.add_space(6.0);
+                            }
+                        });
                     }
                 }
                 None => {
@@ -1449,8 +1510,16 @@ impl App {
         self.render_hardware_domain_sensors_card(
             ui,
             "mem-domain",
-            "Memory Thermal & Power Sensors",
-            "DIMM & memory controller readings",
+            self.locale.text(
+                "Memory Thermal & Power Sensors",
+                "記憶體溫度與功耗感測器",
+                "内存温度与功耗传感器",
+            ),
+            self.locale.text(
+                "DIMM & memory controller readings",
+                "DIMM 模組與記憶體控制器讀數",
+                "DIMM 模组与内存控制器读数",
+            ),
             HardwareDomain::Memory,
             snapshot,
             true,
@@ -1461,7 +1530,15 @@ impl App {
     fn storage_benchmark(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         compact_glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "Drive benchmark", Some("Queue depth 1"));
+            section_title(
+                ui,
+                self.locale
+                    .text("Drive benchmark", "磁碟效能測試", "磁盘性能测试"),
+                Some(
+                    self.locale
+                        .text("Queue depth 1", "佇列深度 1", "队列深度 1"),
+                ),
+            );
             let progress = self.disk_benchmark.as_ref().map(diskbench::Run::progress);
             let running = progress.as_ref().is_some_and(|p| p.running);
             let stress_running = self.state.lock().is_ok_and(|s| s.running);
@@ -1875,9 +1952,25 @@ impl App {
                 ui.add_space(8.0);
             }
 
-            section_title(ui, "Mounted Volumes", Some("OS capacity & live I/O"));
+            section_title(
+                ui,
+                self.locale
+                    .text("Mounted Volumes", "已掛載磁碟區", "已挂载卷"),
+                Some(self.locale.text(
+                    "OS capacity & live I/O",
+                    "容量與即時讀寫 I/O",
+                    "容量与实时读写 I/O",
+                )),
+            );
             if snapshot.disks.is_empty() {
-                empty_note(ui, "No mounted volumes reported.");
+                empty_note(
+                    ui,
+                    self.locale.text(
+                        "No mounted volumes reported.",
+                        "未回報任何已掛載磁碟區。",
+                        "未报告任何已挂载卷。",
+                    ),
+                );
             }
             for d in &snapshot.disks {
                 let used = d.total.saturating_sub(d.available);
@@ -1935,8 +2028,16 @@ impl App {
         self.render_hardware_domain_sensors_card(
             ui,
             "storage-domain",
-            "Storage Thermal Sensors",
-            "Live drive temperatures · click to plot history",
+            self.locale.text(
+                "Storage Thermal Sensors",
+                "儲存裝置溫度感測器",
+                "存储设备温度传感器",
+            ),
+            self.locale.text(
+                "Live drive temperatures · click to plot history",
+                "即時磁碟溫度 · 點擊繪製歷史曲線",
+                "实时磁盘温度 · 点击绘制历史曲线",
+            ),
             HardwareDomain::Storage,
             snapshot,
             true,
@@ -1954,8 +2055,16 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                "Mainboard, Chipset & BIOS",
-                Some("Read-only firmware, chipset, displays & audio"),
+                self.locale.text(
+                    "Mainboard, Chipset & BIOS",
+                    "主機板、晶片組與 BIOS",
+                    "主板、芯片组与 BIOS",
+                ),
+                Some(self.locale.text(
+                    "Read-only firmware, chipset, displays & audio",
+                    "唯讀韌體、晶片組、顯示器與音效資訊",
+                    "只读固件、芯片组、显示器与音频信息",
+                )),
             );
             match specs {
                 Some(specs) => {
@@ -2043,8 +2152,16 @@ impl App {
         self.render_hardware_domain_sensors_card(
             ui,
             "mb-domain",
-            "Motherboard & Cooling Sensors",
-            "Board zones, VRM/chipset thermals, chassis fans & voltages",
+            self.locale.text(
+                "Motherboard & Cooling Sensors",
+                "主機板與機殼散熱感測器",
+                "主板与机箱散热传感器",
+            ),
+            self.locale.text(
+                "Board zones, VRM/chipset thermals, chassis fans & voltages",
+                "主機板區域、VRM/晶片組溫度、機殼風扇與電壓",
+                "主板区域、VRM/芯片组温度、机箱风扇与电压",
+            ),
             HardwareDomain::Motherboard,
             snapshot,
             true,
@@ -2057,8 +2174,16 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                "Installed Hardware Drivers",
-                Some("virtualized · read-only OS driver store"),
+                self.locale.text(
+                    "Installed Hardware Drivers",
+                    "已安裝的硬件驅動程式",
+                    "已安装的硬件驱动程序",
+                ),
+                Some(self.locale.text(
+                    "virtualized · read-only OS driver store",
+                    "虛擬捲動 · 唯讀系統驅動程式清單",
+                    "虚拟滚动 · 只读系统驱动程序列表",
+                )),
             );
             match specs {
                 Some(sp) if !sp.drivers.is_empty() => {
@@ -2197,11 +2322,26 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                "Live Network Throughput",
-                Some("OS interface RX / TX counters"),
+                self.locale.text(
+                    "Live Network Throughput",
+                    "即時網路傳輸速率",
+                    "实时网络吞吐量",
+                ),
+                Some(self.locale.text(
+                    "OS interface RX / TX counters",
+                    "網路介面接收 / 傳送計數",
+                    "网络接口接收 / 发送计数",
+                )),
             );
             if snapshot.networks.is_empty() {
-                empty_note(ui, "No network interfaces reported.");
+                empty_note(
+                    ui,
+                    self.locale.text(
+                        "No network interfaces reported.",
+                        "未回報任何網路介面。",
+                        "未报告任何网络接口。",
+                    ),
+                );
             }
             for n in &snapshot.networks {
                 let rate = |b: u64| match (b, snapshot.network_interval_seconds) {
@@ -2228,8 +2368,16 @@ impl App {
         self.render_hardware_domain_sensors_card(
             ui,
             "net-domain",
-            "Network Hardware Sensors",
-            "NIC & wireless adapter thermals",
+            self.locale.text(
+                "Network Hardware Sensors",
+                "網路硬件感測器",
+                "网络硬件传感器",
+            ),
+            self.locale.text(
+                "NIC & wireless adapter thermals",
+                "網卡與無線網路卡溫度",
+                "网卡与无线网卡温度",
+            ),
             HardwareDomain::Network,
             snapshot,
             true,
@@ -2240,8 +2388,16 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                "TCP Reachability Check",
-                Some("optional · up to 4 connects · no payload"),
+                self.locale.text(
+                    "TCP Reachability Check",
+                    "TCP 連線可達性檢測",
+                    "TCP 连通性检测",
+                ),
+                Some(self.locale.text(
+                    "optional · up to 4 connects · no payload",
+                    "選用 · 最多 4 次連線 · 無傳輸資料",
+                    "可选 · 最多 4 次连接 · 无传输载荷",
+                )),
             );
             let state = self
                 .network_check
@@ -2258,7 +2414,12 @@ impl App {
                     240.0,
                 );
                 let start = ui.add_enabled_ui(!state.running, |ui| {
-                    primary_button(ui, "Start check", false, 28.0)
+                    primary_button(
+                        ui,
+                        self.locale.text("Start check", "開始檢測", "开始检测"),
+                        false,
+                        28.0,
+                    )
                 });
                 if start.inner.clicked() {
                     self.network_message = match netcheck::start(
@@ -2315,7 +2476,16 @@ impl App {
     fn view_bluetooth_dive(&mut self, ui: &mut egui::Ui, specs: Option<&SystemSpecs>) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "Bluetooth Controller", Some("read-only OS snapshot"));
+            section_title(
+                ui,
+                self.locale
+                    .text("Bluetooth Controller", "藍牙控制器", "蓝牙控制器"),
+                Some(self.locale.text(
+                    "read-only OS snapshot",
+                    "唯讀系統狀態快照",
+                    "只读系统状态快照",
+                )),
+            );
             let (running, attempted, refreshed) = self
                 .bluetooth_refresh
                 .lock()
@@ -2356,9 +2526,10 @@ impl App {
                 .add_enabled(
                     !running,
                     egui::Button::new(if running {
-                        "Checking…"
+                        self.locale.text("Checking…", "檢查中…", "检查中…")
                     } else {
-                        "Refresh Bluetooth"
+                        self.locale
+                            .text("Refresh Bluetooth", "重新整理藍牙", "刷新蓝牙")
                     }),
                 )
                 .clicked()
@@ -2470,25 +2641,59 @@ impl App {
         if narrow {
             glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                section_title(ui, "System & Mainboard", Some("OS, chipset & firmware"));
+                section_title(
+                    ui,
+                    self.locale
+                        .text("System & Mainboard", "系統與主機板", "系统与主板"),
+                    Some(self.locale.text(
+                        "OS, chipset & firmware",
+                        "作業系統、晶片組與韌體",
+                        "操作系统、芯片组与固件",
+                    )),
+                );
                 spec_grid(ui, "det-sys", &sys_rows);
             });
             ui.add_space(10.0);
             glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                section_title(ui, "Processor", Some("Architecture & cache summary"));
+                section_title(
+                    ui,
+                    self.locale.text("Processor", "處理器", "处理器"),
+                    Some(self.locale.text(
+                        "Architecture & cache summary",
+                        "架構與快取摘要",
+                        "架构与缓存摘要",
+                    )),
+                );
                 spec_grid(ui, "det-cpu", &cpu_rows);
             });
         } else {
             ui.columns(2, |cols| {
                 glass_card(&mut cols[0], |ui| {
                     ui.set_width(ui.available_width());
-                    section_title(ui, "System & Mainboard", Some("OS, chipset & firmware"));
+                    section_title(
+                        ui,
+                        self.locale
+                            .text("System & Mainboard", "系統與主機板", "系统与主板"),
+                        Some(self.locale.text(
+                            "OS, chipset & firmware",
+                            "作業系統、晶片組與韌體",
+                            "操作系统、芯片组与固件",
+                        )),
+                    );
                     spec_grid(ui, "det-sys", &sys_rows);
                 });
                 glass_card(&mut cols[1], |ui| {
                     ui.set_width(ui.available_width());
-                    section_title(ui, "Processor", Some("Architecture & cache summary"));
+                    section_title(
+                        ui,
+                        self.locale.text("Processor", "處理器", "处理器"),
+                        Some(self.locale.text(
+                            "Architecture & cache summary",
+                            "架構與快取摘要",
+                            "架构与缓存摘要",
+                        )),
+                    );
                     spec_grid(ui, "det-cpu", &cpu_rows);
                 });
             });
@@ -2499,8 +2704,12 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                "Memory Modules",
-                Some("Installed slots & channel topology"),
+                self.locale.text("Memory Modules", "記憶體模組", "内存模组"),
+                Some(self.locale.text(
+                    "Installed slots & channel topology",
+                    "已安裝插槽與通道拓撲",
+                    "已安装插槽与通道拓扑",
+                )),
             );
             ui.add_space(6.0);
             memory_slots_view(ui, &specs.memory, narrow);
@@ -2668,12 +2877,22 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                "Deep S.M.A.R.T. Attribute Reader",
-                Some("On-demand ATA/NVMe dump via smartmontools or imported JSON"),
+                self.locale.text(
+                    "Deep S.M.A.R.T. Attribute Reader",
+                    "深度 S.M.A.R.T. 屬性讀取器",
+                    "深度 S.M.A.R.T. 属性读取器",
+                ),
+                Some(self.locale.text(
+                    "On-demand ATA/NVMe dump via smartmontools or imported JSON",
+                    "透過 smartmontools 或匯入 JSON 按需讀取 ATA/NVMe 屬性",
+                    "通过 smartmontools 或导入 JSON 按需读取 ATA/NVMe 属性",
+                )),
             );
             ui.add_enabled_ui(self.smart_update.is_none(), |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if ghost_button(ui, "Find drives").clicked() {
+                    if ghost_button(ui, self.locale.text("Find drives", "搜尋磁碟", "查找磁盘"))
+                        .clicked()
+                    {
                         self.begin_smart_request(ui.ctx(), || SmartUpdate::Scan(smart::scan()));
                     }
                     if !self.smart_devices.is_empty() {
@@ -2688,7 +2907,13 @@ impl App {
                                     );
                                 }
                             });
-                        if ghost_button(ui, "Read drive health").clicked() {
+                        if ghost_button(
+                            ui,
+                            self.locale
+                                .text("Read drive health", "讀取磁碟健康", "读取磁盘健康"),
+                        )
+                        .clicked()
+                        {
                             let device = self.smart_devices[self.smart_device].clone();
                             self.begin_smart_request(ui.ctx(), move || {
                                 SmartUpdate::Read(device.label(), smart::read_device(&device))
@@ -2696,10 +2921,17 @@ impl App {
                         }
                     }
                 });
-                egui::CollapsingHeader::new("Import report from file").show(ui, |ui| {
+                egui::CollapsingHeader::new(self.locale.text(
+                    "Import report from file",
+                    "從檔案匯入報告",
+                    "从文件导入报告",
+                ))
+                .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         text_field(ui, &mut self.smart_path, "Path to smartctl JSON", 300.0);
-                        if ghost_button(ui, "Open report").clicked() {
+                        if ghost_button(ui, self.locale.text("Open report", "開啟報告", "打开报告"))
+                            .clicked()
+                        {
                             match smart::read(std::path::Path::new(&self.smart_path)) {
                                 Ok(report) => {
                                     self.smart_source = "Imported file".into();
@@ -2834,15 +3066,29 @@ impl App {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                section_title(ui, "Recent Checks", Some("this session"));
+                section_title(
+                    ui,
+                    self.locale
+                        .text("Recent Checks", "近期測試紀錄", "近期测试记录"),
+                    Some(self.locale.text("this session", "本次工作階段", "本次会话")),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ghost_button(ui, "All Reports").clicked() {
+                    if ghost_button(ui, self.locale.text("All Reports", "全部報告", "全部报告"))
+                        .clicked()
+                    {
                         self.page = Page::Reports;
                     }
                 });
             });
             if records.is_empty() {
-                empty_note(ui, "No checks run for this component in this session.");
+                empty_note(
+                    ui,
+                    self.locale.text(
+                        "No checks run for this component in this session.",
+                        "本次工作階段尚未對此元件執行測試。",
+                        "本次会话尚未对此组件执行测试。",
+                    ),
+                );
             }
             for r in records {
                 ui.horizontal_wrapped(|ui| {

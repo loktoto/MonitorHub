@@ -21,7 +21,7 @@ Monitor Hub 是一款本機運行的輕量級 Rust 桌面應用，採用 Carbon 
 | Thermals | 依硬件分區之最高／最低／平均數值、最多四組感測器疊圖比較、持續高溫警報與 CSV 匯出 |
 | Stress Lab | 手動啟動 CPU、記憶體、隔離 GPU 運算、檔案 I/O 及綜合穩定性驗證 |
 | Frame analysis | 匯入相容的幀時間 CSV，分析平均 FPS、1% Low 與第 99 百分位幀時間 |
-| Reports | 匯出脫敏系統報告、測試紀錄 CSV 與同次測試對比 |
+| Reports & CLI | 完整支援 **繁體中文／简体中文／English** 介面、無介面 CLI 硬件稽核模式（`monitor-hub --export-system audit.json`）、脫敏系統報告、測試紀錄 CSV 與同次測試對比 |
 
 先下載對應系統的發布套件，或按 [建置指南](docs/DEVELOPMENT.md) 編譯。開啟 Overview 查看即時讀數；需要時再手動啟動短時間測試並保持監察，異常時按 `Esc` 立即停止。測試通過不等於硬件認證。
 
