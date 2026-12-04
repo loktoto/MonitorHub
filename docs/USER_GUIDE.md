@@ -2,6 +2,12 @@
 
 [Home](../README.md) · [Platform compatibility](COMPATIBILITY.md)
 
+## Display language
+
+Choose English, Traditional Chinese or Simplified Chinese under **Language** in the **View** menu. Monitor Hub saves the selection when you close the window normally. It applies to both layouts, workspace tabs, page names and subtitles, the View menu, toolbar, status indicators, keyboard help, and Quick Jump destinations. Quick Jump accepts the displayed Chinese page names and the existing English terms.
+
+Hardware and sensor names come from their providers. Detailed page controls, workload results, reports, and export formats use English. For Chinese text on Linux, install the regular Noto Sans CJK font collection in a system font directory. Monitor Hub uses the operating system's Chinese fonts on Windows and macOS.
+
 ## Monitor
 Open **Overview**. Use **Expand** or **Compact** to switch layouts. Compact groups pages into Monitor, Hardware, Stress, and Tools tabs; Expanded shows every page in the left sidebar. The sensor tree groups every temperature, fan, voltage, power, and clock reading strictly under its owning hardware subsystem (**CPU**, **GPU**, **Memory**, **Storage**, **Motherboard**, **Battery**, **Network**). Use **Copy Summary** or the View menu to copy hardware specs and live readings without serial numbers or file paths. Click **Reset statistics** to clear session min/max/average extremes.
 
@@ -13,7 +19,7 @@ Open **Overview**. Use **Expand** or **Compact** to switch layouts. Compact grou
 - **Board, Network, Bluetooth & Drivers**: View mainboard vendor/model/chipset, BIOS/UEFI, EDID attached displays with physical screen diagonal, audio devices, motherboard cooling sensors, physical network adapters with live RX/TX throughput and TCP reachability checks, Bluetooth status, and installed OS drivers.
 
 ## Thermals & Alerts
-Select any temperature sensor to inspect its recent history. Use **+ Compare sensors** to overlay up to three additional sensors on the same chart. Configure an advisory temperature alert (threshold, hold duration, severity) and adjust the sampling interval (`250 ms`–`5000 ms`).
+Select any temperature sensor to inspect its recent history. Use **+ Compare sensors** to overlay up to three additional sensors on the same chart. Configure an advisory temperature alert (threshold, hold duration, severity) and adjust the sampling interval (`250 ms`–`5000 ms`). Alert activation and recovery advance when the app receives a new telemetry snapshot. A gap in sampling resets the temperature streak.
 
 ## Stress Lab
 Start with a short, manually supervised CPU, Memory, GPU, File I/O, or Combined check. Configure threads, duration or pass count, and enable thermal auto-stop only after confirming live temperature readings. Stop anytime with **Stop Check** or `Esc`. Do not run stress checks unattended.
@@ -24,9 +30,9 @@ Use **Reports** to export text or JSON system reports and test results, compare 
 ## Troubleshooting
 | Symptom | Action |
 | --- | --- |
-| Per-core CPU temps missing on Windows | Standard Windows APIs expose motherboard ACPI zones rather than CPU die MSRs. Enable one of the read-only local sensor bridges on the CPU or Thermals page if you run a local telemetry provider. |
+| Per-core CPU temps missing on Windows | Standard Windows APIs expose motherboard ACPI zones. Enable one of the read-only local sensor bridges on the CPU or Thermals page if you run a local telemetry provider. Bridge readings appear under the provider's sensor labels. Logical CPU tiles show temperatures only when the platform supplies a topology mapping. |
 | GPU telemetry limited | Ensure current vendor graphics drivers are installed; native Hot Spot / RPM / voltage probes load automatically when supported by the installed driver. |
-| SMART attributes unavailable for SATA/USB | NVMe S.M.A.R.T. and drive temperatures are read automatically on Windows without admin rights. For additional SATA/USB attributes, install `smartmontools` or import a JSON report. |
+| SMART attributes unavailable for SATA/USB | Monitor Hub queries Windows for drive temperatures and NVMe S.M.A.R.T. using a read-only device handle. Results depend on the drive, driver and access permissions. For additional SATA/USB attributes, install `smartmontools` or import a JSON report. |
 | Test hangs or temperature rises | Click **Stop Check** or press `Esc`; follow normal hardware cooling safety practices. |
 
 [Report a reproducible problem](https://github.com/loktoto/MonitorHub/issues/new/choose).

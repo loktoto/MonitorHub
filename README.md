@@ -6,7 +6,7 @@
 
 A fast, local, MIT-licensed Rust desktop hardware monitor and diagnostic suite for Windows, macOS, and Linux.
 
-[![Release](https://img.shields.io/badge/Interface-Carbon%20Production-10b981)](docs/TESTING.md)
+[![Interface](https://img.shields.io/badge/Interface-Carbon-10b981)](docs/TESTING.md)
 [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 [![CI](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml)
 
@@ -63,7 +63,7 @@ Hardware coverage depends on OS, drivers, permissions, and physical sensors. Mis
 
 No account or cloud service is required. No stress check starts automatically.
 
-Download a published package from [GitHub Releases](https://github.com/loktoto/MonitorHub/releases), or build directly from source below.
+Check [GitHub Releases](https://github.com/loktoto/MonitorHub/releases) for published packages and their signing status. You can also build directly from source. For an in-development build, look for a `verified-preview-bundle` on the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml). GitHub Actions artifacts require a GitHub account and expire.
 Existing releases keep their original filenames. New builds use `monitor-hub` (`monitor-hub.exe` on Windows). Existing preferences are read if no Monitor Hub settings exist; the original settings file is left untouched.
 
 ### Build from source

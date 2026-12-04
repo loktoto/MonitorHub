@@ -113,7 +113,7 @@ pub struct Temperature {
     /// Provider key, so an unfamiliar sensor stays traceable.
     pub key: String,
     pub label: String,
-    /// Short neutral provenance tag (`SMC`, `ACPI`, `hwmon`, `NVML`, `NVAPI`, `NVMe`, `Sensor Bus`, `Local Feed`).
+    /// Short neutral provenance tag (`SMC`, `ACPI`, `hwmon`, `NVML`, `NVAPI`, `Windows Storage`, `Sensor Bus`, `Local Feed`).
     pub source: &'static str,
     pub domain: HardwareDomain,
     pub device: String,
@@ -237,6 +237,53 @@ const fn backend_label() -> &'static str {
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn init_nvml() -> Option<nvml_wrapper::Nvml> {
     nvml_wrapper::Nvml::init().ok()
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn match_nvapi_gpu<'a>(
+    nvapi_gpus: &'a [crate::sensors::nvapi::NvApiGpuInfo],
+    nvml_slots: &[(u32, u32)],
+    slot: (u32, u32),
+) -> Option<&'a crate::sensors::nvapi::NvApiGpuInfo> {
+    // NVAPI has no PCI domain in this identity. Reject collisions between
+    // domains and do not assume that the two APIs enumerate in the same order.
+    if nvml_slots
+        .iter()
+        .filter(|&&candidate| candidate == slot)
+        .count()
+        != 1
+    {
+        return None;
+    }
+    let mut candidates = nvapi_gpus
+        .iter()
+        .filter(|gpu| gpu.pci_bus == Some(slot.0) && gpu.pci_slot == Some(slot.1));
+    let gpu = candidates.next()?;
+    candidates.next().is_none().then_some(gpu)
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn match_nvml_adapter(
+    pci_id: u32,
+    nvml_ids: impl Iterator<Item = Option<u32>>,
+    adapters: impl Iterator<Item = (usize, u32, u32)>,
+) -> Option<usize> {
+    let vendor = pci_id & 0xffff;
+    let device = pci_id >> 16;
+    // A model ID can identify a card only when both inventories have one
+    // candidate. Missing PCI IDs could hide another instance of the same card.
+    if vendor != 0x10de
+        || device == 0
+        || nvml_ids
+            .filter(|id| id.is_none_or(|id| id == 0 || id == pci_id))
+            .count()
+            != 1
+    {
+        return None;
+    }
+    let mut candidates = adapters.filter(|&(_, v, d)| v == vendor && d == device);
+    let (index, _, _) = candidates.next()?;
+    candidates.next().is_none().then_some(index)
 }
 
 #[cfg(target_os = "macos")]
@@ -725,7 +772,7 @@ fn spawn_inner(
                 mac_gpu_sample = mac_gpu_sources();
                 medium_at = Some(batch_started);
             }
-            // Poll zero-admin Windows Storage IOCTL (NVMe temps + SMART health) every 5 s.
+            // Poll Windows storage temperature and available NVMe SMART data every 5 s.
             if sample_due(storage_health_at, batch_started, Duration::from_secs(5)) {
                 drive_health_cache = crate::sensors::win_storage::probe_all();
                 storage_health_at = Some(batch_started);
@@ -746,30 +793,32 @@ fn spawn_inner(
             let nvapi_gpus = nvapi.as_ref().map(|c| c.sample()).unwrap_or_default();
 
             #[cfg(any(target_os = "windows", target_os = "linux"))]
-            let mut nvml_matched_names: Vec<String> = Vec::new();
+            let mut matched_adapter_indices = Vec::new();
 
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             if let Some(nvml) = &nvml {
                 let driver_ver = nvml.sys_driver_version().unwrap_or_default();
                 if let Ok(count) = nvml.device_count() {
-                    for i in 0..count {
-                        if let Ok(device) = nvml.device_by_index(i) {
-                            let name = device.name().unwrap_or_else(|_| format!("NVIDIA GPU {i}"));
+                    let devices: Vec<_> = (0..count)
+                        .map(|i| {
+                            let device = nvml.device_by_index(i).ok()?;
                             let pci = device.pci_info().ok();
+                            Some((device, pci))
+                        })
+                        .collect();
+                    let nvml_slots: Vec<_> = devices
+                        .iter()
+                        .flatten()
+                        .filter_map(|(_, pci)| pci.as_ref().map(|p| (p.bus, p.device)))
+                        .collect();
+                    for (i, entry) in devices.iter().enumerate() {
+                        if let Some((device, pci)) = entry {
+                            let name = device.name().unwrap_or_else(|_| format!("NVIDIA GPU {i}"));
                             let pci_bus_id =
                                 pci.as_ref().map(|p| p.bus_id.clone()).unwrap_or_default();
-                            let nvapi_match = pci
-                                .as_ref()
-                                .and_then(|p| {
-                                    nvapi_gpus.iter().find(|n| {
-                                        n.pci_bus == Some(p.bus) && n.pci_slot == Some(p.device)
-                                    })
-                                })
-                                .or_else(|| {
-                                    (nvapi_gpus.len() == count as usize)
-                                        .then(|| nvapi_gpus.get(i as usize))
-                                        .flatten()
-                                });
+                            let nvapi_match = pci.as_ref().and_then(|p| {
+                                match_nvapi_gpu(&nvapi_gpus, &nvml_slots, (p.bus, p.device))
+                            });
 
                             let util = device.utilization_rates().ok();
                             let enc_util = device.encoder_utilization().ok().map(|u| u.utilization);
@@ -998,9 +1047,25 @@ fn spawn_inner(
                                 .map(|c| format!("{}.{}", c.major, c.minor))
                                 .unwrap_or_default();
 
-                            let matched_adapter = adapters
-                                .iter()
-                                .find(|a| !a.software && a.name.eq_ignore_ascii_case(&name));
+                            let matched_index = pci.as_ref().and_then(|pci| {
+                                match_nvml_adapter(
+                                    pci.pci_device_id,
+                                    devices.iter().map(|entry| {
+                                        entry.as_ref()?.1.as_ref().map(|p| p.pci_device_id)
+                                    }),
+                                    adapters.iter().enumerate().filter_map(|(index, adapter)| {
+                                        (!adapter.software).then_some((
+                                            index,
+                                            adapter.vendor_id,
+                                            adapter.device_id,
+                                        ))
+                                    }),
+                                )
+                            });
+                            let matched_adapter = matched_index.map(|index| {
+                                matched_adapter_indices.push(index);
+                                &adapters[index]
+                            });
                             #[cfg(target_os = "windows")]
                             let shared_memory_bytes = matched_adapter
                                 .and_then(|a| dxgi_adapter_details(&a.handle))
@@ -1056,12 +1121,10 @@ fn spawn_inner(
                                     "NVML device {i} · {load} · {temp_s} · {mem_s} · {clk_s} · {pwr_s} · {fan_s} · {drv_s}"
                                 ),
                             });
-                            nvml_matched_names.push(name.to_ascii_lowercase());
                             gpu_telemetry.push(GpuTelemetry {
                                 name,
                                 backend: matched_adapter
-                                    .map(|a| a.backend.clone())
-                                    .unwrap_or_else(|| backend_label().to_owned()),
+                                    .map_or_else(String::new, |a| a.backend.clone()),
                                 software: false,
                                 vendor_id: matched_adapter.map_or(0x10DE, |a| a.vendor_id),
                                 device_id: matched_adapter.map_or(0, |a| a.device_id),
@@ -1114,11 +1177,9 @@ fn spawn_inner(
             }
 
             // Include non-NVML adapters (AMD, Intel, Apple Silicon, software) in gpu_telemetry too!
-            for adapter in &adapters {
+            for (_index, adapter) in adapters.iter().enumerate() {
                 #[cfg(any(target_os = "windows", target_os = "linux"))]
-                if !adapter.software
-                    && nvml_matched_names.contains(&adapter.name.to_ascii_lowercase())
-                {
+                if matched_adapter_indices.contains(&_index) {
                     continue;
                 }
                 #[cfg(target_os = "windows")]
@@ -1146,7 +1207,7 @@ fn spawn_inner(
                 });
             }
 
-            // Push live storage drive temperatures (NVMe/SATA IOCTL) under HardwareDomain::Storage
+            // Publish disk temperatures from the Windows storage provider.
             for drive in &drive_health_cache {
                 let dname = if drive.model.is_empty() {
                     format!("PhysicalDrive{}", drive.device_index)
@@ -1157,7 +1218,7 @@ fn spawn_inner(
                     extra_temps.push(Sensor {
                         key: format!("storage:disk{}:temp", drive.device_index),
                         label: format!("{dname} · Temperature"),
-                        source: "NVMe",
+                        source: "Windows Storage",
                         domain: HardwareDomain::Storage,
                         device: dname.clone(),
                         value: Some(c),
@@ -1170,7 +1231,7 @@ fn spawn_inner(
                     extra_temps.push(Sensor {
                         key: format!("storage:disk{}:sensor{si}", drive.device_index),
                         label: format!("{dname} · {sname}"),
-                        source: "NVMe",
+                        source: "Windows Storage",
                         domain: HardwareDomain::Storage,
                         device: dname.clone(),
                         value: Some(*c),
@@ -1215,7 +1276,9 @@ fn spawn_inner(
                 )
             };
             let readings = sensors.as_mut().map(|reader| reader.readings());
-            let mut core_celsius = sensors
+            // Logical CPU tiles use only the platform reader's topology mapping.
+            // Provider-labelled thermal channels are published independently below.
+            let core_celsius = sensors
                 .as_ref()
                 .zip(readings.as_ref())
                 .map_or_else(Vec::new, |(reader, readings)| {
@@ -1331,32 +1394,6 @@ fn spawn_inner(
             }
             for sensor in extra_metrics {
                 metrics.push(track_metric(&mut metric_bounds, sensor));
-            }
-
-            // If platform reader did not map per-core temperatures directly, map numbered
-            // CPU core sensors from the local sensor bridge / SMC onto logical cores.
-            if core_celsius.is_empty() && !cores.is_empty() {
-                let core_sensors: Vec<Option<f32>> = temperatures
-                    .iter()
-                    .filter(|t| t.cpu_core && t.domain == HardwareDomain::Cpu)
-                    .map(|t| t.celsius)
-                    .collect();
-                if !core_sensors.is_empty() {
-                    let logical = cores.len();
-                    let physical = core_sensors.len();
-                    if physical == logical {
-                        core_celsius = core_sensors;
-                    } else if logical.is_multiple_of(physical) {
-                        let threads_per_core = logical / physical;
-                        let mut mapped = Vec::with_capacity(logical);
-                        for temp in &core_sensors {
-                            for _ in 0..threads_per_core {
-                                mapped.push(*temp);
-                            }
-                        }
-                        core_celsius = mapped;
-                    }
-                }
             }
 
             // Sort temperatures cleanly by HardwareDomain, then hot_spot/cpu_core, then key
@@ -1572,6 +1609,32 @@ fn observe(bounds: &mut Option<(f32, f32)>, value: f32) -> Range {
 mod tests {
     use super::*;
 
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn nvapi_telemetry_requires_independent_unique_pci_identity() {
+        use crate::sensors::nvapi::NvApiGpuInfo;
+
+        let gpu = |pci_bus, pci_slot, voltage_mv| NvApiGpuInfo {
+            pci_bus,
+            pci_slot,
+            voltage_mv: Some(voltage_mv),
+            ..Default::default()
+        };
+        let first = gpu(Some(1), Some(0), 800.0);
+        let second = gpu(Some(2), Some(0), 950.0);
+        let reversed = [second.clone(), first.clone()];
+        let slots = [(1, 0), (2, 0)];
+        assert_eq!(
+            match_nvapi_gpu(&reversed, &slots, slots[0]).and_then(|gpu| gpu.voltage_mv),
+            Some(800.0)
+        );
+
+        let missing = [gpu(Some(1), None, 800.0), second];
+        assert!(match_nvapi_gpu(&missing, &slots, slots[0]).is_none());
+        assert!(match_nvapi_gpu(&[first.clone(), first], &slots, slots[0]).is_none());
+        assert!(match_nvapi_gpu(&reversed, &[(1, 0), (1, 0)], slots[0]).is_none());
+    }
+
     #[test]
     #[ignore = "requires a hardware adapter and a working graphics driver"]
     fn discovered_hardware_adapter_opens_a_device() {
@@ -1738,5 +1801,38 @@ mod tests {
         );
         assert_eq!(r.len(), 4);
         assert!(r.iter().all(|v| v.detail.contains("ambiguous")));
+    }
+
+    #[test]
+    fn nvml_details_require_a_unique_pci_model_on_both_sides() {
+        let pci_id = 0x1e04_10de;
+        let nvml = [Some(pci_id), Some(0x2684_10de)];
+        let adapters = [(0, 0x10de, 0x2684), (1, 0x10de, 0x1e04)];
+        assert_eq!(
+            match_nvml_adapter(pci_id, nvml.into_iter(), adapters.into_iter()),
+            Some(1)
+        );
+        assert!(match_nvml_adapter(
+            pci_id,
+            [Some(pci_id), Some(pci_id)].into_iter(),
+            adapters.into_iter()
+        )
+        .is_none());
+        assert!(match_nvml_adapter(
+            pci_id,
+            [Some(pci_id), None].into_iter(),
+            adapters.into_iter()
+        )
+        .is_none());
+        assert!(match_nvml_adapter(
+            pci_id,
+            nvml.into_iter(),
+            [(0, 0x10de, 0x1e04), (1, 0x10de, 0x1e04)].into_iter()
+        )
+        .is_none());
+        assert!(
+            match_nvml_adapter(pci_id, nvml.into_iter(), [(1, 0x1002, 0x1e04)].into_iter())
+                .is_none()
+        );
     }
 }

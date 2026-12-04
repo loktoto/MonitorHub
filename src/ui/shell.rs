@@ -3,7 +3,7 @@
 use crate::ui::{kind_label, theme::*, widgets::*, Page, Workspace, STRESS_KINDS};
 use crate::App;
 use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Stroke, Vec2};
-use monitor_hub::{history::History, stress::Kind, telemetry::Snapshot};
+use monitor_hub::{history::History, settings::Locale, stress::Kind, telemetry::Snapshot};
 use std::time::Duration;
 
 pub const COMPACT_SIZE: [f32; 2] = [416.0, 650.0];
@@ -120,14 +120,14 @@ enum JumpTarget<'a> {
 }
 
 fn search_rank(text: &str, query: &str) -> Option<u8> {
-    let text = text.to_ascii_lowercase();
+    let text = text.to_lowercase();
     if text == query {
         Some(0)
     } else if text.starts_with(query) {
         Some(1)
     } else if text.contains(query) {
         Some(2)
-    } else if query.len() >= 3 && !query.contains(char::is_whitespace) {
+    } else if query.chars().nth(2).is_some() && !query.contains(char::is_whitespace) {
         let mut chars = text.chars();
         query
             .chars()
@@ -142,6 +142,7 @@ impl App {
     pub fn open_palette(&mut self) {
         self.show_palette = true;
         self.palette_focus = true;
+        self.palette_composing = false;
         self.palette_query.clear();
         self.palette_index = 0;
     }
@@ -328,11 +329,19 @@ impl App {
         }
         summary.push_str(&format!("Peak Temp: {peak_line}\nOS: {}", os_line.trim()));
         ctx.copy_text(summary);
-        self.message = "Copied rig summary to clipboard.".into();
+        self.message = self
+            .locale
+            .text(
+                "Copied rig summary to clipboard.",
+                "已將硬件摘要複製到剪貼簿。",
+                "已将硬件摘要复制到剪贴板。",
+            )
+            .into();
     }
 
     pub fn top_toolbar(&mut self, ctx: &egui::Context, s: &Snapshot) {
         let compact = self.compact_mode || ctx.screen_rect().width() < SECONDARY_NAV_MIN_WIDTH;
+        let locale = self.locale;
         let frame = egui::Frame::NONE
             .fill(PANEL)
             .inner_margin(egui::Margin::symmetric(
@@ -375,39 +384,80 @@ impl App {
                     if !compact {
                         let age = s.updated_at.map(|at| at.elapsed().as_secs_f32());
                         let (label, tone) = match age {
-                            Some(age) if s.ready && age >= self.stale_secs() => ("STALE", AMBER),
-                            Some(_) if s.ready => ("LIVE", GREEN),
-                            _ => ("WAITING", MUTED),
+                            Some(age) if s.ready && age >= self.stale_secs() => {
+                                (locale.text("STALE", "資料過時", "数据过时"), AMBER)
+                            }
+                            Some(_) if s.ready => (locale.text("LIVE", "即時", "实时"), GREEN),
+                            _ => (locale.text("WAITING", "等候中", "等待中"), MUTED),
                         };
                         pill(ui, label, tone);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.menu_button("View", |ui| {
-                            ui.checkbox(&mut self.show_widget, "Floating monitor (HUD)");
-                            ui.checkbox(&mut self.pro_density, "Dense overview");
+                        ui.menu_button(locale.text("View", "檢視", "视图"), |ui| {
+                            ui.checkbox(
+                                &mut self.show_widget,
+                                locale.text(
+                                    "Floating monitor (HUD)",
+                                    "浮動監控（HUD）",
+                                    "悬浮监控（HUD）",
+                                ),
+                            );
+                            ui.checkbox(
+                                &mut self.pro_density,
+                                locale.text("Dense overview", "密集總覽", "紧凑概览"),
+                            );
                             if !compact {
-                                ui.checkbox(&mut self.sidebar_open, "Show sidebar");
+                                ui.checkbox(
+                                    &mut self.sidebar_open,
+                                    locale.text("Show sidebar", "顯示側欄", "显示侧栏"),
+                                );
                             }
                             if ui
-                                .checkbox(&mut self.reduce_motion, "Reduce motion")
+                                .checkbox(
+                                    &mut self.reduce_motion,
+                                    locale.text("Reduce motion", "減少動畫", "减少动画"),
+                                )
                                 .changed()
                             {
                                 set_reduce_motion(ui.ctx(), self.reduce_motion);
                             }
-                            ui.separator();
-                            if ui.button("Copy rig summary").clicked() {
+                            if ui
+                                .button(locale.text(
+                                    "Copy rig summary",
+                                    "複製硬件摘要",
+                                    "复制硬件摘要",
+                                ))
+                                .clicked()
+                            {
                                 self.copy_rig_summary(ctx, s);
                                 ui.close_menu();
                             }
-                            if ui.button("Keyboard shortcuts").clicked() {
+                            if ui
+                                .button(locale.text(
+                                    "Keyboard shortcuts",
+                                    "鍵盤快捷鍵",
+                                    "键盘快捷键",
+                                ))
+                                .clicked()
+                            {
                                 self.show_help = true;
                                 ui.close_menu();
                             }
+                            ui.separator();
+                            ui.label(locale.text("Language", "語言", "语言"));
+                            for language in Locale::ALL {
+                                if ui
+                                    .selectable_value(&mut self.locale, language, language.name())
+                                    .clicked()
+                                {
+                                    ui.close_menu();
+                                }
+                            }
                         });
                         let mode = if self.compact_mode {
-                            "Expand"
+                            locale.text("Expand", "展開", "展开")
                         } else {
-                            "Compact"
+                            locale.text("Compact", "精簡", "紧凑")
                         };
                         if ghost_button(ui, mode).clicked() {
                             self.toggle_compact_mode(ctx);
@@ -416,22 +466,31 @@ impl App {
                             if ghost_button(
                                 ui,
                                 if self.show_widget {
-                                    "Hide HUD"
+                                    locale.text("Hide HUD", "隱藏 HUD", "隐藏 HUD")
                                 } else {
-                                    "Show HUD"
+                                    locale.text("Show HUD", "顯示 HUD", "显示 HUD")
                                 },
                             )
-                            .on_hover_text("Toggle the always-on-top floating monitor")
+                            .on_hover_text(locale.text(
+                                "Toggle the always-on-top floating monitor",
+                                "切換置頂浮動監控",
+                                "切换置顶悬浮监控",
+                            ))
                             .clicked()
                             {
                                 self.show_widget = !self.show_widget;
                             }
                             if ctx.screen_rect().width() >= 980.0
-                                && ghost_button(ui, "Copy Specs")
-                                    .on_hover_text(
-                                        "Copy concise hardware & thermal summary to clipboard",
-                                    )
-                                    .clicked()
+                                && ghost_button(
+                                    ui,
+                                    locale.text("Copy Specs", "複製規格", "复制规格"),
+                                )
+                                .on_hover_text(locale.text(
+                                    "Copy concise hardware & thermal summary to clipboard",
+                                    "將硬件及溫度摘要複製到剪貼簿",
+                                    "将硬件和温度摘要复制到剪贴板",
+                                ))
+                                .clicked()
                             {
                                 self.copy_rig_summary(ctx, s);
                             }
@@ -439,7 +498,10 @@ impl App {
                                 segmented(
                                     ui,
                                     &mut self.pro_density,
-                                    &[(false, "Standard"), (true, "Dense")],
+                                    &[
+                                        (false, locale.text("Standard", "標準", "标准")),
+                                        (true, locale.text("Dense", "密集", "紧凑")),
+                                    ],
                                 );
                             }
                         }
@@ -447,10 +509,13 @@ impl App {
                             if ctx.screen_rect().width() < 395.0 {
                                 JUMP_SHORTCUT.to_owned()
                             } else {
-                                "Search".to_owned()
+                                locale.text("Search", "搜尋", "搜索").to_owned()
                             }
                         } else {
-                            format!("Search hardware…   {JUMP_SHORTCUT}")
+                            format!(
+                                "{}   {JUMP_SHORTCUT}",
+                                locale.text("Search hardware…", "搜尋硬件…", "搜索硬件…")
+                            )
                         };
                         if ui
                             .add(
@@ -460,7 +525,12 @@ impl App {
                                     .corner_radius(8.0),
                             )
                             .on_hover_text(format!(
-                                "Search pages, sensors and checks ({JUMP_SHORTCUT})"
+                                "{} ({JUMP_SHORTCUT})",
+                                locale.text(
+                                    "Search pages, sensors and checks",
+                                    "搜尋頁面、感測器及測試",
+                                    "搜索页面、传感器和测试"
+                                )
                             ))
                             .clicked()
                         {
@@ -498,6 +568,7 @@ impl App {
         {
             return;
         }
+        let locale = self.locale;
         let frame = egui::Frame::NONE
             .fill(RAIL)
             .inner_margin(egui::Margin::symmetric(10, 8));
@@ -534,10 +605,14 @@ impl App {
                             ui.horizontal(|ui| {
                                 mono_badge(ui, backend, CYAN);
                                 ui.label(
-                                    RichText::new(format!("{} GPU(s)", s.adapters.len()))
-                                        .monospace()
-                                        .size(10.0)
-                                        .color(MUTED),
+                                    RichText::new(format!(
+                                        "{} {}",
+                                        s.adapters.len(),
+                                        locale.text("GPU(s)", "張 GPU", "张 GPU")
+                                    ))
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(MUTED),
                                 );
                             });
                         });
@@ -551,7 +626,7 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.add_space(5.0);
                                 ui.label(
-                                    RichText::new(ws.label().to_uppercase())
+                                    RichText::new(ws.localized_label(locale).to_uppercase())
                                         .monospace()
                                         .size(TYPE_OVERLINE)
                                         .strong()
@@ -560,7 +635,7 @@ impl App {
                             });
                             ui.add_space(3.0);
                             for &page in ws.pages() {
-                                if channel_item(ui, self.page == page, page).clicked() {
+                                if channel_item(ui, self.page == page, page, locale).clicked() {
                                     self.page = page;
                                 }
                             }
@@ -571,6 +646,7 @@ impl App {
 
     /// Recessed optical workspace dock for Compact / narrow windows.
     pub fn workspace_tabs(&mut self, ui: &mut egui::Ui) {
+        let locale = self.locale;
         let dock_frame = egui::Frame::NONE
             .fill(INPUT)
             .stroke(Stroke::new(1.0_f32, BORDER))
@@ -580,6 +656,7 @@ impl App {
             ui.columns(4, |columns| {
                 for (ws, ui) in Workspace::ALL.into_iter().zip(columns) {
                     let active = self.page.workspace() == ws;
+                    let workspace_label = ws.localized_label(locale);
                     let (rect, response) = ui.allocate_exact_size(
                         Vec2::new(ui.available_width(), 25.0),
                         egui::Sense::click(),
@@ -589,7 +666,7 @@ impl App {
                             egui::WidgetType::SelectableLabel,
                             true,
                             active,
-                            ws.label(),
+                            workspace_label,
                         )
                     });
                     let painter = ui.painter();
@@ -615,7 +692,11 @@ impl App {
                     }
                     let show_icon = rect.width() >= 76.0;
                     let font = egui::FontId::proportional(11.0);
-                    let label = painter.layout_no_wrap(ws.short_label().into(), font, color);
+                    let label = painter.layout_no_wrap(
+                        ws.localized_short_label(locale).into(),
+                        font,
+                        color,
+                    );
                     if show_icon {
                         let start = rect.center().x - (label.size().x + 20.0) / 2.0;
                         draw_workspace_icon(
@@ -634,7 +715,7 @@ impl App {
                     }
                     if response
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(ws.label())
+                        .on_hover_text(workspace_label)
                         .clicked()
                         && !active
                     {
@@ -647,6 +728,7 @@ impl App {
 
     /// 1-click horizontal sub-page pill strip for multi-page workspaces in Compact Mode.
     pub fn subpage_ribbon(&mut self, ui: &mut egui::Ui) {
+        let locale = self.locale;
         let pages = self.page.workspace().pages();
         if pages.len() <= 2 {
             return;
@@ -660,11 +742,9 @@ impl App {
                     for &p in pages {
                         let active = self.page == p;
                         let btn = egui::Button::new(
-                            RichText::new(p.pill_label()).size(11.0).color(if active {
-                                ACCENT
-                            } else {
-                                TEXT_DIM
-                            }),
+                            RichText::new(p.localized(locale).pill_label)
+                                .size(11.0)
+                                .color(if active { ACCENT } else { TEXT_DIM }),
                         )
                         .fill(if active { ACCENT_SOFT } else { INPUT })
                         .stroke(Stroke::new(
@@ -680,7 +760,7 @@ impl App {
                         if ui
                             .add(btn)
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(p.nav_label())
+                            .on_hover_text(p.localized(locale).nav_label)
                             .clicked()
                             && !active
                         {
@@ -692,6 +772,7 @@ impl App {
     }
 
     pub fn status_bar(&mut self, ctx: &egui::Context, s: &Snapshot, running: bool) {
+        let locale = self.locale;
         let frame = egui::Frame::NONE
             .fill(PANEL)
             .inner_margin(egui::Margin::symmetric(12, 4));
@@ -732,19 +813,34 @@ impl App {
                         }
                     }
                     if self.alert.active_since().is_some() {
-                        pill(ui, "TEMP ALERT", RED);
+                        pill(ui, locale.text("TEMP ALERT", "溫度警報", "温度警报"), RED);
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         let (tone, status) = match s.updated_at.filter(|_| s.ready) {
                             Some(at) if at.elapsed().as_secs_f32() >= self.stale_secs() => (
                                 AMBER,
-                                format!("Stale · {:.0}s ago", at.elapsed().as_secs_f32()),
+                                format!(
+                                    "{} · {:.0}{}",
+                                    locale.text("Stale", "資料過時", "数据过时"),
+                                    at.elapsed().as_secs_f32(),
+                                    locale.text("s ago", " 秒前", " 秒前")
+                                ),
                             ),
                             Some(at) => (
                                 GREEN,
-                                format!("Live · {:.1}s ago", at.elapsed().as_secs_f32()),
+                                format!(
+                                    "{} · {:.1}{}",
+                                    locale.text("Live", "即時", "实时"),
+                                    at.elapsed().as_secs_f32(),
+                                    locale.text("s ago", " 秒前", " 秒前")
+                                ),
                             ),
-                            None => (MUTED, "Waiting for readings…".into()),
+                            None => (
+                                MUTED,
+                                locale
+                                    .text("Waiting for readings…", "等候讀數…", "等待读数…")
+                                    .into(),
+                            ),
                         };
                         let (dot, _) =
                             ui.allocate_exact_size(Vec2::splat(7.0), egui::Sense::hover());
@@ -775,7 +871,27 @@ impl App {
         if !self.show_palette {
             return;
         }
+        let locale = self.locale;
         let (up, down, enter) = ctx.input_mut(|input| {
+            let mut reserve_keys = self.palette_composing;
+            for event in &input.events {
+                match event {
+                    egui::Event::Ime(egui::ImeEvent::Preedit(text)) => {
+                        self.palette_composing = !text.is_empty();
+                        reserve_keys |= self.palette_composing;
+                    }
+                    egui::Event::Ime(egui::ImeEvent::Commit(_)) => {
+                        self.palette_composing = false;
+                        reserve_keys = true;
+                    }
+                    egui::Event::Ime(egui::ImeEvent::Disabled) => self.palette_composing = false,
+                    _ => {}
+                }
+            }
+            // An IME candidate selected with Enter may commit on the same frame.
+            if reserve_keys {
+                return (false, false, false);
+            }
             (
                 input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
                 input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
@@ -801,7 +917,11 @@ impl App {
                 let edit = text_field(
                     ui,
                     &mut self.palette_query,
-                    "Search pages, sensors, checks or processes…",
+                    locale.text(
+                        "Search pages, sensors, checks or processes…",
+                        "搜尋頁面、感測器、測試或程序…",
+                        "搜索页面、传感器、测试或进程…",
+                    ),
                     ui.available_width(),
                 );
                 if self.palette_focus {
@@ -813,14 +933,17 @@ impl App {
                 }
                 ui.add_space(8.0);
 
-                let q = self.palette_query.trim().to_ascii_lowercase();
+                let q = self.palette_query.trim().to_lowercase();
                 let mut results = Vec::new();
                 for page in Page::ALL {
+                    let localized = page.localized(locale);
                     let rank = [
                         page.nav_label(),
                         page.label(),
                         page.title(),
                         page.keywords(),
+                        localized.nav_label,
+                        localized.pill_label,
                     ]
                     .into_iter()
                     .filter_map(|name| search_rank(name, &q))
@@ -829,15 +952,28 @@ impl App {
                         results.push((
                             rank,
                             JumpTarget::Page(page),
-                            format!("{} · {}", page.nav_label(), page.workspace().label()),
+                            format!(
+                                "{} · {}",
+                                localized.nav_label,
+                                page.workspace().localized_label(locale)
+                            ),
                         ));
                     }
                 }
-                if let Some(rank) = search_rank("copy rig summary specs clipboard", &q) {
+                let copy_label = locale.text(
+                    "Copy Rig Summary · Clipboard",
+                    "複製硬件摘要 · 剪貼簿",
+                    "复制硬件摘要 · 剪贴板",
+                );
+                let copy_rank = ["copy rig summary specs clipboard", copy_label]
+                    .into_iter()
+                    .filter_map(|name| search_rank(name, &q))
+                    .min();
+                if let Some(rank) = copy_rank {
                     results.push((
                         rank.saturating_add(1),
                         JumpTarget::CopySummary,
-                        "Copy Rig Summary · Clipboard".into(),
+                        copy_label.into(),
                     ));
                 }
                 if !q.is_empty() {
@@ -856,12 +992,35 @@ impl App {
                     }
                     for (kind, label, _) in STRESS_KINDS {
                         let match_text = format!("{label} check");
-                        if let Some(rank) = search_rank(&match_text, &q) {
-                            results.push((
-                                rank,
-                                JumpTarget::Stress(kind),
-                                format!("{} check · Stress Lab", kind_label(kind)),
-                            ));
+                        let local_label = match kind {
+                            Kind::Cpu => {
+                                locale.text(kind_label(kind), "CPU 運算測試", "CPU 计算测试")
+                            }
+                            Kind::Gpu => locale.text(kind_label(kind), "GPU 測試", "GPU 测试"),
+                            Kind::Memory => locale.text(kind_label(kind), "記憶體測試", "内存测试"),
+                            Kind::Disk => {
+                                locale.text(kind_label(kind), "檔案讀寫測試", "文件读写测试")
+                            }
+                            Kind::Combined => locale.text(
+                                kind_label(kind),
+                                "CPU 與記憶體組合測試",
+                                "CPU 与内存组合测试",
+                            ),
+                        };
+                        let rank = [match_text.as_str(), local_label]
+                            .into_iter()
+                            .filter_map(|name| search_rank(name, &q))
+                            .min();
+                        if let Some(rank) = rank {
+                            let result = if locale == Locale::English {
+                                format!("{local_label} check · Stress Lab")
+                            } else {
+                                format!(
+                                    "{local_label} · {}",
+                                    Workspace::Stress.localized_label(locale)
+                                )
+                            };
+                            results.push((rank, JumpTarget::Stress(kind), result));
                         }
                     }
                     for process in &s.processes {
@@ -877,7 +1036,10 @@ impl App {
                 results.sort_by(|a, b| (a.0, &a.2).cmp(&(b.0, &b.2)));
                 results.truncate(50);
                 if results.is_empty() {
-                    empty_note(ui, "No matches.");
+                    empty_note(
+                        ui,
+                        locale.text("No matches.", "找不到結果。", "找不到结果。"),
+                    );
                 }
                 self.palette_index = self.palette_index.min(results.len().saturating_sub(1));
                 if up {
@@ -935,9 +1097,13 @@ impl App {
                     });
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Up/Down to select · Enter to open · Esc to close")
-                        .size(10.0)
-                        .color(MUTED),
+                    RichText::new(locale.text(
+                        "Up/Down to select · Enter to open · Esc to close",
+                        "↑/↓ 選擇 · Enter 開啟 · Esc 關閉",
+                        "↑/↓ 选择 · Enter 打开 · Esc 关闭",
+                    ))
+                    .size(10.0)
+                    .color(MUTED),
                 );
             });
         if modal.should_close() {
@@ -950,6 +1116,7 @@ impl App {
         if !self.show_help {
             return;
         }
+        let locale = self.locale;
         let frame = egui::Frame::NONE
             .fill(PANEL)
             .stroke(Stroke::new(1.0_f32, BORDER))
@@ -961,9 +1128,9 @@ impl App {
             .show(ctx, |ui| {
                 ui.set_width((ctx.screen_rect().width() - 72.0).clamp(220.0, 450.0));
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Keyboard Shortcuts").size(14.5).strong().color(TEXT));
+                    ui.label(RichText::new(locale.text("Keyboard Shortcuts", "鍵盤快捷鍵", "键盘快捷键")).size(14.5).strong().color(TEXT));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ghost_button(ui, "Close").clicked() {
+                        if ghost_button(ui, locale.text("Close", "關閉", "关闭")).clicked() {
                             self.show_help = false;
                         }
                     });
@@ -972,11 +1139,11 @@ impl App {
                 page_rule(ui);
                 ui.add_space(10.0);
                 let rows = [
-                    ("Ctrl/Cmd K", "Open Quick Jump command palette"),
-                    ("Ctrl/Cmd 1-9", "Overview, CPU, GPU, Memory, Storage, Thermals, Details, Processes, Reports"),
-                    ("Ctrl/Cmd Shift 1-6", "Board, Drivers, Network, Bluetooth, Frames, Stress Lab"),
-                    ("Esc", "Stop running check, or close overlay"),
-                    ("?  /  F1", "Toggle shortcuts help"),
+                    ("Ctrl/Cmd K", locale.text("Open Quick Jump command palette", "開啟快速搜尋", "打开快速搜索")),
+                    ("Ctrl/Cmd 1-9", locale.text("Overview, CPU, GPU, Memory, Storage, Thermals, Details, Processes, Reports", "總覽、CPU、GPU、記憶體、儲存、溫度、規格、程序、報告", "概览、CPU、GPU、内存、存储、温度、规格、进程、报告")),
+                    ("Ctrl/Cmd Shift 1-6", locale.text("Board, Drivers, Network, Bluetooth, Frames, Stress Lab", "主機板、驅動、網絡、藍牙、影格、壓測", "主板、驱动、网络、蓝牙、帧时间、压测")),
+                    ("Esc", locale.text("Stop running check, or close overlay", "停止目前測試或關閉彈出視窗", "停止当前测试或关闭弹窗")),
+                    ("?  /  F1", locale.text("Toggle shortcuts help", "開啟或關閉快捷鍵說明", "打开或关闭快捷键帮助")),
                 ];
                 egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() - 160.0).max(135.0)).show(ui, |ui| {
                 egui::Grid::new("help_grid")
@@ -990,7 +1157,7 @@ impl App {
                             ui.end_row();
                         }
                     });
-                ui.collapsing("Inter font license", |ui| { ui.small(include_str!("../../assets/inter/OFL.txt")); });
+                ui.collapsing(locale.text("Inter font license", "Inter 字型授權條款", "Inter 字体许可证"), |ui| { ui.small(include_str!("../../assets/inter/OFL.txt")); });
                 });
             });
         if modal.should_close() {
@@ -999,16 +1166,12 @@ impl App {
     }
 }
 
-fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
+fn channel_item(ui: &mut egui::Ui, active: bool, page: Page, locale: Locale) -> egui::Response {
+    let label = page.localized(locale).nav_label;
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 29.0), egui::Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::SelectableLabel,
-            true,
-            active,
-            page.nav_label(),
-        )
+        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, active, label)
     });
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
@@ -1059,7 +1222,7 @@ fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
         p.text(
             rect.left_center() + Vec2::new(31.0, 0.0),
             egui::Align2::LEFT_CENTER,
-            page.nav_label(),
+            label,
             egui::FontId::proportional(12.0),
             text_c,
         );
@@ -1068,7 +1231,7 @@ fn channel_item(ui: &mut egui::Ui, active: bool, page: Page) -> egui::Response {
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(format!(
             "{} · {}{}",
-            page.nav_label(),
+            label,
             if cfg!(target_os = "macos") {
                 "⌘"
             } else {

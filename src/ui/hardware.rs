@@ -5,10 +5,8 @@ use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
 use monitor_hub::{
-    diskbench, netcheck,
-    sensors::win_storage::DriveLiveHealth,
-    smart,
-    specs::{self, DriveSpec, SystemSpecs},
+    diskbench, netcheck, smart,
+    specs::{self, SystemSpecs},
     stress::Kind,
     telemetry::{GpuTelemetry, HardwareDomain, Snapshot},
 };
@@ -54,46 +52,91 @@ fn format_hours_with_days(hours: u64) -> String {
     }
 }
 
-fn match_live_health<'a>(
-    drive: &'a DriveSpec,
-    live: &'a [DriveLiveHealth],
-) -> Option<&'a DriveLiveHealth> {
-    if let Some(idx) = drive.device_index {
-        if let Some(found) = live.iter().find(|h| h.device_index == idx) {
-            return Some(found);
-        }
-    }
-    if !drive.serial.is_empty() {
-        let sn = drive.serial.trim();
-        if let Some(found) = live
-            .iter()
-            .find(|h| !h.serial.is_empty() && h.serial.trim().eq_ignore_ascii_case(sn))
-        {
-            return Some(found);
-        }
-    }
-    if !drive.model.is_empty() {
-        let mdl = drive.model.trim().to_ascii_lowercase();
-        if let Some(found) = live.iter().find(|h| {
-            let hm = h.model.trim().to_ascii_lowercase();
-            !hm.is_empty() && (hm == mdl || mdl.contains(&hm) || hm.contains(&mdl))
-        }) {
-            return Some(found);
-        }
-    }
-    drive.health.as_ref()
-}
-
 fn match_graphics_spec<'a>(
     gpu: &GpuTelemetry,
+    inventory: &[GpuTelemetry],
     specs: Option<&'a SystemSpecs>,
 ) -> Option<&'a specs::GraphicsSpec> {
-    let sp = specs?;
-    let name_l = gpu.name.to_ascii_lowercase();
-    sp.graphics.iter().find(|g| {
-        let gn = g.name.to_ascii_lowercase();
-        gn == name_l || gn.contains(&name_l) || name_l.contains(&gn)
-    })
+    let graphics = &specs?.graphics;
+    let pci = parse_graphics_address(&gpu.pci_bus_id);
+    if let Some(address) = pci {
+        let mut matches = graphics
+            .iter()
+            .filter(|spec| parse_graphics_address(&spec.pci) == Some(address));
+        if let Some(spec) = matches.next() {
+            return matches.next().is_none().then_some(spec);
+        }
+    }
+
+    let name = gpu.name.trim();
+    if name.is_empty()
+        || inventory
+            .iter()
+            .filter(|device| device.name.trim().eq_ignore_ascii_case(name))
+            .count()
+            != 1
+    {
+        return None;
+    }
+    let mut matches = graphics.iter().filter(|spec| {
+        spec.name.trim().eq_ignore_ascii_case(name)
+            && (pci.is_none() || parse_graphics_address(&spec.pci).is_none())
+    });
+    let spec = matches.next()?;
+    matches.next().is_none().then_some(spec)
+}
+
+fn parse_graphics_address(value: &str) -> Option<(u16, u8, u8, u8)> {
+    let (domain, rest) = value.trim().split_once(':')?;
+    let (bus, rest) = rest.split_once(':')?;
+    let (device, function) = rest.split_once('.')?;
+    Some((
+        u16::from_str_radix(domain, 16).ok()?,
+        u8::from_str_radix(bus, 16).ok()?,
+        u8::from_str_radix(device, 16).ok()?,
+        u8::from_str_radix(function, 16).ok()?,
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn graphics_spec_uses_exact_pci_or_an_unambiguous_model_name() {
+    fn matching<'a>(gpu: &GpuTelemetry, sp: &'a SystemSpecs) -> Option<&'a specs::GraphicsSpec> {
+        match_graphics_spec(gpu, std::slice::from_ref(gpu), Some(sp))
+    }
+
+    let mut gpu = GpuTelemetry {
+        name: "NVIDIA GeForce RTX 4060".into(),
+        ..Default::default()
+    };
+    let variant = specs::GraphicsSpec {
+        name: "NVIDIA GeForce RTX 4060 Ti".into(),
+        pci: "0000:02:00.0".into(),
+        ..Default::default()
+    };
+    let correct = specs::GraphicsSpec {
+        name: gpu.name.clone(),
+        pci: "0000:01:00.0".into(),
+        ..Default::default()
+    };
+    let mut sp = SystemSpecs {
+        graphics: vec![variant, correct.clone()],
+        ..Default::default()
+    };
+    assert_eq!(matching(&gpu, &sp).unwrap().name, correct.name);
+    sp.graphics.pop();
+    assert!(matching(&gpu, &sp).is_none());
+
+    // NVML pads the domain with eight digits; sysfs commonly uses four.
+    gpu.pci_bus_id = "00000000:02:00.0".into();
+    assert_eq!(matching(&gpu, &sp).unwrap().pci, "0000:02:00.0");
+    sp.graphics = vec![correct.clone()];
+    assert!(matching(&gpu, &sp).is_none());
+
+    gpu.pci_bus_id.clear();
+    assert!(match_graphics_spec(&gpu, &[gpu.clone(), gpu.clone()], Some(&sp)).is_none());
+    sp.graphics.push(correct);
+    assert!(matching(&gpu, &sp).is_none());
 }
 
 impl App {
@@ -634,7 +677,7 @@ impl App {
     ) {
         if !snapshot.gpu_telemetry.is_empty() {
             for (idx, gpu) in snapshot.gpu_telemetry.iter().enumerate() {
-                let os_spec = match_graphics_spec(gpu, specs);
+                let os_spec = match_graphics_spec(gpu, &snapshot.gpu_telemetry, specs);
                 glass_card(ui, |ui| {
                     ui.set_width(ui.available_width());
                     // Header row
@@ -1579,7 +1622,7 @@ impl App {
             section_title(
                 ui,
                 "Physical Drives, NAND Flash & Live S.M.A.R.T.",
-                Some("Brand, flash type (SLC/MLC/TLC/QLC), controller, live temperature & health"),
+                (!narrow).then_some("Brand, flash type, controller, live temperature & health"),
             );
             ui.add_space(8.0);
             if let Some(sp) = specs {
@@ -1587,7 +1630,7 @@ impl App {
                     empty_note(ui, "No physical drive records reported by the OS.");
                 }
                 for (idx, drive) in sp.drives.iter().enumerate() {
-                    let live = match_live_health(drive, &snapshot.drive_health);
+                    let live = drive.matching_live_health(&snapshot.drive_health);
                     let f = egui::Frame::NONE
                         .fill(INPUT)
                         .stroke(Stroke::new(1.0_f32, BORDER))
@@ -1617,30 +1660,26 @@ impl App {
                             for vol in &drive.volumes {
                                 mono_badge(ui, vol, GREEN);
                             }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if let Some(pct) = live.and_then(|h| h.health_percent()) {
-                                        let col = if pct >= 80 {
-                                            GREEN
-                                        } else if pct >= 40 {
-                                            AMBER
-                                        } else {
-                                            RED
-                                        };
-                                        chip(ui, &format!("{pct}% HEALTH"), col);
-                                    } else if !drive.smart.is_empty() {
-                                        chip(
-                                            ui,
-                                            &drive.smart.to_uppercase(),
-                                            smart_color(&drive.smart),
-                                        );
-                                    }
-                                    if let Some(temp) = live.and_then(|h| h.temperature_c) {
-                                        chip(ui, &format!("{temp:.1} °C"), temperature_color(temp));
-                                    }
-                                },
-                            );
+                            if let Some(temp) = live.and_then(|h| h.temperature_c) {
+                                chip(ui, &format!("{temp:.1} °C"), temperature_color(temp));
+                            }
+                            if let Some(pct) = live.and_then(|h| h.health_percent()) {
+                                let col = if pct >= 80 {
+                                    GREEN
+                                } else if pct >= 40 {
+                                    AMBER
+                                } else {
+                                    RED
+                                };
+                                chip(ui, &format!("{pct}% HEALTH"), col);
+                            } else if let Some(status) = drive
+                                .smart
+                                .split(" · ")
+                                .next()
+                                .filter(|status| !status.is_empty())
+                            {
+                                chip(ui, &status.to_uppercase(), smart_color(status));
+                            }
                         });
 
                         // Flash Architecture & Hardware Specs grid
@@ -1692,6 +1731,21 @@ impl App {
 
                         // Live SMART / NVMe Health rows
                         let mut smart_rows = Vec::new();
+                        if live.and_then(|h| h.temperature_c).is_none() {
+                            let temperature = drive
+                                .inventory_temperature_c
+                                .or_else(|| drive.health.as_ref().and_then(|h| h.temperature_c));
+                            if let Some(temperature) = temperature {
+                                spec_row(
+                                    &mut smart_rows,
+                                    "Inventory temperature",
+                                    format!("{temperature:.1} °C"),
+                                );
+                            }
+                        }
+                        if let Some((_, counters)) = drive.smart.split_once(" · ") {
+                            spec_row(&mut smart_rows, "Inventory health counters", counters);
+                        }
                         if let Some(h) = live {
                             if let Some(temp) = h.temperature_c {
                                 let mut t = format!("{temp:.1} °C");
@@ -2484,7 +2538,7 @@ impl App {
         }
         let mut drive_rows = Vec::new();
         for (i, d) in specs.drives.iter().enumerate() {
-            let live = match_live_health(d, &s.drive_health);
+            let live = d.matching_live_health(&s.drive_health);
             let mut parts = Vec::new();
             if !d.brand.is_empty() {
                 parts.push(d.brand.clone());

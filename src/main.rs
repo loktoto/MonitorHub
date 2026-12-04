@@ -18,7 +18,7 @@ use monitor_hub::{
     logging::Recorder,
     netcheck::State as NetworkCheckState,
     report::Format,
-    settings::{OverviewOpen, Settings},
+    settings::{Locale, OverviewOpen, Settings},
     smart::SmartReport,
     specs::{self, SystemSpecs},
     stress::{
@@ -176,12 +176,14 @@ fn run_mode_key(mode: RunMode) -> &'static str {
 
 pub(crate) struct App {
     pub page: Page,
+    pub locale: Locale,
     pub compact_mode: bool,
     pub expanded_size: [f32; 2],
     pub sidebar_open: bool,
     pub pro_density: bool,
     pub show_palette: bool,
     pub palette_focus: bool,
+    pub palette_composing: bool,
     pub palette_query: String,
     pub palette_index: usize,
     pub sensor_filter: String,
@@ -342,6 +344,7 @@ impl App {
         let start_page = initial_page(&settings);
         Self {
             page: start_page,
+            locale: settings.locale,
             compact_mode,
             expanded_size: expanded_window_size(
                 [settings.window_width, settings.window_height],
@@ -351,6 +354,7 @@ impl App {
             pro_density: settings.pro_density,
             show_palette: false,
             palette_focus: false,
+            palette_composing: false,
             palette_query: String::new(),
             palette_index: 0,
             sensor_filter: String::new(),
@@ -487,6 +491,7 @@ impl App {
     fn persist_settings(&mut self) {
         let settings = Settings {
             page: self.page.label().to_owned(),
+            locale: self.locale,
             compact_mode: self.compact_mode,
             window_width: self.expanded_size[0],
             window_height: self.expanded_size[1],
@@ -656,9 +661,13 @@ impl App {
             hold: Duration::from_secs(self.alert_hold_secs),
             severity: self.alert_severity,
         };
-        let advisory_temperature = fresh_until
-            .and_then(|_| snapshot.advisory_temperature(&self.alert_sensor_key, hottest));
-        if self.alert.observe(advisory_temperature, now, rule) {
+        let advisory_temperature = snapshot.advisory_temperature(&self.alert_sensor_key, hottest);
+        if self.alert.observe(
+            snapshot.updated_at.filter(|_| fresh_until.is_some()),
+            advisory_temperature,
+            rule,
+            fresh_for,
+        ) {
             let source = snapshot
                 .temperatures
                 .iter()
@@ -672,13 +681,8 @@ impl App {
             );
         }
         if let Some(stale_at) = fresh_until {
-            // Wake once to show STALE if sampling stalls, or earlier if the
-            // current temperature streak is due to change the alert.
-            let deadline = self
-                .alert
-                .next_transition(rule)
-                .map_or(stale_at, |alert_at| stale_at.min(alert_at));
-            ctx.request_repaint_after(deadline.saturating_duration_since(Instant::now()));
+            // Wake once to show STALE if sampling stalls.
+            ctx.request_repaint_after(stale_at.saturating_duration_since(Instant::now()));
         }
 
         // Global shortcuts: Ctrl/Cmd+K quick jump, Ctrl/Cmd+1..9 & Shift+1..6, ?/F1, Esc.
@@ -796,6 +800,7 @@ impl App {
         };
 
         let inline_nav = narrow || !self.sidebar_open;
+        let locale = self.locale;
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
             if inline_nav {
                 self.workspace_tabs(ui);
@@ -807,7 +812,7 @@ impl App {
             }
             ui.horizontal(|ui| {
                 ui.heading(
-                    RichText::new(self.page.title())
+                    RichText::new(self.page.localized(locale).title)
                         .size(if narrow { 19.5 } else { TYPE_TITLE })
                         .strong()
                         .color(TEXT),
@@ -820,13 +825,17 @@ impl App {
                         } else {
                             pages[0]
                         };
-                        if ghost_button(ui, other.nav_label()).clicked() {
+                        if ghost_button(ui, other.localized(locale).nav_label).clicked() {
                             self.page = other;
                         }
                     }
                     if self.page == Page::Overview
                         && !inline_nav
-                        && ghost_button(ui, "Open Stress Lab").clicked()
+                        && ghost_button(
+                            ui,
+                            locale.text("Open Stress Lab", "開啟壓力測試", "打开压力测试"),
+                        )
+                        .clicked()
                     {
                         self.page = Page::Tests;
                     }
@@ -836,22 +845,22 @@ impl App {
                     ) {
                         let ready = self.specs.lock().is_ok_and(|s| s.is_some());
                         let refreshed = self.specs_refreshed.load(Ordering::Relaxed);
-                        let label = if !ready {
-                            "WAITING"
+                        let (label, color) = if !ready {
+                            (locale.text("WAITING", "等候中", "等待中"), MUTED)
                         } else if !refreshed {
-                            "CACHED"
+                            (locale.text("CACHED", "快取資料", "缓存数据"), AMBER)
                         } else if self.page == Page::Bluetooth {
-                            "SNAPSHOT"
+                            (locale.text("SNAPSHOT", "狀態快照", "状态快照"), MUTED)
                         } else {
-                            "AT START"
+                            (locale.text("AT START", "啟動時", "启动时"), MUTED)
                         };
-                        pill(ui, label, if label == "CACHED" { AMBER } else { MUTED });
+                        pill(ui, label, color);
                     }
                 });
             });
             if !narrow {
                 ui.label(
-                    RichText::new(self.page.subtitle())
+                    RichText::new(self.page.localized(locale).subtitle)
                         .size(TYPE_SUBTITLE)
                         .color(MUTED),
                 );
@@ -2281,6 +2290,123 @@ mod tests {
     }
 
     #[test]
+    fn view_language_changes_navigation_in_both_layouts() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        let (width, height) = (1120.0, 720.0);
+
+        assert!(qa_click_label(&ctx, &mut app, width, height, "View").is_some());
+        assert!(qa_click_label(&ctx, &mut app, width, height, "繁體中文").is_some());
+        assert_eq!(app.locale, Locale::TraditionalChinese);
+
+        let expanded = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_labels(&expanded)
+            .iter()
+            .any(|(text, _)| text == "系統總覽"));
+        assert!(qa_labels(&expanded)
+            .iter()
+            .any(|(text, _)| text == "處理器（CPU）"));
+
+        app.compact_mode = true;
+        let compact = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![]);
+        let labels = qa_labels(&compact);
+        for expected in ["系統總覽", "監控", "溫度與警報", "展開"] {
+            assert!(
+                labels
+                    .iter()
+                    .any(|(text, pos)| text == expected && (0.0..=360.0).contains(&pos.x)),
+                "{expected} missing or outside the compact window"
+            );
+        }
+        assert!(qa_click_label(&ctx, &mut app, 360.0, 520.0, "檢視").is_some());
+        assert!(qa_click_label(&ctx, &mut app, 360.0, 520.0, "简体中文").is_some());
+        assert_eq!(app.locale, Locale::SimplifiedChinese);
+    }
+
+    #[test]
+    fn quick_jump_matches_localized_navigation_and_english_aliases() {
+        for (locale, query, expected) in [
+            (Locale::TraditionalChinese, "儲存", Page::Storage),
+            (Locale::SimplifiedChinese, "内存", Page::Memory),
+            (Locale::SimplifiedChinese, "thermal", Page::Thermal),
+        ] {
+            let ctx = egui::Context::default();
+            install_theme(&ctx);
+            let settings = Settings {
+                locale,
+                ..Settings::default()
+            };
+            let mut app = App::from_settings(settings, true);
+            app.dark_titlebar_ticks = 3;
+            app.show_widget = false;
+            app.open_palette();
+            let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![]);
+            let _ = qa_frame(
+                &ctx,
+                &mut app,
+                360.0,
+                520.0,
+                vec![egui::Event::Text(query.into())],
+            );
+            let _ = qa_frame(
+                &ctx,
+                &mut app,
+                360.0,
+                520.0,
+                vec![qa_key(egui::Key::Enter, egui::Modifiers::NONE)],
+            );
+            assert_eq!(app.page, expected, "query {query:?} in {locale:?}");
+            assert!(!app.show_palette);
+        }
+    }
+
+    #[test]
+    fn quick_jump_ime_commit_does_not_open_the_highlighted_page() {
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        let settings = Settings {
+            locale: Locale::TraditionalChinese,
+            ..Settings::default()
+        };
+        let mut app = App::from_settings(settings, true);
+        app.dark_titlebar_ticks = 3;
+        app.show_widget = false;
+        app.open_palette();
+        let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![]);
+        let _ = qa_frame(
+            &ctx,
+            &mut app,
+            360.0,
+            520.0,
+            vec![
+                egui::Event::Ime(egui::ImeEvent::Enabled),
+                egui::Event::Ime(egui::ImeEvent::Preedit("儲".into())),
+            ],
+        );
+        let enter = qa_key(egui::Key::Enter, egui::Modifiers::NONE);
+        let _ = qa_frame(
+            &ctx,
+            &mut app,
+            360.0,
+            520.0,
+            vec![
+                egui::Event::Ime(egui::ImeEvent::Commit("儲存".into())),
+                enter.clone(),
+            ],
+        );
+        assert!(app.show_palette);
+        assert_eq!(app.palette_query, "儲存");
+        let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![]);
+        let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![enter]);
+        assert_eq!(app.page, Page::Storage);
+        assert!(!app.show_palette);
+    }
+
+    #[test]
     fn dense_overview_renders_without_id_collisions() {
         let snapshot = qa_snapshot();
         let specs = qa_specs();
@@ -2764,10 +2890,16 @@ mod tests {
         app.alert_celsius = 80.0;
         app.alert_hold_secs = 1;
         app.alert_sensor_key.clear();
+        app.poll_ms.store(5_000, Ordering::Relaxed);
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(app.alert.active_since().is_none());
 
         std::thread::sleep(Duration::from_millis(1_100));
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            app.alert.active_since().is_none(),
+            "repaint reused the hot sample"
+        );
         let mut newer = (*hot).clone();
         newer.updated_at = Some(Instant::now());
         *app.snapshot.lock().unwrap() = Arc::new(newer);
@@ -2791,6 +2923,11 @@ mod tests {
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(app.alert.active_since().is_some());
         std::thread::sleep(Duration::from_millis(2_100));
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(
+            app.alert.active_since().is_some(),
+            "repaint reused the cool sample"
+        );
         let mut cooler = (*hot).clone();
         for sensor in &mut cooler.temperatures {
             sensor.celsius = Some(40.0);

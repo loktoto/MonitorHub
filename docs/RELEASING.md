@@ -21,4 +21,6 @@ References: [GitHub releases](https://docs.github.com/en/repositories/releasing-
 
 ## Automated preview packaging
 
-The [Preview packages workflow](../.github/workflows/release-preview.yml) builds six native packages and verifies archive contents on PRs touching the packaging or application source. After integration, a maintainer can manually run it on main using a tag such as `v1.0.0-preview.1`. All six packages must pass before the workflow creates an unpublished draft prerelease with SHA-256 checksums. No automatic public publication is configured. Verify the workflow output and real hardware before publishing.
+The [Preview packages workflow](../.github/workflows/release-preview.yml) runs on pushes to `main`, relevant pull requests and manual dispatches. Download `verified-preview-bundle` from the Actions run once all six native jobs and bundle verification pass. It contains the six portable archives, `preview-manifest.json` with the tested commit, Cargo version, target names and per-archive digests, and `SHA256SUMS.txt` covering the archives and manifest. The archive names include the OS and architecture.
+
+A maintainer can manually run the workflow on `main` to prepare an unpublished draft prerelease. Use a tag such as `v1.0.0-preview.1` whose base version matches `Cargo.toml`. The workflow verifies the copied bundle before creating the draft and refuses to reuse a tag pointing at a different commit. At publication, confirm the tag resolves to the manifest commit and review the draft and the [real-device evidence](TESTING.md).
