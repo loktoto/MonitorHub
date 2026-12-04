@@ -4,7 +4,7 @@
 
 ## Display language
 
-Choose **View → Language** for English, Traditional Chinese, or Simplified Chinese. Monitor Hub saves the selection when you close the window normally. It applies to both layouts, workspace tabs, page names and subtitles, the View menu, toolbar, status indicators, keyboard help, and Quick Jump destinations. Quick Jump accepts the displayed Chinese page names and the existing English terms.
+Choose English, Traditional Chinese or Simplified Chinese under **Language** in the **View** menu. Monitor Hub saves the selection when you close the window normally. It applies to both layouts, workspace tabs, page names and subtitles, the View menu, toolbar, status indicators, keyboard help, and Quick Jump destinations. Quick Jump accepts the displayed Chinese page names and the existing English terms.
 
 Hardware and sensor names come from their providers. Detailed page controls, workload results, reports, and export formats use English. For Chinese text on Linux, install the regular Noto Sans CJK font collection in a system font directory. Monitor Hub uses the operating system's Chinese fonts on Windows and macOS.
 

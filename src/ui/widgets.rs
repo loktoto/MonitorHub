@@ -473,10 +473,10 @@ pub fn collapsible_header(
 }
 
 pub fn section_title(ui: &mut egui::Ui, title: &str, hint: Option<&str>) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(title).heading().size(14.5).color(TEXT));
         if let Some(hint) = hint {
-            ui.label(RichText::new(hint).size(10.5).color(MUTED));
+            ui.add(egui::Label::new(RichText::new(hint).size(10.5).color(MUTED)).wrap());
         }
     });
     ui.add_space(2.0);

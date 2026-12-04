@@ -2300,7 +2300,6 @@ mod tests {
         let (width, height) = (1120.0, 720.0);
 
         assert!(qa_click_label(&ctx, &mut app, width, height, "View").is_some());
-        assert!(qa_click_label(&ctx, &mut app, width, height, "Language").is_some());
         assert!(qa_click_label(&ctx, &mut app, width, height, "繁體中文").is_some());
         assert_eq!(app.locale, Locale::TraditionalChinese);
 
@@ -2323,6 +2322,9 @@ mod tests {
                 "{expected} missing or outside the compact window"
             );
         }
+        assert!(qa_click_label(&ctx, &mut app, 360.0, 520.0, "檢視").is_some());
+        assert!(qa_click_label(&ctx, &mut app, 360.0, 520.0, "简体中文").is_some());
+        assert_eq!(app.locale, Locale::SimplifiedChinese);
     }
 
     #[test]

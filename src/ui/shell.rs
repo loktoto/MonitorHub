@@ -421,24 +421,6 @@ impl App {
                             {
                                 set_reduce_motion(ui.ctx(), self.reduce_motion);
                             }
-                            ui.menu_button(
-                                locale.text("Language", "語言（Language）", "语言（Language）"),
-                                |ui| {
-                                    for language in Locale::ALL {
-                                        if ui
-                                            .selectable_value(
-                                                &mut self.locale,
-                                                language,
-                                                language.name(),
-                                            )
-                                            .clicked()
-                                        {
-                                            ui.close_menu();
-                                        }
-                                    }
-                                },
-                            );
-                            ui.separator();
                             if ui
                                 .button(locale.text(
                                     "Copy rig summary",
@@ -460,6 +442,16 @@ impl App {
                             {
                                 self.show_help = true;
                                 ui.close_menu();
+                            }
+                            ui.separator();
+                            ui.label(locale.text("Language", "語言", "语言"));
+                            for language in Locale::ALL {
+                                if ui
+                                    .selectable_value(&mut self.locale, language, language.name())
+                                    .clicked()
+                                {
+                                    ui.close_menu();
+                                }
                             }
                         });
                         let mode = if self.compact_mode {
