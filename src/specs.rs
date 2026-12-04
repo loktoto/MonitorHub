@@ -201,7 +201,8 @@ pub struct DriveSpec {
 }
 
 impl DriveSpec {
-    pub(crate) fn matching_live_health<'a>(
+    /// Finds the current sample by device index or a unique hardware serial.
+    pub fn matching_live_health<'a>(
         &self,
         live: &'a [crate::sensors::win_storage::DriveLiveHealth],
     ) -> Option<&'a crate::sensors::win_storage::DriveLiveHealth> {
