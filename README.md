@@ -34,13 +34,13 @@ Monitor Hub ships the Carbon interface on `main` for both compact side-by-side m
 
 See the [user guide](docs/USER_GUIDE.md) and [visual walkthrough](docs/SCREENSHOTS.md) for the current Carbon navigation and per-component hardware views.
 
-Development screenshots below predate the Monitor Hub rename.
+Captured from Monitor Hub on macOS. The Stability Checks screenshot shows the idle setup, not a running test.
 
-![Monitor Hub overview screenshot](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
+![Monitor Hub overview screenshot](docs/images/monitor-hub/overview.jpg)
 
 | Thermal monitoring | Manual checks |
 | --- | --- |
-| ![Thermals and sensor history](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/thermals.png?raw=true) | ![Stress Lab result](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/stress-result.png?raw=true) |
+| ![Thermals and sensor history](docs/images/monitor-hub/thermals.jpg) | ![Stability Checks setup](docs/images/monitor-hub/stability.jpg) |
 
 ## What you can do
 

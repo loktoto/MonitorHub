@@ -6,9 +6,9 @@ Monitor Hub 是一款本機運行的輕量級 Rust 桌面應用，採用 Carbon 
 
 下載方式與建置指引請參閱 [英文首頁](README.md#get-started)。
 
-以下係更名前嘅開發版截圖。
+以下係 Monitor Hub 喺 macOS 嘅實機截圖。
 
-![監控畫面](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
+![監控畫面](docs/images/monitor-hub/overview.jpg)
 
 | 功能 | 用途 |
 | --- | --- |

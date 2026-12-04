@@ -48,6 +48,10 @@ class PreviewBundleTest(unittest.TestCase):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(f"Documentation for {name}\r\n".encode())
+        for name in packager["SCREENSHOTS"]:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"Screenshot bytes\r\n")
         for platform, header in PLATFORM_HEADERS.items():
             binary = self.root / "target/release" / packager["binary_name"](platform)
             binary.parent.mkdir(parents=True, exist_ok=True)
@@ -74,6 +78,12 @@ class PreviewBundleTest(unittest.TestCase):
         self.assertEqual(set(checksums), expected)
         with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="")):
             packager["verify_bundle"](self.dist, COMMIT, TAG, self.root)
+
+    def test_verifies_screenshot_bytes_without_line_ending_conversion(self):
+        screenshot = packager["SCREENSHOTS"][0]
+        (self.root / screenshot).write_bytes(b"Screenshot bytes\n")
+        with self.assertRaisesRegex(ValueError, f"incorrect contents for {screenshot}"):
+            packager["verify_bundle"](self.dist, COMMIT, root=self.root)
 
     def test_rejects_missing_or_extra_packages(self):
         archive = self.dist / packager["package_name"]("windows-x64")
