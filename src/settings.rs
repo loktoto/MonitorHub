@@ -9,6 +9,37 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Locale {
+    #[serde(rename = "zh-Hant")]
+    TraditionalChinese,
+    #[serde(rename = "zh-Hans")]
+    SimplifiedChinese,
+    #[default]
+    #[serde(rename = "en", other)]
+    English,
+}
+
+impl Locale {
+    pub const ALL: [Self; 3] = [
+        Self::English,
+        Self::TraditionalChinese,
+        Self::SimplifiedChinese,
+    ];
+
+    pub fn text<'a>(self, english: &'a str, traditional: &'a str, simplified: &'a str) -> &'a str {
+        match self {
+            Self::English => english,
+            Self::TraditionalChinese => traditional,
+            Self::SimplifiedChinese => simplified,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        self.text("English", "繁體中文", "简体中文")
+    }
+}
+
 /// Which Overview sections are expanded. Every section can be folded away so a
 /// smaller window can show the parts a person actually watches.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -42,8 +73,10 @@ impl Default for OverviewOpen {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
-    /// Page label, e.g. "CPU" or "Thermals / fans". Unknown labels fall back to Overview.
+    /// Language-independent page identifier. Unknown identifiers fall back to Overview.
     pub page: String,
+    /// Language used for navigation and the main application controls.
+    pub locale: Locale,
     /// Compact narrow window mode (~440px wide) vs Expanded Workspace.
     pub compact_mode: bool,
     /// Last non-fullscreen expanded window dimensions (logical points).
@@ -98,6 +131,7 @@ impl Default for Settings {
             .unwrap_or(1);
         Self {
             page: "Overview".into(),
+            locale: Locale::default(),
             compact_mode: true,
             window_width: 1120.0,
             window_height: 720.0,
@@ -249,6 +283,7 @@ mod tests {
         let partial = r#"{"page":"CPU","poll_ms":500}"#;
         let s: Settings = serde_json::from_str(partial).unwrap();
         assert_eq!(s.page, "CPU");
+        assert_eq!(s.locale, Locale::English);
         assert_eq!(s.poll_ms, 500);
         assert_eq!(s.workers, Settings::default().workers);
         assert_eq!(s.window_width, Settings::default().window_width);
@@ -260,6 +295,7 @@ mod tests {
     fn roundtrips_through_json() {
         let s = Settings {
             page: "Reports".into(),
+            locale: Locale::TraditionalChinese,
             compact_mode: true,
             window_width: 440.0,
             window_height: 700.0,
@@ -272,7 +308,16 @@ mod tests {
             ..Settings::default()
         };
         let text = serde_json::to_string(&s).unwrap();
+        assert!(text.contains(r#""locale":"zh-Hant""#));
         let back: Settings = serde_json::from_str(&text).unwrap();
         assert_eq!(s, back);
+    }
+
+    #[test]
+    fn unknown_locale_falls_back_without_resetting_other_settings() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"locale":"future","page":"CPU"}"#).unwrap();
+        assert_eq!(settings.locale, Locale::English);
+        assert_eq!(settings.page, "CPU");
     }
 }

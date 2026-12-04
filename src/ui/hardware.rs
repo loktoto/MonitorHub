@@ -86,14 +86,89 @@ fn match_live_health<'a>(
 
 fn match_graphics_spec<'a>(
     gpu: &GpuTelemetry,
+    inventory: &[GpuTelemetry],
     specs: Option<&'a SystemSpecs>,
 ) -> Option<&'a specs::GraphicsSpec> {
-    let sp = specs?;
-    let name_l = gpu.name.to_ascii_lowercase();
-    sp.graphics.iter().find(|g| {
-        let gn = g.name.to_ascii_lowercase();
-        gn == name_l || gn.contains(&name_l) || name_l.contains(&gn)
-    })
+    let graphics = &specs?.graphics;
+    let pci = parse_graphics_address(&gpu.pci_bus_id);
+    if let Some(address) = pci {
+        let mut matches = graphics
+            .iter()
+            .filter(|spec| parse_graphics_address(&spec.pci) == Some(address));
+        if let Some(spec) = matches.next() {
+            return matches.next().is_none().then_some(spec);
+        }
+    }
+
+    let name = gpu.name.trim();
+    if name.is_empty()
+        || inventory
+            .iter()
+            .filter(|device| device.name.trim().eq_ignore_ascii_case(name))
+            .count()
+            != 1
+    {
+        return None;
+    }
+    let mut matches = graphics.iter().filter(|spec| {
+        spec.name.trim().eq_ignore_ascii_case(name)
+            && (pci.is_none() || parse_graphics_address(&spec.pci).is_none())
+    });
+    let spec = matches.next()?;
+    matches.next().is_none().then_some(spec)
+}
+
+fn parse_graphics_address(value: &str) -> Option<(u16, u8, u8, u8)> {
+    let (domain, rest) = value.trim().split_once(':')?;
+    let (bus, rest) = rest.split_once(':')?;
+    let (device, function) = rest.split_once('.')?;
+    Some((
+        u16::from_str_radix(domain, 16).ok()?,
+        u8::from_str_radix(bus, 16).ok()?,
+        u8::from_str_radix(device, 16).ok()?,
+        u8::from_str_radix(function, 16).ok()?,
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn graphics_spec_uses_exact_pci_or_an_unambiguous_model_name() {
+    fn matching<'a>(gpu: &GpuTelemetry, sp: &'a SystemSpecs) -> Option<&'a specs::GraphicsSpec> {
+        match_graphics_spec(gpu, std::slice::from_ref(gpu), Some(sp))
+    }
+
+    let mut gpu = GpuTelemetry {
+        name: "NVIDIA GeForce RTX 4060".into(),
+        ..Default::default()
+    };
+    let variant = specs::GraphicsSpec {
+        name: "NVIDIA GeForce RTX 4060 Ti".into(),
+        pci: "0000:02:00.0".into(),
+        ..Default::default()
+    };
+    let correct = specs::GraphicsSpec {
+        name: gpu.name.clone(),
+        pci: "0000:01:00.0".into(),
+        ..Default::default()
+    };
+    let mut sp = SystemSpecs {
+        graphics: vec![variant, correct.clone()],
+        ..Default::default()
+    };
+    assert_eq!(matching(&gpu, &sp).unwrap().name, correct.name);
+    sp.graphics.pop();
+    assert!(matching(&gpu, &sp).is_none());
+
+    // NVML pads the domain with eight digits; sysfs commonly uses four.
+    gpu.pci_bus_id = "00000000:02:00.0".into();
+    assert_eq!(matching(&gpu, &sp).unwrap().pci, "0000:02:00.0");
+    sp.graphics = vec![correct.clone()];
+    assert!(matching(&gpu, &sp).is_none());
+
+    gpu.pci_bus_id.clear();
+    assert!(match_graphics_spec(&gpu, &[gpu.clone(), gpu.clone()], Some(&sp)).is_none());
+    sp.graphics.push(correct);
+    assert!(matching(&gpu, &sp).is_none());
 }
 
 impl App {
@@ -634,7 +709,7 @@ impl App {
     ) {
         if !snapshot.gpu_telemetry.is_empty() {
             for (idx, gpu) in snapshot.gpu_telemetry.iter().enumerate() {
-                let os_spec = match_graphics_spec(gpu, specs);
+                let os_spec = match_graphics_spec(gpu, &snapshot.gpu_telemetry, specs);
                 glass_card(ui, |ui| {
                     ui.set_width(ui.available_width());
                     // Header row

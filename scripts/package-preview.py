@@ -1,8 +1,14 @@
-"""Package a native preview binary, with license, and check archive contents."""
+"""Package native preview binaries and verify the six-platform release bundle."""
 from pathlib import Path
+import argparse
+import gzip
 import hashlib
-import sys
+import json
+import re
+import stat
+import subprocess
 import tarfile
+import tomllib
 import zipfile
 
 PLATFORMS = {
@@ -16,74 +22,130 @@ MACHINES = {
     "macos": {0x01000007: "x64", 0x0100000C: "arm64"},
 }
 
+DOCUMENTATION = (
+    "LICENSE",
+    "assets/inter/OFL.txt",
+    "README.md",
+    "README.zh-Hant.md",
+    "README.zh-Hans.md",
+    "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    ".github/workflows/release-preview.yml",
+    "docs/README.md",
+    "docs/COMPATIBILITY.md",
+    "docs/DEVELOPMENT.md",
+    "docs/RELEASING.md",
+    "docs/ROADMAP.md",
+    "docs/SCREENSHOTS.md",
+    "docs/TESTING.md",
+    "docs/USER_GUIDE.md",
+    "docs/support/README.md",
+    "docs/support/binance-pay.svg",
+    *(f"docs/i18n/{language}.md" for language in ("de", "es", "fr", "ja", "ko", "pt-BR")),
+)
+
+MANIFEST = "preview-manifest.json"
+CHECKSUMS = "SHA256SUMS.txt"
+
 
 def binary_platform(path):
     with path.open("rb") as source:
-        header = source.read(64)
-        if header.startswith(b"MZ") and len(header) == 64:
-            source.seek(int.from_bytes(header[60:64], "little"))
-            pe_header = source.read(6)
-            if len(pe_header) != 6 or pe_header[:4] != b"PE\0\0":
-                return None
-            os_name, machine = "windows", int.from_bytes(pe_header[4:6], "little")
-        elif len(header) >= 20 and header.startswith(b"\x7fELF\x02\x01"):
-            os_name, machine = "linux", int.from_bytes(header[18:20], "little")
-        elif len(header) >= 8 and header.startswith(b"\xcf\xfa\xed\xfe"):
-            os_name, machine = "macos", int.from_bytes(header[4:8], "little")
-        else:
+        return detect_binary_platform(source)
+
+
+def detect_binary_platform(source):
+    header = source.read(64)
+    if header.startswith(b"MZ") and len(header) == 64:
+        source.seek(int.from_bytes(header[60:64], "little"))
+        pe_header = source.read(6)
+        if len(pe_header) != 6 or pe_header[:4] != b"PE\0\0":
             return None
+        os_name, machine = "windows", int.from_bytes(pe_header[4:6], "little")
+    elif len(header) >= 20 and header.startswith(b"\x7fELF\x02\x01"):
+        os_name, machine = "linux", int.from_bytes(header[18:20], "little")
+    elif len(header) >= 8 and header.startswith(b"\xcf\xfa\xed\xfe"):
+        os_name, machine = "macos", int.from_bytes(header[4:8], "little")
+    else:
+        return None
     arch = MACHINES[os_name].get(machine)
     return f"{os_name}-{arch}" if arch else None
 
 
-def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in PLATFORMS:
-        raise SystemExit("Specify a supported platform")
-    platform = sys.argv[1]
-    windows = platform.startswith("windows-")
-    name = "monitor-hub.exe" if windows else "monitor-hub"
-    binary = Path("target/release") / name
-    documentation = [
-        Path("LICENSE"),
-        Path("assets/inter/OFL.txt"),
-        Path("README.md"),
-        Path("README.zh-Hant.md"),
-        Path("README.zh-Hans.md"),
-        Path("CODE_OF_CONDUCT.md"),
-        Path("CONTRIBUTING.md"),
-        Path("SECURITY.md"),
-        Path(".github/workflows/release-preview.yml"),
-        Path("docs/README.md"),
-        Path("docs/COMPATIBILITY.md"),
-        Path("docs/DEVELOPMENT.md"),
-        Path("docs/RELEASING.md"),
-        Path("docs/ROADMAP.md"),
-        Path("docs/SCREENSHOTS.md"),
-        Path("docs/TESTING.md"),
-        Path("docs/USER_GUIDE.md"),
-        Path("docs/support/README.md"),
-        Path("docs/support/binance-pay.svg"),
-        *(Path(f"docs/i18n/{language}.md") for language in ("de", "es", "fr", "ja", "ko", "pt-BR")),
-    ]
-    files = {name: binary, **{path.as_posix(): path for path in documentation}}
+def binary_name(platform):
+    return "monitor-hub.exe" if platform.startswith("windows-") else "monitor-hub"
+
+
+def package_name(platform):
+    extension = ".zip" if platform.startswith("windows-") else ".tar.gz"
+    return f"monitor-hub-{platform}{extension}"
+
+
+def file_sha256(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def verify_archive(path, platform, root, expected_binary_sha=None):
+    executable = binary_name(platform)
+
+    def verify_members(names, open_member):
+        if sorted(names) != sorted((executable, *DOCUMENTATION)):
+            raise ValueError(f"{path.name}: unexpected archive members")
+        for name in names:
+            with open_member(name) as source:
+                if name == executable:
+                    detected = detect_binary_platform(source)
+                    if detected != platform:
+                        raise ValueError(f"{path.name}: expected {platform}, found {detected}")
+                    source.seek(0)
+                    digest = hashlib.file_digest(source, "sha256").hexdigest()
+                    if expected_binary_sha is not None and digest != expected_binary_sha:
+                        raise ValueError(f"{path.name}: packaged binary differs from build")
+                else:
+                    # Windows and Linux checkouts may use different line endings.
+                    expected = (root / name).read_bytes().replace(b"\r\n", b"\n")
+                    if not expected or source.read().replace(b"\r\n", b"\n") != expected:
+                        raise ValueError(f"{path.name}: incorrect contents for {name}")
+
+    if platform.startswith("windows-"):
+        with zipfile.ZipFile(path) as archive:
+            for member in archive.infolist():
+                if member.is_dir() or stat.S_IFMT(member.external_attr >> 16) not in (0, stat.S_IFREG):
+                    raise ValueError(f"{path.name}: {member.filename} is not a regular file")
+            verify_members(archive.namelist(), archive.open)
+    else:
+        with gzip.open(path, "rb") as compressed:
+            with tarfile.open(fileobj=compressed, mode="r:") as archive:
+                members = archive.getmembers()
+                for member in members:
+                    if not member.isfile():
+                        raise ValueError(f"{path.name}: {member.name} is not a regular file")
+                verify_members(archive.getnames(), archive.extractfile)
+                if not archive.getmember(executable).mode & 0o111:
+                    raise ValueError(f"{path.name}: missing executable permissions")
+            # Tar readers can stop at the end markers without checking the gzip trailer.
+            while compressed.read(1024 * 1024):
+                pass
+
+
+def package_native(platform, root=Path(".")):
+    name = binary_name(platform)
+    binary = root / "target/release" / name
+    files = {name: binary, **{member: root / member for member in DOCUMENTATION}}
     for path in files.values():
         if not path.is_file() or path.stat().st_size == 0:
-            raise SystemExit(f"Missing input: {path}")
+            raise ValueError(f"Missing input: {path}")
     detected = binary_platform(binary)
     if detected != platform:
-        raise SystemExit(f"Expected {platform} binary, found {detected or 'unrecognized format'}")
-    dist = Path("dist")
+        raise ValueError(f"Expected {platform} binary, found {detected or 'unrecognized format'}")
+    dist = root / "dist"
     dist.mkdir(exist_ok=True)
-    output = dist / f"monitor-hub-{platform}{'.zip' if windows else '.tar.gz'}"
-    if windows:
+    output = dist / package_name(platform)
+    if platform.startswith("windows-"):
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for member, path in files.items():
                 archive.write(path, member)
-        with zipfile.ZipFile(output) as archive:
-            assert set(archive.namelist()) == set(files)
-            assert archive.testzip() is None
-            for member, path in files.items():
-                assert archive.read(member) == path.read_bytes()
     else:
         with tarfile.open(output, "w:gz") as archive:
             for member, path in files.items():
@@ -92,13 +154,79 @@ def main():
                     info.mode |= 0o111
                 with path.open("rb") as source:
                     archive.addfile(info, source)
-        with tarfile.open(output, "r:gz") as archive:
-            assert set(archive.getnames()) == set(files)
-            assert archive.getmember(name).mode & 0o111
-            for member, path in files.items():
-                with archive.extractfile(member) as source:
-                    assert source.read() == path.read_bytes()
-    print(f"{output}: {hashlib.sha256(output.read_bytes()).hexdigest()}")
+    verify_archive(output, platform, root, file_sha256(binary))
+    print(f"{output}: {file_sha256(output)}")
+
+
+def cargo_version(root):
+    with (root / "Cargo.toml").open("rb") as source:
+        return tomllib.load(source)["package"]["version"]
+
+
+def verify_tag_target(root, tag, version, commit):
+    if not re.fullmatch(rf"v{re.escape(version)}-preview\.[0-9]+", tag):
+        raise ValueError(f"Preview tag must match v{version}-preview.<number>")
+    ref = f"refs/tags/{tag}"
+    peeled_ref = f"{ref}^{{}}"
+    output = subprocess.run(
+        ["git", "ls-remote", "--tags", "origin", ref, peeled_ref],
+        cwd=root,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=30,
+    ).stdout
+    refs = {}
+    for line in output.splitlines():
+        sha, name = line.split("\t")
+        if name not in (ref, peeled_ref) or name in refs or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError(f"Unexpected Git response for tag {tag}")
+        refs[name] = sha
+    if refs and (ref not in refs or refs.get(peeled_ref, refs[ref]) != commit):
+        raise ValueError(f"Tag {tag} already exists and does not point to {commit}")
+
+
+def verify_bundle(dist, commit, tag=None, root=Path(".")):
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Expected a full source commit SHA")
+    version = cargo_version(root)
+    names = {package_name(platform) for platform in PLATFORMS}
+    if tag is not None:
+        names.update((MANIFEST, CHECKSUMS))
+    if {path.name for path in dist.iterdir()} != names:
+        raise ValueError("Expected exactly six architecture-specific packages and requested metadata")
+
+    packages = []
+    for platform in sorted(PLATFORMS):
+        package = dist / package_name(platform)
+        if tag is None:
+            verify_archive(package, platform, root)
+        packages.append({"target": platform, "file": package.name, "sha256": file_sha256(package)})
+    manifest = json.dumps({"source_commit": commit, "version": version, "packages": packages}, indent=2) + "\n"
+    checksums = "".join(f"{package['sha256']}  {package['file']}\n" for package in packages)
+    checksums += f"{hashlib.sha256(manifest.encode()).hexdigest()}  {MANIFEST}\n"
+    if tag is None:
+        (dist / MANIFEST).write_bytes(manifest.encode())
+        (dist / CHECKSUMS).write_bytes(checksums.encode())
+    else:
+        if (dist / MANIFEST).read_bytes() != manifest.encode() or (dist / CHECKSUMS).read_bytes() != checksums.encode():
+            raise ValueError("Bundle manifest or checksums do not match the packages and source revision")
+        verify_tag_target(root, tag, version, commit)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("platform", nargs="?", choices=sorted(PLATFORMS))
+    parser.add_argument("--verify-bundle", metavar="DIRECTORY", type=Path)
+    parser.add_argument("--commit")
+    parser.add_argument("--draft-tag")
+    arguments = parser.parse_args()
+    if arguments.platform:
+        package_native(arguments.platform)
+    elif arguments.verify_bundle and arguments.commit:
+        verify_bundle(arguments.verify_bundle, arguments.commit, arguments.draft_tag)
+    else:
+        parser.error("specify a platform or --verify-bundle and --commit")
 
 if __name__ == "__main__":
     main()

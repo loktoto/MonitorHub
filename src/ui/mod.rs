@@ -19,7 +19,7 @@ pub mod stress_lab;
 pub mod theme;
 pub mod widgets;
 
-use monitor_hub::stress::Kind;
+use monitor_hub::{settings::Locale, stress::Kind};
 
 /// Shared destinations for the sidebar and compact workspace tabs.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -65,6 +65,24 @@ impl Workspace {
         }
     }
 
+    pub fn localized_label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::Monitor => locale.text(self.label(), "系統監控", "系统监控"),
+            Self::Hardware => locale.text(self.label(), "硬件", "硬件"),
+            Self::Stress => locale.text(self.label(), "壓力測試", "压力测试"),
+            Self::Diagnostics => locale.text(self.label(), "診斷工具", "诊断工具"),
+        }
+    }
+
+    pub fn localized_short_label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::Monitor => locale.text(self.short_label(), "監控", "监控"),
+            Self::Hardware => locale.text(self.short_label(), "硬件", "硬件"),
+            Self::Stress => locale.text(self.short_label(), "壓測", "压测"),
+            Self::Diagnostics => locale.text(self.short_label(), "工具", "工具"),
+        }
+    }
+
     pub fn pages(self) -> &'static [Page] {
         match self {
             Self::Monitor => &[Page::Overview, Page::Thermal],
@@ -102,6 +120,13 @@ pub enum Page {
     Frames,
     Tests,
     Reports,
+}
+
+pub struct PageText {
+    pub nav_label: &'static str,
+    pub pill_label: &'static str,
+    pub title: &'static str,
+    pub subtitle: &'static str,
 }
 
 impl Page {
@@ -259,6 +284,160 @@ impl Page {
             Self::Reports => {
                 "Export system inventory, run summaries, and compare session checks side by side."
             }
+        }
+    }
+
+    pub fn localized(self, locale: Locale) -> PageText {
+        if locale == Locale::English {
+            return PageText {
+                nav_label: self.nav_label(),
+                pill_label: self.pill_label(),
+                title: self.title(),
+                subtitle: self.subtitle(),
+            };
+        }
+        let (nav_label, pill_label, subtitle) = match self {
+            Self::Overview => (
+                locale.text("", "系統總覽", "系统概览"),
+                locale.text("", "總覽", "概览"),
+                locale.text(
+                    "",
+                    "選擇讀數以檢視硬件資料或感測器歷程。",
+                    "选择读数以查看硬件信息或传感器历史。",
+                ),
+            ),
+            Self::Thermal => (
+                locale.text("", "溫度與警報", "温度与警报"),
+                locale.text("", "溫度", "温度"),
+                locale.text(
+                    "",
+                    "檢視溫度感測器與歷程圖、匯出 CSV 及設定警報。",
+                    "查看温度传感器及历史曲线、导出 CSV 和设置警报。",
+                ),
+            ),
+            Self::Details => (
+                locale.text("", "系統規格", "系统规格"),
+                locale.text("", "規格", "规格"),
+                locale.text(
+                    "",
+                    "查看從本機作業系統收集的完整硬件規格。",
+                    "查看从本机操作系统收集的完整硬件规格。",
+                ),
+            ),
+            Self::Cpu => (
+                locale.text("", "處理器（CPU）", "处理器（CPU）"),
+                locale.text("", "CPU", "CPU"),
+                locale.text(
+                    "",
+                    "檢視處理器時脈、核心負載及穩定性。",
+                    "查看处理器频率、核心负载及稳定性。",
+                ),
+            ),
+            Self::Gpu => (
+                locale.text("", "顯示卡（GPU）", "显卡（GPU）"),
+                locale.text("", "GPU", "GPU"),
+                locale.text(
+                    "",
+                    "檢視顯示卡、驅動程式及運算功能。",
+                    "查看显卡、驱动程序及计算功能。",
+                ),
+            ),
+            Self::Memory => (
+                locale.text("", "記憶體（DIMM）", "内存（DIMM）"),
+                locale.text("", "記憶體", "内存"),
+                locale.text(
+                    "",
+                    "檢視已安裝記憶體、用量及測試。",
+                    "查看已安装的内存、用量及测试。",
+                ),
+            ),
+            Self::Storage => (
+                locale.text("", "儲存裝置（SMART）", "存储设备（SMART）"),
+                locale.text("", "儲存", "存储"),
+                locale.text(
+                    "",
+                    "檢查磁碟健康、容量及讀寫效能。",
+                    "检查磁盘健康、容量及读写性能。",
+                ),
+            ),
+            Self::Motherboard => (
+                locale.text("", "主機板與顯示器", "主板与显示器"),
+                locale.text("", "主機板", "主板"),
+                locale.text(
+                    "",
+                    "檢視主機板、晶片組、BIOS/UEFI、顯示器、音訊及感測器。",
+                    "查看主板、芯片组、BIOS/UEFI、显示器、音频及传感器。",
+                ),
+            ),
+            Self::Network => (
+                locale.text("", "網絡與 Wi-Fi", "网络与 Wi-Fi"),
+                locale.text("", "網絡", "网络"),
+                locale.text(
+                    "",
+                    "檢視網絡介面及即時流量，亦可測試 TCP 連線。",
+                    "查看网络接口及实时流量，也可测试 TCP 连接。",
+                ),
+            ),
+            Self::Bluetooth => (
+                locale.text("", "藍牙", "蓝牙"),
+                locale.text("", "藍牙", "蓝牙"),
+                locale.text(
+                    "",
+                    "唯讀檢視藍牙控制器及已連接裝置。",
+                    "以只读方式查看蓝牙控制器及已连接设备。",
+                ),
+            ),
+            Self::Drivers => (
+                locale.text("", "系統驅動程式", "系统驱动程序"),
+                locale.text("", "驅動", "驱动"),
+                locale.text(
+                    "",
+                    "按裝置類別及供應商檢視已安裝的驅動程式。",
+                    "按设备类别及供应商查看已安装的驱动程序。",
+                ),
+            ),
+            Self::Tests => (
+                locale.text("", "壓力測試", "压力测试"),
+                locale.text("", "壓測", "压测"),
+                locale.text(
+                    "",
+                    "選擇測試負載及停止條件，再啟動測試。",
+                    "选择测试负载及停止条件，再启动测试。",
+                ),
+            ),
+            Self::Processes => (
+                locale.text("", "程序", "进程"),
+                locale.text("", "程序", "进程"),
+                locale.text(
+                    "",
+                    "找出使用最多處理器或記憶體資源的程序。",
+                    "找出占用 CPU 或内存资源最多的进程。",
+                ),
+            ),
+            Self::Frames => (
+                locale.text("", "影格分析", "帧时间分析"),
+                locale.text("", "影格", "帧时间"),
+                locale.text(
+                    "",
+                    "離線分析影格時間 CSV（平均 FPS、1% Low、P99）。",
+                    "离线分析帧时间 CSV（平均 FPS、1% Low、P99）。",
+                ),
+            ),
+            Self::Reports => (
+                locale.text("", "報告與比較", "报告与比较"),
+                locale.text("", "報告", "报告"),
+                locale.text(
+                    "",
+                    "匯出系統規格、測試摘要，或並排比較測試結果。",
+                    "导出系统规格、测试摘要，或并排比较测试结果。",
+                ),
+            ),
+        };
+        PageText {
+            nav_label,
+            pill_label,
+            title: nav_label,
+            subtitle,
         }
     }
 

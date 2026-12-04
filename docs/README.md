@@ -12,4 +12,4 @@
 
 ## Languages
 
-English, Traditional Chinese, and Simplified Chinese have full product introductions. Additional translated quick starts are available: [Español](i18n/es.md) · [Français](i18n/fr.md) · [Deutsch](i18n/de.md) · [日本語](i18n/ja.md) · [한국어](i18n/ko.md) · [Português (Brasil)](i18n/pt-BR.md). These are documentation translations, not application UI localization.
+The application offers English, Traditional Chinese, and Simplified Chinese for navigation and the main window controls. See [Display language](USER_GUIDE.md#display-language) for coverage and font requirements. The same three languages have full product introductions. Translated quick starts are available in [Español](i18n/es.md) · [Français](i18n/fr.md) · [Deutsch](i18n/de.md) · [日本語](i18n/ja.md) · [한국어](i18n/ko.md) · [Português (Brasil)](i18n/pt-BR.md).

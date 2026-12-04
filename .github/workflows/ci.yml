@@ -46,4 +46,21 @@ jobs:
           sudo apt-get install -y \
             libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev \
             libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev
-      - run: cargo test --locked
+      - run: cargo test --locked --all-targets
+
+  minimum-rust:
+    name: Minimum Rust (1.88)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.88.0
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries (OpenGL, Wayland and X11)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev \
+            libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+      - run: cargo check --locked --all-targets

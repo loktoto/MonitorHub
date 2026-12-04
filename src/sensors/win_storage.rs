@@ -12,6 +12,17 @@
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(any(target_os = "windows", test))]
+const STORAGE_PROTOCOL_HEADER_SIZE: usize = 8;
+#[cfg(any(target_os = "windows", test))]
+const STORAGE_PROTOCOL_DATA_SIZE: usize = 40;
+#[cfg(any(target_os = "windows", test))]
+const NVME_HEALTH_LOG_SIZE: usize = 512;
+#[cfg(any(target_os = "windows", test))]
+const PROTOCOL_TYPE_NVME: u32 = 3;
+#[cfg(any(target_os = "windows", test))]
+const NVME_DATA_TYPE_LOG_PAGE: u32 = 2;
+
 /// Live & health telemetry read directly from a physical storage drive.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -102,15 +113,84 @@ pub fn parse_nvme_health_log(raw: &[u8], out: &mut DriveLiveHealth) -> bool {
     true
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn parse_nvme_health_descriptor(raw: &[u8], out: &mut DriveLiveHealth) -> Option<()> {
+    let descriptor_size = STORAGE_PROTOCOL_HEADER_SIZE + STORAGE_PROTOCOL_DATA_SIZE;
+    let u32_at = |offset| {
+        raw.get(offset..offset + 4)
+            .and_then(|field| <[u8; 4]>::try_from(field).ok())
+            .map(u32::from_le_bytes)
+    };
+    if u32_at(0)? as usize != descriptor_size
+        || u32_at(4)? as usize != descriptor_size
+        || u32_at(8)? != PROTOCOL_TYPE_NVME
+        || u32_at(12)? != NVME_DATA_TYPE_LOG_PAGE
+    {
+        return None;
+    }
+    let offset = u32_at(24)? as usize;
+    let length = u32_at(28)? as usize;
+    if offset < STORAGE_PROTOCOL_DATA_SIZE || length < NVME_HEALTH_LOG_SIZE {
+        return None;
+    }
+    let start = STORAGE_PROTOCOL_HEADER_SIZE.checked_add(offset)?;
+    let end = start.checked_add(length)?;
+    let payload = raw.get(start..end)?;
+    parse_nvme_health_log(payload, out).then_some(())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn parse_storage_temperature_descriptor(raw: &[u8], out: &mut DriveLiveHealth) -> Option<()> {
+    const HEADER_SIZE: usize = 24;
+    const INFO_SIZE: usize = 16;
+    let header = raw.get(..HEADER_SIZE)?;
+    let version = u32::from_le_bytes(header[..4].try_into().ok()?) as usize;
+    let size = u32::from_le_bytes(header[4..8].try_into().ok()?) as usize;
+    let count = u16::from_le_bytes(header[12..14].try_into().ok()?) as usize;
+    if version < HEADER_SIZE || size < version || size > raw.len() {
+        return None;
+    }
+    let entries = raw.get(HEADER_SIZE..HEADER_SIZE + count * INFO_SIZE)?;
+    if HEADER_SIZE + entries.len() > size {
+        return None;
+    }
+
+    let critical = i16::from_le_bytes(header[8..10].try_into().ok()?);
+    let warning = i16::from_le_bytes(header[10..12].try_into().ok()?);
+    out.critical_temp_c = (30..=125).contains(&critical).then_some(critical);
+    out.warning_temp_c = (30..=125).contains(&warning).then_some(warning);
+    for entry in entries.as_chunks::<INFO_SIZE>().0 {
+        let index = u16::from_le_bytes([entry[0], entry[1]]);
+        let temp = i16::from_le_bytes([entry[2], entry[3]]);
+        if (-20..=150).contains(&temp) {
+            if index == 0 {
+                out.temperature_c = Some(f32::from(temp));
+            } else {
+                out.extra_temps_c
+                    .push((format!("Sensor {index}"), f32::from(temp)));
+            }
+        }
+    }
+    Some(())
+}
+
 #[cfg(target_os = "windows")]
 mod imp {
-    use super::{parse_nvme_health_log, DriveLiveHealth};
+    use super::{
+        parse_nvme_health_descriptor, parse_storage_temperature_descriptor, DriveLiveHealth,
+        NVME_DATA_TYPE_LOG_PAGE, NVME_HEALTH_LOG_SIZE, PROTOCOL_TYPE_NVME,
+        STORAGE_PROTOCOL_DATA_SIZE, STORAGE_PROTOCOL_HEADER_SIZE,
+    };
     use std::ffi::c_void;
 
     const FILE_SHARE_READ: u32 = 1;
     const FILE_SHARE_WRITE: u32 = 2;
     const OPEN_EXISTING: u32 = 3;
     const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
+    // STORAGE_PROPERTY_ID values from winioctl.h for device queries.
+    const STORAGE_DEVICE_PROTOCOL_SPECIFIC_PROPERTY: u32 = 50;
+    const STORAGE_DEVICE_TEMPERATURE_PROPERTY: u32 = 52;
+    const NVME_LOG_PAGE_HEALTH_INFO: u32 = 2;
     const INVALID_HANDLE: isize = -1;
 
     #[link(name = "kernel32")]
@@ -249,9 +329,9 @@ mod imp {
             health.trim_enabled = Some(out_buf[8] != 0);
         }
 
-        // 4. StorageDeviceTemperatureProperty (51)
+        // 4. StorageDeviceTemperatureProperty
         let mut q_temp = [0u8; 12];
-        q_temp[0..4].copy_from_slice(&51u32.to_le_bytes());
+        q_temp[0..4].copy_from_slice(&STORAGE_DEVICE_TEMPERATURE_PROPERTY.to_le_bytes());
         if unsafe {
             DeviceIoControl(
                 handle,
@@ -263,59 +343,36 @@ mod imp {
                 &mut ret,
                 std::ptr::null_mut(),
             ) != 0
-        } && ret >= 24
-        {
-            let crit = i16::from_le_bytes([out_buf[8], out_buf[9]]);
-            let warn = i16::from_le_bytes([out_buf[10], out_buf[11]]);
-            let cnt = u16::from_le_bytes([out_buf[12], out_buf[13]]) as usize;
-            if (30..=125).contains(&crit) {
-                health.critical_temp_c = Some(crit);
-            }
-            if (30..=125).contains(&warn) {
-                health.warning_temp_c = Some(warn);
-            }
-            for i in 0..cnt.min(8) {
-                let off = 24 + i * 16;
-                if off + 16 <= ret as usize {
-                    let temp = i16::from_le_bytes([out_buf[off + 2], out_buf[off + 3]]);
-                    if (-20..=150).contains(&temp) {
-                        if i == 0 && health.temperature_c.is_none() {
-                            health.temperature_c = Some(f32::from(temp));
-                        } else if i > 0 {
-                            health
-                                .extra_temps_c
-                                .push((format!("Sensor {}", i + 1), f32::from(temp)));
-                        }
-                    }
-                }
-            }
+        } {
+            let raw = out_buf.get(..ret as usize).unwrap_or_default();
+            let _ = parse_storage_temperature_descriptor(raw, &mut health);
         }
 
-        // 5. NVMe SMART / Health Information Log (PropertyId = 49, ProtocolTypeNvme = 3, LogPage = 2, SMART = 2)
-        let mut nvme_in = vec![0u8; 8 + 40 + 512];
-        nvme_in[0..4].copy_from_slice(&49u32.to_le_bytes());
-        nvme_in[4..8].copy_from_slice(&0u32.to_le_bytes());
-        nvme_in[8..12].copy_from_slice(&3u32.to_le_bytes());
-        nvme_in[12..16].copy_from_slice(&2u32.to_le_bytes());
-        nvme_in[16..20].copy_from_slice(&2u32.to_le_bytes());
-        nvme_in[20..24].copy_from_slice(&0u32.to_le_bytes());
-        nvme_in[24..28].copy_from_slice(&40u32.to_le_bytes());
-        nvme_in[28..32].copy_from_slice(&512u32.to_le_bytes());
-        let mut nvme_out = vec![0u8; nvme_in.len()];
+        // 5. NVMe SMART / Health Information Log.
+        let mut nvme =
+            [0u8; STORAGE_PROTOCOL_HEADER_SIZE + STORAGE_PROTOCOL_DATA_SIZE + NVME_HEALTH_LOG_SIZE];
+        nvme[0..4].copy_from_slice(&STORAGE_DEVICE_PROTOCOL_SPECIFIC_PROPERTY.to_le_bytes());
+        nvme[8..12].copy_from_slice(&PROTOCOL_TYPE_NVME.to_le_bytes());
+        nvme[12..16].copy_from_slice(&NVME_DATA_TYPE_LOG_PAGE.to_le_bytes());
+        nvme[16..20].copy_from_slice(&NVME_LOG_PAGE_HEALTH_INFO.to_le_bytes());
+        nvme[24..28].copy_from_slice(&(STORAGE_PROTOCOL_DATA_SIZE as u32).to_le_bytes());
+        nvme[28..32].copy_from_slice(&(NVME_HEALTH_LOG_SIZE as u32).to_le_bytes());
+        // The IOCTL accepts one shared property-query/descriptor buffer.
+        let nvme_buffer = nvme.as_mut_ptr();
         if unsafe {
             DeviceIoControl(
                 handle,
                 IOCTL_STORAGE_QUERY_PROPERTY,
-                nvme_in.as_ptr(),
-                nvme_in.len() as u32,
-                nvme_out.as_mut_ptr(),
-                nvme_out.len() as u32,
+                nvme_buffer,
+                nvme.len() as u32,
+                nvme_buffer,
+                nvme.len() as u32,
                 &mut ret,
                 std::ptr::null_mut(),
             ) != 0
-        } && ret as usize >= 48 + 216
-        {
-            parse_nvme_health_log(&nvme_out[48..], &mut health);
+        } {
+            let raw = nvme.get(..ret as usize).unwrap_or_default();
+            let _ = parse_nvme_health_descriptor(raw, &mut health);
         }
 
         unsafe { CloseHandle(handle) };
@@ -334,6 +391,57 @@ pub fn probe_all() -> Vec<DriveLiveHealth> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nvme_descriptor_uses_declared_payload_and_rejects_truncation() {
+        let offset = 48u32;
+        let start = STORAGE_PROTOCOL_HEADER_SIZE + offset as usize;
+        let mut raw = vec![0u8; start + NVME_HEALTH_LOG_SIZE];
+        for (field, value) in [
+            (0, 48),
+            (4, 48),
+            (8, PROTOCOL_TYPE_NVME),
+            (12, NVME_DATA_TYPE_LOG_PAGE),
+            (24, offset),
+            (28, NVME_HEALTH_LOG_SIZE as u32),
+        ] {
+            raw[field..field + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        raw[start + 1..start + 3].copy_from_slice(&322u16.to_le_bytes());
+        raw[start + 5] = 6;
+
+        let mut health = DriveLiveHealth::default();
+        assert!(parse_nvme_health_descriptor(&raw[..raw.len() - 1], &mut health).is_none());
+        assert_eq!(health.percentage_used, None);
+        assert!(parse_nvme_health_descriptor(&raw, &mut health).is_some());
+        assert_eq!(health.health_percent(), Some(94));
+        assert!((health.temperature_c.unwrap() - 48.85).abs() < 0.05);
+
+        raw[24..28].copy_from_slice(&32u32.to_le_bytes());
+        assert!(parse_nvme_health_descriptor(&raw, &mut health).is_none());
+    }
+
+    #[test]
+    fn storage_temperature_uses_sensor_identity_and_validates_reported_size() {
+        let mut raw = [0u8; 56];
+        raw[0..4].copy_from_slice(&40u32.to_le_bytes());
+        raw[4..8].copy_from_slice(&56u32.to_le_bytes());
+        raw[8..10].copy_from_slice(&100i16.to_le_bytes());
+        raw[10..12].copy_from_slice(&85i16.to_le_bytes());
+        raw[12..14].copy_from_slice(&2u16.to_le_bytes());
+        raw[24..26].copy_from_slice(&3u16.to_le_bytes());
+        raw[26..28].copy_from_slice(&57i16.to_le_bytes());
+        raw[42..44].copy_from_slice(&45i16.to_le_bytes());
+
+        let mut health = DriveLiveHealth::default();
+        assert!(parse_storage_temperature_descriptor(&raw[..55], &mut health).is_none());
+        assert_eq!(health.temperature_c, None);
+        assert!(parse_storage_temperature_descriptor(&raw, &mut health).is_some());
+        assert_eq!(health.temperature_c, Some(45.0));
+        assert_eq!(health.extra_temps_c, [("Sensor 3".into(), 57.0)]);
+        assert_eq!(health.critical_temp_c, Some(100));
+        assert_eq!(health.warning_temp_c, Some(85));
+    }
 
     #[test]
     fn parses_nvme_smart_log_page_accurately() {
