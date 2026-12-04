@@ -2,15 +2,15 @@
 
 [Home](../README.md) · [User guide](USER_GUIDE.md)
 
-Historical images from the development tree, captured before the rename to Monitor Hub; their capture revision and hardware are not independently established. These are not a fresh GUI test or a stable release.
+Current captures from the Monitor Hub desktop app on Intel macOS. The stability-check screen is idle; no test ran to produce these screenshots.
 
 ## Overview
 
 Check live utilization and availability first.
 
-![Overview](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
+![Overview](images/monitor-hub/overview.jpg)
 
-## Hardware details
+## Hardware details (historical V2)
 
 Inspect the reported system specification.
 
@@ -20,33 +20,37 @@ Inspect the reported system specification.
 
 Review available sensors and history.
 
-![Thermal monitoring](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/thermals.png?raw=true)
+![Thermal monitoring](images/monitor-hub/thermals.jpg)
 
 ## Stress Lab
 
 Select a short supervised check.
 
-![Stress Lab](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/stress-tests.png?raw=true)
+![Stress Lab](images/monitor-hub/stability.jpg)
 
-## Combined check
+## Historical V2 examples
+
+The following development captures predate the Monitor Hub rename and are preserved for reference.
+
+### Combined check
 
 Review the workload and resource limits before starting.
 
 ![Combined check](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/stress-combined-idle.png?raw=true)
 
-## Running check
+### Running check
 
 Observe progress and temperature; stop if abnormal.
 
 ![Running check](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/stress-running.png?raw=true)
 
-## Result
+### Result
 
 Read the reported outcome and limitations.
 
 ![Result](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/stress-result.png?raw=true)
 
-## Windows CPU view
+### Windows CPU view
 
 Review platform-specific information.
 
