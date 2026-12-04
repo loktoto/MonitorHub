@@ -5,10 +5,8 @@ use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
 use monitor_hub::{
-    diskbench, netcheck,
-    sensors::win_storage::DriveLiveHealth,
-    smart,
-    specs::{self, DriveSpec, SystemSpecs},
+    diskbench, netcheck, smart,
+    specs::{self, SystemSpecs},
     stress::Kind,
     telemetry::{GpuTelemetry, HardwareDomain, Snapshot},
 };
@@ -52,36 +50,6 @@ fn format_hours_with_days(hours: u64) -> String {
     } else {
         format!("{hours} h")
     }
-}
-
-fn match_live_health<'a>(
-    drive: &'a DriveSpec,
-    live: &'a [DriveLiveHealth],
-) -> Option<&'a DriveLiveHealth> {
-    if let Some(idx) = drive.device_index {
-        if let Some(found) = live.iter().find(|h| h.device_index == idx) {
-            return Some(found);
-        }
-    }
-    if !drive.serial.is_empty() {
-        let sn = drive.serial.trim();
-        if let Some(found) = live
-            .iter()
-            .find(|h| !h.serial.is_empty() && h.serial.trim().eq_ignore_ascii_case(sn))
-        {
-            return Some(found);
-        }
-    }
-    if !drive.model.is_empty() {
-        let mdl = drive.model.trim().to_ascii_lowercase();
-        if let Some(found) = live.iter().find(|h| {
-            let hm = h.model.trim().to_ascii_lowercase();
-            !hm.is_empty() && (hm == mdl || mdl.contains(&hm) || hm.contains(&mdl))
-        }) {
-            return Some(found);
-        }
-    }
-    drive.health.as_ref()
 }
 
 fn match_graphics_spec<'a>(
@@ -1654,7 +1622,7 @@ impl App {
             section_title(
                 ui,
                 "Physical Drives, NAND Flash & Live S.M.A.R.T.",
-                Some("Brand, flash type (SLC/MLC/TLC/QLC), controller, live temperature & health"),
+                (!narrow).then_some("Brand, flash type, controller, live temperature & health"),
             );
             ui.add_space(8.0);
             if let Some(sp) = specs {
@@ -1662,7 +1630,7 @@ impl App {
                     empty_note(ui, "No physical drive records reported by the OS.");
                 }
                 for (idx, drive) in sp.drives.iter().enumerate() {
-                    let live = match_live_health(drive, &snapshot.drive_health);
+                    let live = drive.matching_live_health(&snapshot.drive_health);
                     let f = egui::Frame::NONE
                         .fill(INPUT)
                         .stroke(Stroke::new(1.0_f32, BORDER))
@@ -1692,30 +1660,26 @@ impl App {
                             for vol in &drive.volumes {
                                 mono_badge(ui, vol, GREEN);
                             }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if let Some(pct) = live.and_then(|h| h.health_percent()) {
-                                        let col = if pct >= 80 {
-                                            GREEN
-                                        } else if pct >= 40 {
-                                            AMBER
-                                        } else {
-                                            RED
-                                        };
-                                        chip(ui, &format!("{pct}% HEALTH"), col);
-                                    } else if !drive.smart.is_empty() {
-                                        chip(
-                                            ui,
-                                            &drive.smart.to_uppercase(),
-                                            smart_color(&drive.smart),
-                                        );
-                                    }
-                                    if let Some(temp) = live.and_then(|h| h.temperature_c) {
-                                        chip(ui, &format!("{temp:.1} °C"), temperature_color(temp));
-                                    }
-                                },
-                            );
+                            if let Some(temp) = live.and_then(|h| h.temperature_c) {
+                                chip(ui, &format!("{temp:.1} °C"), temperature_color(temp));
+                            }
+                            if let Some(pct) = live.and_then(|h| h.health_percent()) {
+                                let col = if pct >= 80 {
+                                    GREEN
+                                } else if pct >= 40 {
+                                    AMBER
+                                } else {
+                                    RED
+                                };
+                                chip(ui, &format!("{pct}% HEALTH"), col);
+                            } else if let Some(status) = drive
+                                .smart
+                                .split(" · ")
+                                .next()
+                                .filter(|status| !status.is_empty())
+                            {
+                                chip(ui, &status.to_uppercase(), smart_color(status));
+                            }
                         });
 
                         // Flash Architecture & Hardware Specs grid
@@ -1767,6 +1731,21 @@ impl App {
 
                         // Live SMART / NVMe Health rows
                         let mut smart_rows = Vec::new();
+                        if live.and_then(|h| h.temperature_c).is_none() {
+                            let temperature = drive
+                                .inventory_temperature_c
+                                .or_else(|| drive.health.as_ref().and_then(|h| h.temperature_c));
+                            if let Some(temperature) = temperature {
+                                spec_row(
+                                    &mut smart_rows,
+                                    "Inventory temperature",
+                                    format!("{temperature:.1} °C"),
+                                );
+                            }
+                        }
+                        if let Some((_, counters)) = drive.smart.split_once(" · ") {
+                            spec_row(&mut smart_rows, "Inventory health counters", counters);
+                        }
                         if let Some(h) = live {
                             if let Some(temp) = h.temperature_c {
                                 let mut t = format!("{temp:.1} °C");
@@ -2559,7 +2538,7 @@ impl App {
         }
         let mut drive_rows = Vec::new();
         for (i, d) in specs.drives.iter().enumerate() {
-            let live = match_live_health(d, &s.drive_health);
+            let live = d.matching_live_health(&s.drive_health);
             let mut parts = Vec::new();
             if !d.brand.is_empty() {
                 parts.push(d.brand.clone());

@@ -194,9 +194,37 @@ pub struct DriveSpec {
     pub device_index: Option<u32>,
     pub trim: Option<bool>,
     pub smart: String,
+    pub inventory_temperature_c: Option<f32>,
     pub serial: String,
     pub capacity_bytes: Option<u64>,
     pub health: Option<crate::sensors::win_storage::DriveLiveHealth>,
+}
+
+impl DriveSpec {
+    pub(crate) fn matching_live_health<'a>(
+        &self,
+        live: &'a [crate::sensors::win_storage::DriveLiveHealth],
+    ) -> Option<&'a crate::sensors::win_storage::DriveLiveHealth> {
+        let serial = self.serial.trim();
+        if let Some(index) = self.device_index {
+            if let Some(reading) = live.iter().find(|reading| {
+                reading.device_index == index
+                    && (serial.is_empty()
+                        || reading.serial.trim().is_empty()
+                        || reading.serial.trim().eq_ignore_ascii_case(serial))
+            }) {
+                return Some(reading);
+            }
+        }
+        if serial.is_empty() {
+            return None;
+        }
+        let mut matches = live
+            .iter()
+            .filter(|reading| reading.serial.trim().eq_ignore_ascii_case(serial));
+        let reading = matches.next()?;
+        matches.next().is_none().then_some(reading)
+    }
 }
 
 /// Health of one mounted volume, which is what a user can actually point at.
@@ -1377,14 +1405,9 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
         live: &[crate::sensors::win_storage::DriveLiveHealth],
     ) {
         for drive in &mut specs.drives {
-            let matched = live.iter().find(|h| {
-                drive.device_index == Some(h.device_index)
-                    || (!h.model.is_empty() && drive.model.eq_ignore_ascii_case(&h.model))
-                    || (!h.serial.is_empty()
-                        && !drive.serial.is_empty()
-                        && drive.serial.trim().eq_ignore_ascii_case(h.serial.trim()))
-            });
-            let Some(h) = matched else { continue };
+            let Some(h) = drive.matching_live_health(live) else {
+                continue;
+            };
             if drive.device_index.is_none() {
                 drive.device_index = Some(h.device_index);
             }
@@ -1404,20 +1427,6 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                 if let Some(ssd) = h.solid_state {
                     drive.media_type = if ssd { "SSD".into() } else { "HDD".into() };
                 }
-            }
-            // Enrich summary smart text with live NVMe temp / health %
-            let mut notes = Vec::new();
-            if let Some(hp) = h.health_percent() {
-                notes.push(format!("{hp}% life"));
-            }
-            if let Some(c) = h.temperature_c {
-                notes.push(format!("{c:.0} °C"));
-            }
-            if !notes.is_empty() && !drive.smart.contains("°C") {
-                if !drive.smart.is_empty() {
-                    drive.smart.push_str(" · ");
-                }
-                drive.smart.push_str(&notes.join(" · "));
             }
             drive.health = Some(h.clone());
         }
@@ -1911,31 +1920,27 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        for (index, disk) in v
+        for disk in v
             .get("disks")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .enumerate()
         {
             let model = text(disk.get("model"));
             let dev_id_str = text(disk.get("device_id"));
             let device_index = dev_id_str.parse::<u32>().ok();
             let mut smart = text(disk.get("health"));
-            if let Some(counter) = reliability
-                .iter()
-                .find(|counter| {
-                    let cid = text(counter.get("device"));
-                    (!dev_id_str.is_empty() && cid == dev_id_str) || cid == index.to_string()
-                })
-                .or_else(|| reliability.get(index))
-            {
+            let mut counters = reliability.iter().filter(|counter| {
+                !dev_id_str.is_empty() && text(counter.get("device")) == dev_id_str
+            });
+            let mut inventory_temperature_c = None;
+            if let Some(counter) = counters.next().filter(|_| counters.next().is_none()) {
                 let mut extras = Vec::new();
-                if let Some(temperature) = counter.get("temperature").and_then(Value::as_u64) {
-                    if temperature > 0 {
-                        extras.push(format!("{temperature} °C"));
-                    }
-                }
+                inventory_temperature_c = counter
+                    .get("temperature")
+                    .and_then(Value::as_u64)
+                    .filter(|temperature| (1..=150).contains(temperature))
+                    .map(|temperature| temperature as f32);
                 if let Some(wear) = counter.get("wear").and_then(Value::as_u64) {
                     if wear > 0 {
                         extras.push(format!("wear {wear}%"));
@@ -1963,17 +1968,10 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                     smart.push_str(&extras.join(" · "));
                 }
             }
-            let matched = diskdrives
-                .iter()
-                .find(|drive| {
-                    device_index.is_some()
-                        && drive.get("index").and_then(Value::as_u64) == device_index.map(u64::from)
-                })
-                .or_else(|| {
-                    diskdrives
-                        .iter()
-                        .find(|drive| text(drive.get("model")) == model)
-                });
+            let matched = diskdrives.iter().find(|drive| {
+                device_index.is_some()
+                    && drive.get("index").and_then(Value::as_u64) == device_index.map(u64::from)
+            });
             let firmware = {
                 let f = text(disk.get("firmware"));
                 if !f.is_empty() {
@@ -2022,6 +2020,7 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                 device_index,
                 trim: None,
                 smart,
+                inventory_temperature_c,
                 serial,
                 capacity_bytes: disk
                     .get("size")
@@ -2648,6 +2647,42 @@ NVMExpress:
         assert_eq!(cim_date(""), "");
     }
 
+    #[test]
+    fn storage_health_matches_live_device_identity() {
+        use crate::sensors::win_storage::DriveLiveHealth;
+        let live = [
+            DriveLiveHealth {
+                device_index: 0,
+                model: "Same SSD".into(),
+                serial: "replacement".into(),
+                temperature_c: Some(90.0),
+                ..Default::default()
+            },
+            DriveLiveHealth {
+                device_index: 1,
+                model: "Same SSD".into(),
+                serial: "original".into(),
+                temperature_c: Some(40.0),
+                ..Default::default()
+            },
+        ];
+        let mut drive = DriveSpec {
+            model: "Same SSD".into(),
+            ..Default::default()
+        };
+        assert!(drive.matching_live_health(&live).is_none());
+        drive.device_index = Some(0);
+        drive.serial = "original".into();
+        assert_eq!(
+            drive
+                .matching_live_health(&live)
+                .and_then(|reading| reading.temperature_c),
+            Some(40.0)
+        );
+        drive.serial = "missing".into();
+        assert!(drive.matching_live_health(&live).is_none());
+    }
+
     /// The Windows report is parsed from a captured shape, so the mapping is
     /// tested without depending on the machine's own hardware.
     #[cfg(target_os = "windows")]
@@ -2664,9 +2699,9 @@ NVMExpress:
               {"slot":"DIMM1","size":0,"type":26,"speed":0,"manufacturer":"","part":""}
             ],
             "volumes":[{"letter":"C","fs":"NTFS","health":"Healthy"}],
-            "disks":[{"model":"WDC SN520","media":"SSD","bus":"NVMe","health":"Healthy","size":512110190592}],
-            "reliability":[{"device":"0","temperature":41,"wear":3,"power_hours":1200}],
-            "diskdrives":[{"model":"WDC SN520","firmware":"20110000"}],
+            "disks":[{"device_id":"5","model":"WDC SN520","media":"SSD","bus":"NVMe","health":"Healthy","size":512110190592}],
+            "reliability":[{"device":"0","temperature":98,"wear":91},{"device":"5","temperature":41,"wear":3,"power_hours":1200}],
+            "diskdrives":[{"index":5,"model":"WDC SN520","firmware":"20110000"}],
             "network":[{"name":"Wi-Fi","description":"Intel Wireless-AC","media":"Native 802.11","status":"Up"}],
             "bluetooth":[
               {"name":"Microsoft Bluetooth Enumerator","status":"OK"},
@@ -2690,7 +2725,8 @@ NVMExpress:
         assert_eq!(specs.drives.len(), 1);
         assert_eq!(specs.drives[0].firmware, "20110000");
         assert_eq!(specs.drives[0].capacity_bytes, Some(512_110_190_592));
-        assert!(specs.drives[0].smart.contains("41 °C"));
+        assert_eq!(specs.drives[0].inventory_temperature_c, Some(41.0));
+        assert!(!specs.drives[0].smart.contains("°C"));
         assert!(specs.drives[0].smart.contains("wear 3%"));
         assert_eq!(specs.wifi_interface.as_deref(), Some("Wi-Fi"));
         let bluetooth = specs.bluetooth.expect("controller is reported");
