@@ -29,4 +29,4 @@ Use **Reports** to export text or JSON system reports and test results, compare 
 | SMART attributes unavailable for SATA/USB | NVMe S.M.A.R.T. and drive temperatures are read automatically on Windows without admin rights. For additional SATA/USB attributes, install `smartmontools` or import a JSON report. |
 | Test hangs or temperature rises | Click **Stop Check** or press `Esc`; follow normal hardware cooling safety practices. |
 
-[Report a reproducible problem](https://github.com/loktoto/All-in-one-monitor-testing-hub/issues/new/choose).
+[Report a reproducible problem](https://github.com/loktoto/MonitorHub/issues/new/choose).

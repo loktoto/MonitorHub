@@ -1,4 +1,4 @@
-//! Reusable, high-performance UI widgets for Hardware Hub.
+//! Reusable, high-performance UI widgets for Monitor Hub.
 //!
 //! Includes:
 //! - **Liquid / Water-Fill CPU Core Grid**: scales cleanly from 4 to 128+ threads
@@ -9,7 +9,7 @@
 
 use crate::ui::{theme::*, Page, Workspace};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
-use hardware_hub::{
+use monitor_hub::{
     history::{History, Sample},
     specs::{DriverSpec, MemoryProfile},
     stress::{Config, ErrorDetail, Kind, RunMode},
@@ -1087,7 +1087,7 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
     }
 }
 
-fn draw_dimm_card(ui: &mut egui::Ui, m: &hardware_hub::specs::MemoryModule, index: usize) {
+fn draw_dimm_card(ui: &mut egui::Ui, m: &monitor_hub::specs::MemoryModule, index: usize) {
     let frame = egui::Frame::NONE
         .fill(INPUT)
         .stroke(Stroke::new(1.0_f32, BORDER))
@@ -2470,7 +2470,7 @@ pub fn comparison_row(ui: &mut egui::Ui, label: &str, a: &str, b: &str) {
 
 pub fn config_summary(config: &Config) -> String {
     let mode = match config.run_mode {
-        RunMode::Timed => hardware_hub::stress::format_duration(config.seconds),
+        RunMode::Timed => monitor_hub::stress::format_duration(config.seconds),
         RunMode::Continuous => "continuous".into(),
         RunMode::Passes => format!("{} passes", config.target_passes),
     };
@@ -2875,7 +2875,7 @@ mod tests {
 
     #[test]
     fn narrow_history_plot_wraps_long_sensor_labels_on_hover() {
-        use hardware_hub::telemetry::Snapshot;
+        use monitor_hub::telemetry::Snapshot;
         use std::time::Duration;
         let ctx = egui::Context::default();
         let mut history = History::default();

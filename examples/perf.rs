@@ -3,7 +3,7 @@
 //! Run with `cargo run --release --example perf`. No hardware is touched and
 //! nothing is written to disk. The numbers are indicative for this machine.
 
-use hardware_hub::{
+use monitor_hub::{
     history::History,
     telemetry::{Process, Snapshot, Temperature},
 };
@@ -66,7 +66,7 @@ fn main() {
     }
     let started = Instant::now();
     for _ in 0..iterations {
-        let segments = hardware_hub::history::segments(&history, at, |s| s.cpu);
+        let segments = monitor_hub::history::segments(&history, at, |s| s.cpu);
         std::hint::black_box(&segments);
     }
     let graph_ns = started.elapsed().as_nanos() as f64 / iterations as f64;

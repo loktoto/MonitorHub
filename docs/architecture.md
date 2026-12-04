@@ -1,6 +1,6 @@
 # Architecture
 
-Hardware Hub is a single-binary, zero-telemetry-upload Rust desktop application built on `eframe`/`egui` with strict separation between background hardware collection, UI rendering, and bounded manual verification workers.
+Monitor Hub is a single-binary, zero-telemetry-upload Rust desktop application built on `eframe`/`egui` with strict separation between background hardware collection, UI rendering, and bounded manual verification workers.
 
 ## Data Flow & Threading
 

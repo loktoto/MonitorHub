@@ -264,7 +264,7 @@ mod tests {
 
     fn run_test(direct: bool) {
         let dir = std::env::temp_dir().join(format!(
-            "hardware-hub-bench-test-{}-{direct}",
+            "monitor-hub-bench-test-{}-{direct}",
             std::process::id()
         ));
         std::fs::create_dir(&dir).unwrap();
@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn stops_and_removes_scratch_when_cancelled_between_passes() {
         let dir =
-            std::env::temp_dir().join(format!("hardware-hub-bench-stop-{}", std::process::id()));
+            std::env::temp_dir().join(format!("monitor-hub-bench-stop-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let cancel = AtomicBool::new(false);
         let run = exercise(&dir, 16, false, &cancel, |_, row| {

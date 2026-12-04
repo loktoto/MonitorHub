@@ -6,7 +6,7 @@
 use crate::ui::{kind_label, theme::*, widgets::*, Page, STRESS_KINDS};
 use crate::App;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
-use hardware_hub::{
+use monitor_hub::{
     stress::{
         self, Config, CpuWorkload, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext,
         RunMode, Status, MAX_DISK_FILE_MIB, MAX_DISK_WRITE_CAP_MIB, MAX_TIMED_SECONDS,
@@ -586,7 +586,7 @@ impl App {
                 self.thermal_stop = Default::default();
                 self.run_thermal_rule =
                     self.auto_stop_on_heat
-                        .then_some(hardware_hub::alerts::Threshold {
+                        .then_some(monitor_hub::alerts::Threshold {
                             celsius: self.alert_celsius,
                             hold: std::time::Duration::from_secs(self.alert_hold_secs),
                             severity: self.alert_severity,

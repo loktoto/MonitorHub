@@ -4,7 +4,7 @@
 use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
-use hardware_hub::{
+use monitor_hub::{
     diskbench, netcheck,
     sensors::win_storage::DriveLiveHealth,
     smart,

@@ -14,7 +14,7 @@ pub fn export(path: &Path, format: Format, records: &[ResultRecord]) -> Result<(
     let data = match format {
         Format::Json => serde_json::to_vec_pretty(&serde_json::json!({"schema_version":1,"app_version":env!("CARGO_PKG_VERSION"),"results":records})).map_err(|e| e.to_string())?,
         Format::Text => {
-            let mut out=format!("Hardware Hub report · version {}\n\n",env!("CARGO_PKG_VERSION"));
+            let mut out=format!("Monitor Hub report · version {}\n\n",env!("CARGO_PKG_VERSION"));
             for r in records {
                 let settings=match r.kind {
                     crate::stress::Kind::Cpu=>format!("workers {}, workload {}",r.config.workers,r.config.cpu_workload.label()),
@@ -97,7 +97,7 @@ pub fn render_certificate(record: &ResultRecord, peak_c: Option<f32>) -> String 
         crate::stress::RunMode::Passes => format!("{} pass(es)", record.config.target_passes),
     };
     format!(
-        "HARDWARE HUB · RUN SUMMARY\n\
+        "MONITOR HUB · RUN SUMMARY\n\
          version {version} · generated {timestamp}\n\
          \n\
          Result:      {verdict}\n\

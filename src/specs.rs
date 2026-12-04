@@ -2791,7 +2791,7 @@ NVMExpress:
             ..Default::default()
         });
         let unique = format!(
-            "hardware-hub-cache-test-{}-{}.json",
+            "monitor-hub-cache-test-{}-{}.json",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

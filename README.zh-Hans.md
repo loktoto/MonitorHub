@@ -1,12 +1,14 @@
-# Hardware Hub｜全能硬件监控与诊断工作台
+# Monitor Hub｜全能硬件监控与诊断工作台
 
 [English](README.md) · [繁體中文](README.zh-Hant.md)
 
-Hardware Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模块严格分区展示实时遥测与完整规格：涵盖 CPU（每核温度、核心频率、架构制程、缓存与指令集）、GPU（核心与热点温度、显存颗粒与位宽、功耗电压与风扇转速）、内存（品牌、型号、通道模式、Rank 与频率电压）、存储（品牌、NAND 闪存类型 SLC/MLC/TLC/QLC、主控、实时温度与 NVMe S.M.A.R.T. 健康度）、主板芯片组与显示器 EDID、网络适配器、帧时间 CSV 分析以及手动稳定性测试与报告导出。
+Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模块严格分区展示实时遥测与完整规格：涵盖 CPU（每核温度、核心频率、架构制程、缓存与指令集）、GPU（核心与热点温度、显存颗粒与位宽、功耗电压与风扇转速）、内存（品牌、型号、通道模式、Rank 与频率电压）、存储（品牌、NAND 闪存类型 SLC/MLC/TLC/QLC、主控、实时温度与 NVMe S.M.A.R.T. 健康度）、主板芯片组与显示器 EDID、网络适配器、帧时间 CSV 分析以及手动稳定性测试与报告导出。
 
 全面支持 Windows、macOS 与 Linux，采用 Carbon 界面，同时提供紧凑分栏与展开工作区模式。
 
-![监控界面](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
+以下为更名前的开发版截图。
+
+![监控界面](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
 
 1. 从[英文首页](README.md#get-started)下载对应平台版本，或按[开发指南](docs/DEVELOPMENT.md)从源码构建。
 2. 打开 **Overview** 查看按硬件分类的传感器树与核心指标，按需进入 **CPU**、**GPU**、**Memory**、**Storage**、**Board**、**Network** 与 **Thermals** 查看完整详情。
@@ -15,4 +17,4 @@ Hardware Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模�
 
 稳定性检查通过不等于硬件认证；磁盘写入测试会消耗闪存寿命，高温自动停止仅为辅助保护。
 
-[功能介绍](README.md#what-you-can-do) · [兼容性](docs/COMPATIBILITY.md) · [测试状态](docs/TESTING.md) · [反馈](https://github.com/loktoto/All-in-one-monitor-testing-hub/issues/new/choose) · [自愿支持](docs/support/README.md)
+[功能介绍](README.md#what-you-can-do) · [兼容性](docs/COMPATIBILITY.md) · [测试状态](docs/TESTING.md) · [反馈](https://github.com/loktoto/MonitorHub/issues/new/choose) · [自愿支持](docs/support/README.md)

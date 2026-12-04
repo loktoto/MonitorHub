@@ -119,10 +119,10 @@ impl Default for Settings {
             alert_hold_secs: 5,
             auto_stop_on_heat: false,
             pinned_sensors: Vec::new(),
-            history_path: "hardware-hub-history.csv".into(),
-            log_path: "hardware-hub-session.csv".into(),
-            sensor_log_path: "hardware-hub-sensor.csv".into(),
-            report: "hardware-hub-report.txt".into(),
+            history_path: "monitor-hub-history.csv".into(),
+            log_path: "monitor-hub-session.csv".into(),
+            sensor_log_path: "monitor-hub-sensor.csv".into(),
+            report: "monitor-hub-report.txt".into(),
             overview: OverviewOpen::default(),
         }
     }
@@ -131,20 +131,37 @@ impl Default for Settings {
 impl Settings {
     /// Directory that holds the settings file for the current user.
     pub fn config_dir() -> Option<PathBuf> {
+        Self::config_base().map(|base| base.join("monitor-hub"))
+    }
+
+    fn config_base() -> Option<PathBuf> {
         #[cfg(target_os = "windows")]
         {
-            std::env::var_os("APPDATA").map(|base| PathBuf::from(base).join("hardware-hub"))
+            std::env::var_os("APPDATA").map(PathBuf::from)
         }
         #[cfg(not(target_os = "windows"))]
         {
             if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
                 if !xdg.is_empty() {
-                    return Some(PathBuf::from(xdg).join("hardware-hub"));
+                    return Some(PathBuf::from(xdg));
                 }
             }
-            std::env::var_os("HOME")
-                .map(|home| PathBuf::from(home).join(".config").join("hardware-hub"))
+            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config"))
         }
+    }
+
+    /// Use legacy settings when no new file exists; never overwrite the old file.
+    fn load_from(base: &std::path::Path) -> Self {
+        let current = base.join("monitor-hub").join("settings.json");
+        let text = match std::fs::read_to_string(current) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::read_to_string(base.join("hardware-hub").join("settings.json"))
+            }
+            result => result,
+        };
+        text.ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
     }
 
     /// Full path of the JSON settings file, if a config directory is known.
@@ -161,13 +178,9 @@ impl Settings {
     /// Read settings from disk. Any failure (missing file, bad JSON, no config
     /// directory) yields the defaults so startup is never blocked.
     pub fn load() -> Self {
-        let Some(path) = Self::path() else {
-            return Self::default();
-        };
-        match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
-            Err(_) => Self::default(),
-        }
+        Self::config_base()
+            .map(|base| Self::load_from(&base))
+            .unwrap_or_default()
     }
 
     /// Write settings to disk, creating the config directory if needed. The
@@ -189,6 +202,34 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uses_legacy_settings_only_until_a_new_file_exists() {
+        let base = std::env::temp_dir().join(format!(
+            "monitor-hub-settings-migration-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let legacy = base.join("hardware-hub");
+        let current = base.join("monitor-hub");
+        for dir in [&legacy, &current] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let old_text = r#"{"report":"old-custom.txt"}"#;
+        std::fs::write(legacy.join("settings.json"), old_text).unwrap();
+        assert_eq!(Settings::load_from(&base).report, "old-custom.txt");
+        std::fs::write(
+            current.join("settings.json"),
+            r#"{"report":"new-custom.txt"}"#,
+        )
+        .unwrap();
+        assert_eq!(Settings::load_from(&base).report, "new-custom.txt");
+        assert_eq!(
+            std::fs::read_to_string(legacy.join("settings.json")).unwrap(),
+            old_text
+        );
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn defaults_are_sane() {

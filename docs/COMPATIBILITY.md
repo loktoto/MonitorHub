@@ -12,4 +12,4 @@ Platform coverage varies by device, driver, and user permissions. Every sensor i
 | Platform temperatures & fans | ACPI board zones + native GPU/NVMe + optional local sensor bus / JSON telemetry feed | Direct AppleSMC via IOKit | Direct `/sys/class/hwmon` (no root required) |
 | Release targets | x64 / ARM64 | Intel / Apple silicon | x64 / ARM64 |
 
-Hardware Hub performs offline frame-time CSV analysis only (no in-game hook or overlay) and strictly read-only telemetry (no fan curve writes, voltage writes, or overclocking).
+Monitor Hub performs offline frame-time CSV analysis only (no in-game hook or overlay) and strictly read-only telemetry (no fan curve writes, voltage writes, or overclocking).

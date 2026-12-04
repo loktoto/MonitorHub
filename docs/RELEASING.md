@@ -15,7 +15,7 @@ Compare the SHA-256 digest with the corresponding release checksum. On Windows u
 
 ## Current state
 
-No permanent release asset or signing evidence is claimed. Existing CI artifacts expire and require sign-in. [Release page](https://github.com/loktoto/All-in-one-monitor-testing-hub/releases) · [CI evidence](TESTING.md).
+No permanent release asset or signing evidence is claimed. Existing CI artifacts expire and require sign-in. [Release page](https://github.com/loktoto/MonitorHub/releases) · [CI evidence](TESTING.md).
 
 References: [GitHub releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases), [GitHub CLI release creation](https://cli.github.com/manual/gh_release_create), [GitHub release integrity](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity).
 

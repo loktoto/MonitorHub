@@ -11,7 +11,7 @@ use crate::ui::{
     Page,
 };
 use eframe::egui::{self, RichText};
-use hardware_hub::{
+use monitor_hub::{
     alerts::{self, Severity, Threshold},
     frames::FrameSummary,
     history::History,
@@ -38,9 +38,9 @@ use std::{
 fn main() -> eframe::Result {
     if std::env::args_os()
         .nth(1)
-        .is_some_and(|arg| arg == hardware_hub::stress::GPU_WORKER_FLAG)
+        .is_some_and(|arg| arg == monitor_hub::stress::GPU_WORKER_FLAG)
     {
-        return hardware_hub::stress::run_gpu_worker()
+        return monitor_hub::stress::run_gpu_worker()
             .map_err(|error| eframe::Error::AppCreation(std::io::Error::other(error).into()));
     }
     let settings = Settings::load();
@@ -55,7 +55,7 @@ fn main() -> eframe::Result {
     // Compact Mode).
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Hardware Hub")
+            .with_title("Monitor Hub")
             .with_inner_size(initial_size)
             .with_min_inner_size(MIN_WINDOW_SIZE)
             .with_icon(app_icon()),
@@ -64,7 +64,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Hardware Hub",
+        "Monitor Hub",
         opts,
         Box::new(move |cc| Ok(Box::new(App::new(cc, settings, compact)))),
     )
@@ -221,7 +221,7 @@ pub(crate) struct App {
     pub cpu_workload: CpuWorkload,
     pub mib: usize,
     pub disk_write_limit_mib: u64,
-    pub disk_benchmark: Option<hardware_hub::diskbench::Run>,
+    pub disk_benchmark: Option<monitor_hub::diskbench::Run>,
     pub disk_bench_mount: String,
     pub disk_bench_mib: usize,
     pub disk_bench_direct: bool,
@@ -262,7 +262,7 @@ pub(crate) struct App {
     pub smart_report: Option<SmartReport>,
     pub smart_message: String,
     pub smart_source: String,
-    pub smart_devices: Vec<hardware_hub::smart::Device>,
+    pub smart_devices: Vec<monitor_hub::smart::Device>,
     pub smart_device: usize,
     pub smart_update: Option<std::sync::mpsc::Receiver<ui::hardware::SmartUpdate>>,
     pub frame_path: String,
@@ -412,18 +412,18 @@ impl App {
             thermal_stop: alerts::ThermalStop::default(),
             run_thermal_rule: None,
 
-            report: non_empty(&settings.report, "hardware-hub-report.txt"),
+            report: non_empty(&settings.report, "monitor-hub-report.txt"),
             report_format: Format::Text,
-            certificate_path: "hardware-hub-run-summary.txt".into(),
+            certificate_path: "monitor-hub-run-summary.txt".into(),
             compare_a: 0,
             compare_b: 0,
             gpu_index: 0,
             gpu_initialized: false,
             message: String::new(),
             history: History::default(),
-            history_path: non_empty(&settings.history_path, "hardware-hub-history.csv"),
-            log_path: non_empty(&settings.log_path, "hardware-hub-session.csv"),
-            all_sensor_log_path: "hardware-hub-all-sensors.csv".into(),
+            history_path: non_empty(&settings.history_path, "monitor-hub-history.csv"),
+            log_path: non_empty(&settings.log_path, "monitor-hub-session.csv"),
+            all_sensor_log_path: "monitor-hub-all-sensors.csv".into(),
             recorder: None,
             process_query: String::new(),
             process_sort_memory: false,
@@ -456,8 +456,8 @@ impl App {
             alert_severity: Severity::Warning,
             selected_temp_key: String::new(),
             compare_temp_keys: Vec::new(),
-            sensor_log_path: non_empty(&settings.sensor_log_path, "hardware-hub-sensor.csv"),
-            system_report_path: "hardware-hub-system.txt".into(),
+            sensor_log_path: non_empty(&settings.sensor_log_path, "monitor-hub-sensor.csv"),
+            system_report_path: "monitor-hub-system.txt".into(),
             system_report_format: Format::Text,
             system_report_redact: true,
             reduce_motion: settings.reduce_motion,
@@ -904,7 +904,7 @@ impl App {
             ctx.show_viewport_immediate(
                 egui::ViewportId::from_hash_of("floating-monitor"),
                 egui::ViewportBuilder::default()
-                    .with_title("Hardware Hub · HUD")
+                    .with_title("Monitor Hub · HUD")
                     .with_inner_size([292.0, hud_height])
                     .with_min_inner_size([252.0, 128.0])
                     .with_always_on_top(),
@@ -913,7 +913,7 @@ impl App {
                         .fill(PANEL)
                         .inner_margin(egui::Margin::same(11));
                     if class == egui::ViewportClass::Embedded {
-                        egui::Window::new("Hardware Hub · HUD")
+                        egui::Window::new("Monitor Hub · HUD")
                             .open(&mut keep_open)
                             .frame(hud_frame)
                             .show(ctx, |ui| {
@@ -1022,7 +1022,7 @@ mod tests {
 
     #[test]
     fn every_page_renders_at_compact_and_expanded_widths() {
-        use hardware_hub::telemetry::{Process, Temperature};
+        use monitor_hub::telemetry::{Process, Temperature};
 
         let snapshot = Arc::new(Snapshot {
             updated_at: Some(Instant::now()),
@@ -1512,7 +1512,7 @@ mod tests {
     }
 
     fn qa_snapshot() -> Arc<Snapshot> {
-        use hardware_hub::telemetry::{Disk, Fan, Network, Process, Temperature};
+        use monitor_hub::telemetry::{Disk, Fan, Network, Process, Temperature};
         Arc::new(Snapshot {
             updated_at: Some(Instant::now()),
             ready: true,
@@ -1597,8 +1597,8 @@ mod tests {
         })
     }
 
-    fn qa_result(kind: Kind) -> hardware_hub::stress::ResultRecord {
-        use hardware_hub::stress::{Config, ReportContext, ResultRecord, Status};
+    fn qa_result(kind: Kind) -> monitor_hub::stress::ResultRecord {
+        use monitor_hub::stress::{Config, ReportContext, ResultRecord, Status};
         ResultRecord {
             kind,
             status: Status::Completed,
@@ -1892,7 +1892,7 @@ mod tests {
 
     #[test]
     fn stress_button_runs_to_completion_and_reports_export() {
-        use hardware_hub::stress::Status;
+        use monitor_hub::stress::Status;
 
         let snapshot = qa_snapshot();
         let specs = qa_specs();
@@ -1944,7 +1944,7 @@ mod tests {
         assert!(labels.iter().any(|(text, _)| text == "COMPLETED"));
 
         let dir = std::env::temp_dir().join(format!(
-            "hardware-hub-qa-{}-{}",
+            "monitor-hub-qa-{}-{}",
             std::process::id(),
             Instant::now().elapsed().as_nanos()
         ));
@@ -1996,7 +1996,7 @@ mod tests {
             copy.platform_output.commands.iter().any(|command| matches!(
                 command,
                 egui::OutputCommand::CopyText(text)
-                    if text.contains("Hardware Hub Verification")
+                    if text.contains("Monitor Hub Verification")
             )),
             "Copy Summary did not queue a clipboard command"
         );
@@ -2215,7 +2215,7 @@ mod tests {
             copy.platform_output.commands.iter().any(|command| matches!(
                 command,
                 egui::OutputCommand::CopyText(text)
-                    if text.contains("Hardware Hub Summary")
+                    if text.contains("Monitor Hub Summary")
             )),
             "Copy Specs did not queue a clipboard command"
         );
@@ -2302,7 +2302,7 @@ mod tests {
 
     fn qa_temp_dir(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "hardware-hub-qa-{tag}-{}-{}",
+            "monitor-hub-qa-{tag}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -2386,7 +2386,7 @@ mod tests {
 
     #[test]
     fn typing_owns_the_keyboard_and_escape_never_cancels_a_run() {
-        use hardware_hub::stress::Status;
+        use monitor_hub::stress::Status;
 
         let snapshot = qa_snapshot();
         let specs = qa_specs();
@@ -2867,8 +2867,8 @@ mod tests {
     }
 
     fn rich_hardware_fixture() -> (Arc<Snapshot>, Arc<SystemSpecs>) {
-        use hardware_hub::sensors::win_storage::DriveLiveHealth;
-        use hardware_hub::telemetry::{
+        use monitor_hub::sensors::win_storage::DriveLiveHealth;
+        use monitor_hub::telemetry::{
             Disk, Fan, GpuFanTelemetry, GpuTelemetry, HardwareDomain, MetricReading, Network,
             Temperature,
         };

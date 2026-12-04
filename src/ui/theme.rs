@@ -1,8 +1,8 @@
-//! Hardware Hub design tokens, theme installation, formatting helpers, and
+//! Monitor Hub design tokens, theme installation, formatting helpers, and
 //! native Windows dark titlebar integration.
 
 use eframe::egui::{self, Color32, CornerRadius, Stroke};
-use hardware_hub::stress::Status;
+use monitor_hub::stress::Status;
 use std::{fs, path::PathBuf, sync::OnceLock};
 
 // ---------------------------------------------------------------- surface tokens
@@ -623,7 +623,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 // ---------------------------------------------------------------- native Windows dark titlebar
 /// Enable native dark titlebar (`DWMWA_USE_IMMERSIVE_DARK_MODE`) on every
 /// top-level window belonging to this process so Windows 10/11 does not render
-/// a bright white caption bar above the dark Hardware Hub workspace.
+/// a bright white caption bar above the dark Monitor Hub workspace.
 #[cfg(target_os = "windows")]
 pub fn apply_dark_titlebar() {
     use std::ffi::c_void;

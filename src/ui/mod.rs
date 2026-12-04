@@ -1,4 +1,4 @@
-//! Modular UI layer for Hardware Hub.
+//! Modular UI layer for Monitor Hub.
 //!
 //! Organized by functional purpose:
 //! - `theme`: Design tokens, semantic palette, formatters, dark titlebar
@@ -19,7 +19,7 @@ pub mod stress_lab;
 pub mod theme;
 pub mod widgets;
 
-use hardware_hub::stress::Kind;
+use monitor_hub::stress::Kind;
 
 /// Shared destinations for the sidebar and compact workspace tabs.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

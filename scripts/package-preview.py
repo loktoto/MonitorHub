@@ -41,7 +41,7 @@ def main():
         raise SystemExit("Specify a supported platform")
     platform = sys.argv[1]
     windows = platform.startswith("windows-")
-    name = "hardware-hub.exe" if windows else "hardware-hub"
+    name = "monitor-hub.exe" if windows else "monitor-hub"
     binary = Path("target/release") / name
     documentation = [
         Path("LICENSE"),
@@ -74,7 +74,7 @@ def main():
         raise SystemExit(f"Expected {platform} binary, found {detected or 'unrecognized format'}")
     dist = Path("dist")
     dist.mkdir(exist_ok=True)
-    output = dist / f"hardware-hub-{platform}{'.zip' if windows else '.tar.gz'}"
+    output = dist / f"monitor-hub-{platform}{'.zip' if windows else '.tar.gz'}"
     if windows:
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for member, path in files.items():

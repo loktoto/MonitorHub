@@ -1,12 +1,14 @@
-# Hardware Hub｜全能硬件監控與診斷工作台
+# Monitor Hub｜全能硬件監控與診斷工作台
 
 [English](README.md) · [简体中文](README.zh-Hans.md)
 
-Hardware Hub 是一款本機運行的輕量級 Rust 桌面應用，採用 Carbon 介面並依硬件子系統嚴格分區，提供完整實時監控、硬件規格檢視、手動穩定性檢查、磁碟基準測試與報告匯出，支援 Windows、macOS 及 Linux。
+Monitor Hub 是一款本機運行的輕量級 Rust 桌面應用，採用 Carbon 介面並依硬件子系統嚴格分區，提供完整實時監控、硬件規格檢視、手動穩定性檢查、磁碟基準測試與報告匯出，支援 Windows、macOS 及 Linux。
 
 下載方式與建置指引請參閱 [英文首頁](README.md#get-started)。
 
-![監控畫面](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
+以下係更名前嘅開發版截圖。
+
+![監控畫面](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
 
 | 功能 | 用途 |
 | --- | --- |
@@ -23,6 +25,6 @@ Hardware Hub 是一款本機運行的輕量級 Rust 桌面應用，採用 Carbon
 
 先下載對應系統的發布套件，或按 [建置指南](docs/DEVELOPMENT.md) 編譯。開啟 Overview 查看即時讀數；需要時再手動啟動短時間測試並保持監察，異常時按 `Esc` 立即停止。測試通過不等於硬件認證。
 
-[相容性](docs/COMPATIBILITY.md) · [測試狀態](docs/TESTING.md) · [使用指南](docs/USER_GUIDE.md) · [回報問題](https://github.com/loktoto/All-in-one-monitor-testing-hub/issues/new/choose)
+[相容性](docs/COMPATIBILITY.md) · [測試狀態](docs/TESTING.md) · [使用指南](docs/USER_GUIDE.md) · [回報問題](https://github.com/loktoto/MonitorHub/issues/new/choose)
 
 ☕ [請作者飲杯咖啡](docs/support/README.md)（自願支持，不影響功能）

@@ -1,12 +1,12 @@
 [package]
-name = "hardware-hub"
+name = "monitor-hub"
 version = "1.0.0"
 edition = "2021"
 rust-version = "1.88"
 description = "A local hardware monitor and bounded manual test bench"
 license = "MIT"
 authors = ["Loktoto"]
-repository = "https://github.com/loktoto/All-in-one-monitor-testing-hub"
+repository = "https://github.com/loktoto/MonitorHub"
 readme = "README.md"
 keywords = ["hardware", "monitor", "diagnostics", "egui", "desktop"]
 categories = ["gui", "hardware-support", "visualization"]
@@ -50,5 +50,5 @@ strip = true
 
 # Keep the core stress/telemetry crate optimized for speed while trimming
 # UI, GPU shader compiler, and transitive dependency footprint.
-[profile.release.package.hardware-hub]
+[profile.release.package.monitor-hub]
 opt-level = 3

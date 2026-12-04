@@ -97,10 +97,10 @@ jobs:
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]
           cd dist
-          for file in hardware-hub-windows-{x64,arm64}.zip hardware-hub-{macos,linux}-{x64,arm64}.tar.gz; do
+          for file in monitor-hub-windows-{x64,arm64}.zip monitor-hub-{macos,linux}-{x64,arm64}.tar.gz; do
             test -s "$file"
           done
           test "$(find . -maxdepth 1 -type f | wc -l)" -eq 6
-          sha256sum hardware-hub-* > SHA256SUMS.txt
+          sha256sum monitor-hub-* > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
-          gh release create "$TAG" hardware-hub-* SHA256SUMS.txt --target "$GITHUB_SHA" --draft --prerelease --title "Hardware Hub $TAG" --notes "Development preview. Source commit: $GITHUB_SHA. Automated tests and native builds completed; physical hardware coverage is limited. Portable unsigned packages, not installers. Review and test before publishing."
+          gh release create "$TAG" monitor-hub-* SHA256SUMS.txt --target "$GITHUB_SHA" --draft --prerelease --title "Monitor Hub $TAG" --notes "Development preview. Source commit: $GITHUB_SHA. Automated tests and native builds completed; physical hardware coverage is limited. Portable unsigned packages, not installers. Review and test before publishing."

@@ -1,6 +1,6 @@
 <div align="center">
 
-# Hardware Hub
+# Monitor Hub
 
 **One desktop workspace for deep hardware telemetry, per-component diagnostics, and supervised stability checks.**
 
@@ -8,24 +8,24 @@ A fast, local, MIT-licensed Rust desktop hardware monitor and diagnostic suite f
 
 [![Release](https://img.shields.io/badge/Interface-Carbon%20Production-10b981)](docs/TESTING.md)
 [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
-[![CI](https://github.com/loktoto/All-in-one-monitor-testing-hub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/loktoto/All-in-one-monitor-testing-hub/actions/workflows/ci.yml)
+[![CI](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml)
 
 [Get started](#get-started) · [Features](#what-you-can-do) · [Screenshots](#screenshots) · [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [Support](#support-the-project)
 
 [Español](docs/i18n/es.md) · [Français](docs/i18n/fr.md) · [Deutsch](docs/i18n/de.md) · [日本語](docs/i18n/ja.md) · [한국어](docs/i18n/ko.md) · [Português (Brasil)](docs/i18n/pt-BR.md)
 
-[![Source ZIP](https://img.shields.io/badge/Download-Source%20ZIP-2563eb)](https://codeload.github.com/loktoto/All-in-one-monitor-testing-hub/zip/refs/heads/main) [![Release downloads](https://img.shields.io/badge/Download-Releases-475569)](https://github.com/loktoto/All-in-one-monitor-testing-hub/releases)
+[![Source ZIP](https://img.shields.io/badge/Download-Source%20ZIP-2563eb)](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) [![Release downloads](https://img.shields.io/badge/Download-Releases-475569)](https://github.com/loktoto/MonitorHub/releases)
 
 </div>
 
-Hardware Hub ships the Carbon interface on `main` for both compact side-by-side monitoring and expanded hardware diagnostics, organizing every sensor and hardware detail strictly under its owning component. Check the [testing record](docs/TESTING.md) for platform validation details.
+Monitor Hub ships the Carbon interface on `main` for both compact side-by-side monitoring and expanded hardware diagnostics, organizing every sensor and hardware detail strictly under its owning component. Check the [testing record](docs/TESTING.md) for platform validation details.
 
 ## Choose your path
 
 | I want to... | Start here |
 | --- | --- |
 | Try the desktop application | [Get started](#get-started) |
-| Download the full source without a GitHub account | [Source ZIP](https://codeload.github.com/loktoto/All-in-one-monitor-testing-hub/zip/refs/heads/main) |
+| Download the full source without a GitHub account | [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) |
 | Learn the interface | [Visual walkthrough](docs/SCREENSHOTS.md) |
 | Build or contribute | [Developer guide](docs/DEVELOPMENT.md) |
 | Check upcoming milestones | [Roadmap](docs/ROADMAP.md) |
@@ -34,11 +34,13 @@ Hardware Hub ships the Carbon interface on `main` for both compact side-by-side 
 
 See the [user guide](docs/USER_GUIDE.md) and [visual walkthrough](docs/SCREENSHOTS.md) for the current Carbon navigation and per-component hardware views.
 
-![Hardware Hub overview screenshot](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
+Development screenshots below predate the Monitor Hub rename.
+
+![Monitor Hub overview screenshot](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/overview.png?raw=true)
 
 | Thermal monitoring | Manual checks |
 | --- | --- |
-| ![Thermals and sensor history](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/thermals.png?raw=true) | ![Stress Lab result](https://github.com/loktoto/All-in-one-monitor-testing-hub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/stress-result.png?raw=true) |
+| ![Thermals and sensor history](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/thermals.png?raw=true) | ![Stress Lab result](https://github.com/loktoto/MonitorHub/blob/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final/stress-result.png?raw=true) |
 
 ## What you can do
 
@@ -61,15 +63,16 @@ Hardware coverage depends on OS, drivers, permissions, and physical sensors. Mis
 
 No account or cloud service is required. No stress check starts automatically.
 
-Download a published package from [GitHub Releases](https://github.com/loktoto/All-in-one-monitor-testing-hub/releases), or build directly from source below.
+Download a published package from [GitHub Releases](https://github.com/loktoto/MonitorHub/releases), or build directly from source below.
+Existing releases keep their original filenames. New builds use `monitor-hub` (`monitor-hub.exe` on Windows). Existing preferences are read if no Monitor Hub settings exist; the original settings file is left untouched.
 
 ### Build from source
 
 Install Rust 1.88 or newer and the platform prerequisites in the [developer guide](docs/DEVELOPMENT.md).
 
 ```sh
-git clone https://github.com/loktoto/All-in-one-monitor-testing-hub.git
-cd All-in-one-monitor-testing-hub
+git clone https://github.com/loktoto/MonitorHub.git
+cd MonitorHub
 cargo run --release --locked
 ```
 
@@ -103,17 +106,17 @@ The native Rust/egui desktop application reads documented local OS, CPUID, GPU d
 | Check platform support | [Compatibility](docs/COMPATIBILITY.md) |
 | Build or contribute | [Development](docs/DEVELOPMENT.md) · [Contributing](CONTRIBUTING.md) |
 | Understand validation | [Testing and release status](docs/TESTING.md) |
-| Browse the code | [Source](https://github.com/loktoto/All-in-one-monitor-testing-hub) · [Architecture](docs/architecture.md) |
-| Report a bug or request a feature | [Issues](https://github.com/loktoto/All-in-one-monitor-testing-hub/issues/new/choose) |
+| Browse the code | [Source](https://github.com/loktoto/MonitorHub) · [Architecture](docs/architecture.md) |
+| Report a bug or request a feature | [Issues](https://github.com/loktoto/MonitorHub/issues/new/choose) |
 | Report a security concern | [Security](SECURITY.md) |
 
 ## Support the project
 
-If Hardware Hub helps you, consider a star, feedback, translation, code contribution, or voluntary donation.
+If Monitor Hub helps you, consider a star, feedback, translation, code contribution, or voluntary donation.
 
 ☕ **[Buy me a coffee](docs/support/README.md)** — PayMe, FPS, Binance Pay, and network-specific cryptocurrency. Donations do not unlock features.
 
-[Star on GitHub](https://github.com/loktoto/All-in-one-monitor-testing-hub) · [Contribute](CONTRIBUTING.md)
+[Star on GitHub](https://github.com/loktoto/MonitorHub) · [Contribute](CONTRIBUTING.md)
 
 ## Safety and privacy
 

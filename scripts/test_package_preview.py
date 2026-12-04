@@ -18,7 +18,7 @@ class BinaryPlatformTest(unittest.TestCase):
             ("macos-arm64", b"\xcf\xfa\xed\xfe\x0c\0\0\x01"),
         ]
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "hardware-hub"
+            path = Path(folder) / "monitor-hub"
             for platform, header in cases:
                 with self.subTest(platform=platform):
                     path.write_bytes(header)

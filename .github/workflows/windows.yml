@@ -26,9 +26,9 @@ jobs:
       - name: Record portable executable size
         shell: pwsh
         run: |
-          $size = (Get-Item target/release/hardware-hub.exe).Length
+          $size = (Get-Item target/release/monitor-hub.exe).Length
           "Portable executable: $size bytes" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
-          name: hardware-hub-windows-${{ matrix.arch }}
-          path: target/release/hardware-hub.exe
+          name: monitor-hub-windows-${{ matrix.arch }}
+          path: target/release/monitor-hub.exe

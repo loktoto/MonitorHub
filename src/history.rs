@@ -320,7 +320,7 @@ mod tests {
         sample.cores.clear();
         history.record(&sample, now);
         let path = std::env::temp_dir().join(format!(
-            "hardware-hub-history-{}-{}.csv",
+            "monitor-hub-history-{}-{}.csv",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -383,7 +383,7 @@ mod tests {
             Some((61.5, 61.5, 61.5))
         );
         let path = std::env::temp_dir().join(format!(
-            "hardware-hub-sensor-history-{}-{}.csv",
+            "monitor-hub-sensor-history-{}-{}.csv",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -436,7 +436,7 @@ mod tests {
         // TCSF missing in the second sample: blank, never zero.
         history.record(&later, now + Duration::from_secs(1));
         let path = std::env::temp_dir().join(format!(
-            "hardware-hub-all-sensors-{}-{}.csv",
+            "monitor-hub-all-sensors-{}-{}.csv",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

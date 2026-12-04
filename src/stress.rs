@@ -1011,7 +1011,7 @@ pub(crate) fn scratch_with_options(
             .unwrap_or_default()
             .as_nanos();
         let path = dir.join(format!(
-            "hardware-hub-{}-{nonce}-{attempt}.tmp",
+            "monitor-hub-{}-{nonce}-{attempt}.tmp",
             std::process::id()
         ));
         match options.open(&path) {
@@ -1432,7 +1432,7 @@ mod tests {
     #[test]
     fn disk_writes_verifies_and_cleans_up_without_touching_existing_files() {
         let dir = std::env::temp_dir().join(format!(
-            "hardware-hub-test-{}-{}",
+            "monitor-hub-test-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -1651,7 +1651,7 @@ mod tests {
     fn disk_invalid_directory_is_an_error() {
         let mut c = test_config(Kind::Disk);
         c.directory = std::env::temp_dir().join(format!(
-            "hardware-hub-missing-{}-{}",
+            "monitor-hub-missing-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)

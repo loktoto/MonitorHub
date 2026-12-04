@@ -4,7 +4,7 @@
 use crate::ui::{theme::*, widgets::*, Page};
 use crate::App;
 use eframe::egui::{self, Color32, RichText, Vec2};
-use hardware_hub::{
+use monitor_hub::{
     alerts::{Severity, Threshold},
     history,
     logging::Recorder,
@@ -817,7 +817,7 @@ impl App {
         } else {
             let mut temperatures: Vec<_> = s.temperatures.iter().collect();
             temperatures.sort_by(|a, b| {
-                let priority = |sensor: &hardware_hub::telemetry::Temperature| {
+                let priority = |sensor: &monitor_hub::telemetry::Temperature| {
                     (
                         self.pinned_sensors.iter().any(|key| key == &sensor.key),
                         sensor.cpu_core || sensor.hot_spot,
@@ -1589,7 +1589,7 @@ impl App {
             ui.add_space(6.0);
             #[cfg(target_os = "windows")]
             {
-                use hardware_hub::sensors::ExternalThermals;
+                use monitor_hub::sensors::ExternalThermals;
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(
                         &mut self.hwinfo_gadget_enabled,

@@ -1,5 +1,5 @@
 //! Bounded local smoke run: CPU, 1 MiB RAM, 1 MiB file, unavailable GPU, JSON export.
-use hardware_hub::{
+use monitor_hub::{
     report::{self, Format},
     stress::{
         self, Config, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext, State, Status,

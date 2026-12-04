@@ -5,7 +5,7 @@ use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
 use eframe::egui::{self, RichText};
 use egui_plot::{HLine, LineStyle, Plot, Points};
-use hardware_hub::{
+use monitor_hub::{
     frames,
     report::{self, Format},
     stress::Kind,
@@ -353,11 +353,11 @@ impl App {
             );
             if self.report_format != before {
                 match self.report_format {
-                    Format::Text if self.report == "hardware-hub-report.json" => {
-                        self.report = "hardware-hub-report.txt".into();
+                    Format::Text if self.report == "monitor-hub-report.json" => {
+                        self.report = "monitor-hub-report.txt".into();
                     }
-                    Format::Json if self.report == "hardware-hub-report.txt" => {
-                        self.report = "hardware-hub-report.json".into();
+                    Format::Json if self.report == "monitor-hub-report.txt" => {
+                        self.report = "monitor-hub-report.json".into();
                     }
                     _ => {}
                 }
@@ -385,7 +385,7 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         idx: usize,
-        r: &hardware_hub::stress::ResultRecord,
+        r: &monitor_hub::stress::ResultRecord,
         peak: Option<f32>,
     ) {
         let tone = status_color(&r.status);
@@ -442,7 +442,7 @@ impl App {
                     }
                     if ghost_button(ui, "Copy Summary").clicked() {
                         let summary = format!(
-                            "Hardware Hub Verification · {} [{}]\n{} ({:.1}s · {})\nConfig: {}",
+                            "Monitor Hub Verification · {} [{}]\n{} ({:.1}s · {})\nConfig: {}",
                             kind_label(r.kind),
                             r.status.to_string().to_uppercase(),
                             r.detail,
@@ -592,7 +592,7 @@ mod tests {
     #[test]
     fn analyzes_a_saved_capture_in_the_background_and_renders_its_timeline() {
         let dir = std::env::temp_dir().join(format!(
-            "hardware-hub-frames-{}-{}",
+            "monitor-hub-frames-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)

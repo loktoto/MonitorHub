@@ -1,6 +1,6 @@
 /target
 *.tmp
-hardware-hub-report.txt
+monitor-hub-report.txt
 .DS_Store
 .workbuddy-ai/
 /test-screenshots/

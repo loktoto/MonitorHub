@@ -602,7 +602,7 @@ fn decode_throttle_reasons(
 
 /// Compute effective GDDR/HBM memory bandwidth in GB/s from NVML memory clock (MHz)
 /// and memory bus width (bits).
-#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
 fn estimate_vram_bandwidth_gbps(
     mem_clock_mhz: u32,
     bus_width_bits: u32,

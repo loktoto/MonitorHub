@@ -1088,7 +1088,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hardware-hub"
+name = "monitor-hub"
 version = "1.0.0"
 dependencies = [
  "csv",

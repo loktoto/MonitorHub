@@ -554,7 +554,7 @@ pub fn render(specs: &SystemSpecs, snapshot: &Snapshot, format: Format, redact: 
     match format {
         Format::Text => {
             let mut out = format!(
-                "Hardware Hub system report · v{} · Unix {stamp}\n\n",
+                "Monitor Hub system report · v{} · Unix {stamp}\n\n",
                 env!("CARGO_PKG_VERSION")
             );
             for (heading, rows) in &sections {

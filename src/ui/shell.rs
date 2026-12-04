@@ -3,7 +3,7 @@
 use crate::ui::{kind_label, theme::*, widgets::*, Page, Workspace, STRESS_KINDS};
 use crate::App;
 use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Stroke, Vec2};
-use hardware_hub::{history::History, stress::Kind, telemetry::Snapshot};
+use monitor_hub::{history::History, stress::Kind, telemetry::Snapshot};
 use std::time::Duration;
 
 pub const COMPACT_SIZE: [f32; 2] = [416.0, 650.0];
@@ -321,7 +321,7 @@ impl App {
             .unwrap_or_else(|| std::env::consts::OS.to_owned());
 
         let mut summary = format!(
-            "Hardware Hub Summary\nCPU: {cpu_line}\nMemory: {ram_line}\nGraphics: {gpu_line}\nStorage: {storage_line}\n"
+            "Monitor Hub Summary\nCPU: {cpu_line}\nMemory: {ram_line}\nGraphics: {gpu_line}\nStorage: {storage_line}\n"
         );
         if let Some(board) = board_line {
             summary.push_str(&format!("Mainboard: {board}\n"));
@@ -365,13 +365,13 @@ impl App {
                         );
                     }
                     ui.label(
-                        RichText::new("Hardware Hub")
+                        RichText::new("Monitor Hub")
                             .family(display_font())
                             .size(if compact { 13.5 } else { 15.5 })
                             .strong()
                             .color(TEXT),
                     )
-                    .on_hover_text(concat!("Hardware Hub v", env!("CARGO_PKG_VERSION")));
+                    .on_hover_text(concat!("Monitor Hub v", env!("CARGO_PKG_VERSION")));
                     if !compact {
                         let age = s.updated_at.map(|at| at.elapsed().as_secs_f32());
                         let (label, tone) = match age {
@@ -1090,7 +1090,7 @@ pub fn floating_hud(
 ) {
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("HARDWARE HUB · HUD")
+            RichText::new("MONITOR HUB · HUD")
                 .monospace()
                 .size(9.5)
                 .strong()
@@ -1117,7 +1117,7 @@ pub fn floating_hud(
                    val: &str,
                    color: Color32,
                    bounds: (f64, f64),
-                   read: &dyn Fn(&hardware_hub::history::Sample) -> Option<f64>| {
+                   read: &dyn Fn(&monitor_hub::history::Sample) -> Option<f64>| {
             let f = egui::Frame::NONE
                 .fill(INPUT)
                 .stroke(Stroke::new(1.0_f32, BORDER))

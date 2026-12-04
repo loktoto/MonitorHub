@@ -409,7 +409,7 @@ mod tests {
 
         let hive = RegKey::predef(HKEY_CURRENT_USER);
         let path = format!(
-            "Software\\HardwareHubTest-{}-{}",
+            "Software\\MonitorHubTest-{}-{}",
             std::process::id(),
             UNIX_EPOCH.elapsed().unwrap().as_nanos()
         );
