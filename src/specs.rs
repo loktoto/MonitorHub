@@ -2096,18 +2096,24 @@ fn profile_flag(value: &str) -> Option<bool> {
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_explicit_bytes(value: &str) -> Option<u64> {
+    let start = value.find('(')?;
+    let inside = &value[start + 1..];
+    let end = inside
+        .as_bytes()
+        .windows(6)
+        .position(|w| w.eq_ignore_ascii_case(b" bytes"))?;
+    let digits: String = inside[..end]
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse::<u64>().ok()
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_capacity(value: &str) -> Option<u64> {
-    if let Some(start) = value.find('(') {
-        let inside = &value[start + 1..];
-        if let Some(end) = inside.find(" bytes") {
-            let digits: String = inside[..end]
-                .chars()
-                .filter(|c| c.is_ascii_digit())
-                .collect();
-            if let Ok(bytes) = digits.parse::<u64>() {
-                return Some(bytes);
-            }
-        }
+    if let Some(bytes) = parse_explicit_bytes(value) {
+        return Some(bytes);
     }
     let mut parts = value.split_whitespace();
     let number: f64 = parts.next()?.replace(',', ".").parse().ok()?;
@@ -2120,6 +2126,31 @@ fn parse_capacity(value: &str) -> Option<u64> {
         _ => return None,
     };
     Some((number * multiplier) as u64)
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_memory_capacity(value: &str) -> Option<u64> {
+    if let Some(bytes) = parse_explicit_bytes(value) {
+        return Some(bytes);
+    }
+    let mut parts = value.split_whitespace();
+    let number: f64 = parts.next()?.replace(',', ".").parse().ok()?;
+    if !number.is_finite() || number < 0.0 {
+        return None;
+    }
+    let unit = parts.next()?.to_ascii_lowercase();
+    let multiplier = match unit.as_str() {
+        "tb" | "tib" => 1024_f64.powi(4),
+        "gb" | "gib" => 1024_f64.powi(3),
+        "mb" | "mib" => 1024_f64.powi(2),
+        "kb" | "kib" => 1024_f64,
+        _ => return None,
+    };
+    let bytes = (number * multiplier).round();
+    if !bytes.is_finite() || bytes > u64::MAX as f64 {
+        return None;
+    }
+    Some(bytes as u64)
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -2140,7 +2171,7 @@ fn parse_memory_profile(text: &str) -> MemoryProfile {
             "Upgradeable Memory" => profile.upgradeable = profile_flag(&value),
             "Size" if current.is_some() => {
                 if let Some(module) = current.as_mut() {
-                    module.size_bytes = parse_capacity(&value);
+                    module.size_bytes = parse_memory_capacity(&value);
                 }
             }
             "Type" if current.is_some() => {
@@ -2506,7 +2537,10 @@ NVMExpress:
         assert_eq!(profile.upgradeable, Some(false));
         assert_eq!(profile.modules.len(), 2);
         assert_eq!(profile.modules[0].slot, "BANK 0/ChannelA-DIMM0");
-        assert_eq!(profile.modules[0].size_bytes, Some(8_000_000_000));
+        assert_eq!(profile.modules[0].size_bytes, Some(8_589_934_592));
+        assert_eq!(profile.modules[1].size_bytes, Some(8_589_934_592));
+        let slot_sum: u64 = profile.modules.iter().filter_map(|m| m.size_bytes).sum();
+        assert_eq!(slot_sum, 16 * 1024 * 1024 * 1024);
         assert_eq!(profile.modules[0].kind, "DDR4");
         assert_eq!(profile.modules[0].speed_mhz, Some(2400));
         assert_eq!(profile.modules[1].manufacturer, "Micron");
@@ -2891,5 +2925,17 @@ NVMExpress:
         assert_eq!(parse_capacity("256,0 GB"), Some(256_000_000_000));
         assert_eq!(parse_capacity("1536 MB"), Some(1_536_000_000));
         assert_eq!(parse_capacity("unknown"), None);
+    }
+
+    #[test]
+    fn memory_capacities_use_binary_units_and_prefer_explicit_bytes() {
+        assert_eq!(parse_memory_capacity("8 GB"), Some(8 * 1024 * 1024 * 1024));
+        assert_eq!(parse_memory_capacity("512 MB"), Some(512 * 1024 * 1024));
+        assert_eq!(
+            parse_memory_capacity("8 GB (8,589,934,592 bytes)"),
+            Some(8_589_934_592)
+        );
+        assert_eq!(parse_memory_capacity("Empty"), None);
+        assert_eq!(parse_memory_capacity("-8 GB"), None);
     }
 }

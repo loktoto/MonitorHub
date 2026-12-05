@@ -13,7 +13,7 @@ Install Rust 1.88 or newer with [rustup](https://rustup.rs/). Windows requires M
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+sudo apt-get install -y libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev
 ```
 
 Run from a graphical desktop. The built binary is `target/release/monitor-hub` (Windows: `monitor-hub.exe`).
