@@ -355,6 +355,28 @@ mod tests {
     ]}]}"#;
 
     #[test]
+    fn extracts_plain_and_chunked_http_200_bodies() {
+        let plain = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n";
+        assert_eq!(
+            extract_http_200_body(plain).as_deref(),
+            Some(b"{}".as_slice())
+        );
+        assert_eq!(
+            extract_http_200_body(chunked).as_deref(),
+            Some(b"{}".as_slice())
+        );
+    }
+
+    #[test]
+    fn ignores_non_successful_local_feed_response() {
+        assert_eq!(
+            extract_http_200_body(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"),
+            None
+        );
+    }
+
+    #[test]
     fn decodes_distinct_cores_domains_and_preserves_unavailable_values() {
         let rows = decode(EXAMPLE.as_bytes()).unwrap();
         assert_eq!(rows.len(), 9);
