@@ -2,9 +2,9 @@
 
 # Monitor Hub
 
-**One desktop workspace for deep hardware telemetry, per-component diagnostics, and supervised stability checks.**
+**See what your PC is doing, down to the component.**
 
-A fast, local, MIT-licensed Rust desktop hardware monitor and diagnostic suite for Windows, macOS, and Linux.
+Monitor CPU, GPU, memory and storage locally. Compare sensor history, run supervised stability checks and export a redacted diagnostic report from one desktop app. Built in Rust for Windows, macOS and Linux.
 
 [![Interface](https://img.shields.io/badge/Interface-Carbon-10b981)](docs/TESTING.md)
 [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
@@ -18,13 +18,14 @@ A fast, local, MIT-licensed Rust desktop hardware monitor and diagnostic suite f
 
 </div>
 
-Monitor Hub ships the Carbon interface on `main` for both compact side-by-side monitoring and expanded hardware diagnostics, organizing every sensor and hardware detail strictly under its owning component. Check the [testing record](docs/TESTING.md) for platform validation details.
+The Carbon interface gives you a compact view for everyday monitoring and an expanded view for diagnostics. Each reading stays with the component it describes. [Check what your platform can report](docs/COMPATIBILITY.md) and [verify build status for the revision you want](docs/TESTING.md).
 
 ## Choose your path
 
 | I want to... | Start here |
 | --- | --- |
-| Try the desktop application | [Get started](#get-started) |
+| Find a ready-to-run build | [Releases and preview packages](#get-started) |
+| Export information for a support ticket | [Redacted CLI report](#headless-cli-hardware-audit-it-support--automation) |
 | Download the full source without a GitHub account | [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) |
 | Learn the interface | [Visual walkthrough](docs/SCREENSHOTS.md) |
 | Build or contribute | [Developer guide](docs/DEVELOPMENT.md) |
@@ -61,7 +62,7 @@ Hardware coverage depends on OS, drivers, permissions, and physical sensors. Mis
 
 ## Get started
 
-No account or cloud service is required. No stress check starts automatically.
+No account or cloud service is needed to run the app. No stress check starts automatically. Source archives are not ready-to-run packages: use a matching binary or build the source yourself.
 
 Check [GitHub Releases](https://github.com/loktoto/MonitorHub/releases) for published packages and their signing status. You can also build directly from source. For an in-development build, look for a `verified-preview-bundle` on the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml). GitHub Actions artifacts require a GitHub account and expire.
 Existing releases keep their original filenames. New builds use `monitor-hub` (`monitor-hub.exe` on Windows). Existing preferences are read if no Monitor Hub settings exist; the original settings file is left untouched.
@@ -84,13 +85,15 @@ Monitor Hub also supports non-interactive CLI hardware audits without opening a 
 # Export redacted JSON hardware & live sensor audit
 monitor-hub --export-system hardware-audit.json
 
-# Export unredacted text audit (includes serial numbers and device paths)
-monitor-hub --export-system hardware-audit.txt --no-redact
+# Export redacted plain text instead
+monitor-hub --export-system hardware-audit.txt
 
 # Version & help
 monitor-hub --version
 monitor-hub --help
 ```
+
+Use `--no-redact` only for a local report that needs full device details; review the file before sharing it.
 
 ### First session
 
