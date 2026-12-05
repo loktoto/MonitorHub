@@ -1281,7 +1281,7 @@ fn spawn_inner(
                     util_gpu_pct,
                     util_encoder_pct,
                     util_decoder_pct,
-                ) = (None, None, None, None, None, None, None);
+                ) = (None, None, None, None, None, None::<u32>, None::<u32>);
 
                 #[cfg(target_os = "windows")]
                 let amd_match = if adapter.vendor_id == 0x1002 && !adapter.software {
