@@ -26,7 +26,7 @@ The Carbon interface gives you a compact view for everyday monitoring and an exp
 | --- | --- |
 | Find a ready-to-run build | [Releases and preview packages](#get-started) |
 | Export information for a support ticket | [Redacted CLI report](#headless-cli-hardware-audit-it-support--automation) |
-| Download the full source without a GitHub account | [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) |
+| Download the source (repository access required) | [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) |
 | Learn the interface | [Visual walkthrough](docs/SCREENSHOTS.md) |
 | Build or contribute | [Developer guide](docs/DEVELOPMENT.md) |
 | Check upcoming milestones | [Roadmap](docs/ROADMAP.md) |
@@ -64,7 +64,7 @@ Hardware coverage depends on OS, drivers, permissions, and physical sensors. Mis
 
 No account or cloud service is needed to run the app. No stress check starts automatically. Source archives are not ready-to-run packages: use a matching binary or build the source yourself.
 
-Check [GitHub Releases](https://github.com/loktoto/MonitorHub/releases) for published packages and their signing status. You can also build directly from source. For an in-development build, look for a `verified-preview-bundle` on the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml). GitHub Actions artifacts require a GitHub account and expire.
+Repository downloads and CI artifacts require a GitHub account with access to this private repository. Check [GitHub Releases](https://github.com/loktoto/MonitorHub/releases) for packages and their signing status. You can also build directly from source. For an in-development build, look for a `verified-preview-bundle` on the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml). GitHub Actions artifacts require a GitHub account and expire.
 Existing releases keep their original filenames. New builds use `monitor-hub` (`monitor-hub.exe` on Windows). Existing preferences are read if no Monitor Hub settings exist; the original settings file is left untouched.
 
 ### Build from source
@@ -141,4 +141,4 @@ If Monitor Hub helps you, consider a star, feedback, translation, code contribut
 
 Stress tests generate heat, increase power usage, and can reveal system instability; storage benchmarks and write tests consume flash write endurance. Supervise checks and stop immediately if temperatures or system behavior are abnormal. Optional thermal auto-stop relies on reported readings and is not a substitute for firmware hardware protection. Reports may contain hardware IDs, serial numbers, or file paths; keep redaction enabled before sharing.
 
-[MIT License](LICENSE) · [Project status](docs/TESTING.md) · [Community conduct](CODE_OF_CONDUCT.md) · [Release process](docs/RELEASING.md) · [Documentation index](docs/README.md)
+[Monitor Hub MIT License](LICENSE) · [Bundled PawnIO module notices](assets/pawnio/README.md) · [Project status](docs/TESTING.md) · [Community conduct](CODE_OF_CONDUCT.md) · [Release process](docs/RELEASING.md) · [Documentation index](docs/README.md)
