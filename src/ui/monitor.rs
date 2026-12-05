@@ -601,7 +601,7 @@ impl App {
         let hottest_sensor = hottest_reading(s);
         let hottest = hottest_sensor.map(|(_, t)| t);
         let temp_str = hottest
-            .map(|value| format!("{value:.0} °C"))
+            .map(|value| self.temp_unit.format_headline(value))
             .unwrap_or_else(unavailable);
         let fan_max = s
             .fans
@@ -620,7 +620,7 @@ impl App {
 
         let mut gpu_parts = vec![short_gpu_headline(&gpu_name)];
         if let Some(hs) = gpu_hotspot {
-            gpu_parts.push(format!("Hot Spot {hs:.0} °C"));
+            gpu_parts.push(format!("Hot Spot {}", self.temp_unit.format_headline(hs)));
         }
         if let Some(vram) = gpu_vram_bytes {
             let vtype = primary_gpu
@@ -642,7 +642,7 @@ impl App {
             &s.gpu_backend
         };
         let gpu_headline = if let Some(t) = gpu_temp {
-            format!("{t:.0} °C")
+            self.temp_unit.format_headline(t)
         } else if let Some(vram) = gpu_vram_bytes {
             decimal_bytes(vram)
         } else if s.adapters.is_empty() && primary_gpu.is_none() {
@@ -924,6 +924,290 @@ impl App {
         }
     }
 
+    /// Render structured sub-category sensor tables inside one hardware domain:
+    /// Voltages, Temperatures, Fans, Fans PWM, Powers, Clocks, Utilization, Performance Limits.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_categorized_sensor_tables(
+        &mut self,
+        ui: &mut egui::Ui,
+        id_prefix: &str,
+        temp_rows: &[RowView<'_>],
+        fan_rows: &[RowView<'_>],
+        metric_rows: &[RowView<'_>],
+        dense: bool,
+        jump_to_thermal_on_click: bool,
+    ) {
+        let is_fan_pwm = |r: &RowView<'_>| {
+            if r.unit != "%" {
+                return false;
+            }
+            let kl = r.key.to_ascii_lowercase();
+            let ll = r.label.to_ascii_lowercase();
+            kl.contains("pwm") || kl.contains("control") || ll.contains("pwm") || ll.contains("fan")
+        };
+        let volts: Vec<RowView<'_>> = metric_rows
+            .iter()
+            .filter(|r| r.unit == "V")
+            .copied()
+            .collect();
+        let fan_pwms: Vec<RowView<'_>> = metric_rows
+            .iter()
+            .filter(|r| is_fan_pwm(r))
+            .copied()
+            .collect();
+        let powers: Vec<RowView<'_>> = metric_rows
+            .iter()
+            .filter(|r| r.unit == "W")
+            .copied()
+            .collect();
+        let clocks: Vec<RowView<'_>> = metric_rows
+            .iter()
+            .filter(|r| r.unit == "MHz")
+            .copied()
+            .collect();
+        let utils: Vec<RowView<'_>> = metric_rows
+            .iter()
+            .filter(|r| r.unit == "%" && !is_fan_pwm(r))
+            .copied()
+            .collect();
+        let limits: Vec<RowView<'_>> = metric_rows
+            .iter()
+            .filter(|r| r.unit == "flag")
+            .copied()
+            .collect();
+        let other: Vec<RowView<'_>> = metric_rows
+            .iter()
+            .filter(|r| !matches!(r.unit, "V" | "W" | "MHz" | "%" | "flag"))
+            .copied()
+            .collect();
+
+        let mut shown = false;
+        let spacer = |ui: &mut egui::Ui, shown: &mut bool| {
+            if *shown {
+                ui.add_space(5.0);
+            } else {
+                ui.add_space(3.0);
+                *shown = true;
+            }
+        };
+
+        if !volts.is_empty() {
+            spacer(ui, &mut shown);
+            sensor_table(
+                ui,
+                &format!("{id_prefix}-volts"),
+                self.locale.text("Voltages", "電壓", "电压"),
+                &volts,
+                None,
+                &self.pinned_sensors,
+                dense,
+            );
+        }
+        if !temp_rows.is_empty() {
+            spacer(ui, &mut shown);
+            let out = sensor_table(
+                ui,
+                &format!("{id_prefix}-temps"),
+                self.locale.text("Temperatures", "溫度", "温度"),
+                temp_rows,
+                (!self.selected_temp_key.is_empty()).then_some(self.selected_temp_key.as_str()),
+                &self.pinned_sensors,
+                dense,
+            );
+            if let Some(key) = out.clicked_key {
+                self.selected_temp_key = key;
+                self.focus_temperature_chart = true;
+                if jump_to_thermal_on_click {
+                    self.page = Page::Thermal;
+                } else {
+                    ui.ctx().request_repaint();
+                }
+            }
+            if let Some(pin_key) = out.toggled_pin {
+                self.toggle_pin_sensor(&pin_key);
+            }
+        }
+        if !fan_rows.is_empty() {
+            spacer(ui, &mut shown);
+            let out = sensor_table(
+                ui,
+                &format!("{id_prefix}-fans"),
+                self.locale.text("Fans", "風扇轉速", "风扇转速"),
+                fan_rows,
+                None,
+                &self.pinned_sensors,
+                dense,
+            );
+            if let Some(pin_key) = out.toggled_pin {
+                self.toggle_pin_sensor(&pin_key);
+            }
+        }
+        if !fan_pwms.is_empty() {
+            spacer(ui, &mut shown);
+            sensor_table(
+                ui,
+                &format!("{id_prefix}-fanpwm"),
+                self.locale.text("Fans PWM", "風扇 PWM", "风扇 PWM"),
+                &fan_pwms,
+                None,
+                &self.pinned_sensors,
+                dense,
+            );
+        }
+        if !powers.is_empty() {
+            spacer(ui, &mut shown);
+            sensor_table(
+                ui,
+                &format!("{id_prefix}-powers"),
+                self.locale.text("Powers", "功耗", "功耗"),
+                &powers,
+                None,
+                &self.pinned_sensors,
+                dense,
+            );
+        }
+        if !clocks.is_empty() {
+            spacer(ui, &mut shown);
+            sensor_table(
+                ui,
+                &format!("{id_prefix}-clocks"),
+                self.locale.text("Clocks", "時脈", "频率"),
+                &clocks,
+                None,
+                &self.pinned_sensors,
+                dense,
+            );
+        }
+        if !utils.is_empty() {
+            spacer(ui, &mut shown);
+            sensor_table(
+                ui,
+                &format!("{id_prefix}-util"),
+                self.locale.text("Utilization", "使用率", "使用率"),
+                &utils,
+                None,
+                &self.pinned_sensors,
+                dense,
+            );
+        }
+        if !limits.is_empty() {
+            spacer(ui, &mut shown);
+            sensor_table(
+                ui,
+                &format!("{id_prefix}-limits"),
+                self.locale
+                    .text("Performance Limits", "效能限制狀態", "性能限制状态"),
+                &limits,
+                None,
+                &self.pinned_sensors,
+                dense,
+            );
+        }
+        if !other.is_empty() {
+            spacer(ui, &mut shown);
+            sensor_table(
+                ui,
+                &format!("{id_prefix}-other"),
+                self.locale.text("Metrics", "其他指標", "其他指标"),
+                &other,
+                None,
+                &self.pinned_sensors,
+                dense,
+            );
+        }
+    }
+
+    /// Windows WHQL Ring-0 telemetry status bar (PawnIO). Never bypasses UAC —
+    /// offers a transparent standard Windows UAC elevation action when PawnIO is installed.
+    pub(crate) fn render_ring0_telemetry_strip(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
+        use monitor_hub::sensors::PawnIoStatus;
+        match &s.pawnio_status {
+            PawnIoStatus::NotApplicable => {}
+            PawnIoStatus::Active {
+                cpu_backend,
+                superio_chip,
+            } => {
+                ui.horizontal_wrapped(|ui| {
+                    let badge = match superio_chip {
+                        Some(chip) => format!("Ring-0 Live · {cpu_backend} · {chip}"),
+                        None => format!("Ring-0 Live · {cpu_backend}"),
+                    };
+                    pill(ui, &badge, GREEN);
+                });
+                ui.add_space(4.0);
+            }
+            PawnIoStatus::NeedsElevation => {
+                let frame = egui::Frame::NONE
+                    .fill(tint_alpha(AMBER, 16))
+                    .stroke(egui::Stroke::new(1.0_f32, tint_alpha(AMBER, 85)))
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(9, 6));
+                frame.show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        chip(ui, "WHQL DRIVER READY", AMBER);
+                        ui.label(
+                            RichText::new(self.locale.text(
+                                "Elevate via Windows UAC to read Motherboard Voltages/Fans/PWM & CPU Package Power/Temp/VID.",
+                                "以系統管理員權限重啟即可讀取主機板電壓/風扇/PWM 與 CPU 封裝功耗/溫度/VID。",
+                                "以管理员权限重启即可读取主板电压/风扇/PWM 与 CPU 封装功耗/温度/VID。",
+                            ))
+                            .size(10.5)
+                            .color(TEXT_DIM),
+                        );
+                        if ghost_button(
+                            ui,
+                            self.locale.text(
+                                "Unlock Ring-0 Sensors (Admin)",
+                                "以管理員開啟完整感測器",
+                                "以管理员开启完整传感器",
+                            ),
+                        )
+                        .clicked()
+                        {
+                            match monitor_hub::sensors::pawnio::relaunch_elevated() {
+                                Ok(()) => {
+                                    self.message =
+                                        "Launching elevated Monitor Hub session…".into();
+                                    ui.ctx()
+                                        .send_viewport_cmd(egui::ViewportCommand::Close);
+                                }
+                                Err(err) => {
+                                    self.message = err;
+                                }
+                            }
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+            }
+            PawnIoStatus::MissingModules => {
+                ui.label(
+                    RichText::new(self.locale.text(
+                        "Kernel driver opened, but signed hardware modules (pawnio/*.bin) were not found next to the executable.",
+                        "已開啟核心驅動，但在執行檔旁找不到已簽章硬件模組（pawnio/*.bin）。",
+                        "已打开内核驱动，但在可执行文件旁未找到已签名硬件模块（pawnio/*.bin）。",
+                    ))
+                    .size(10.0)
+                    .color(AMBER),
+                );
+                ui.add_space(4.0);
+            }
+            PawnIoStatus::NotInstalled => {
+                ui.label(
+                    RichText::new(self.locale.text(
+                        "Tip: Install the open-source WHQL PawnIO driver (pawnio.eu) and run as Administrator for Motherboard Super-I/O voltages/fans & CPU Package Power/VID/Temp.",
+                        "提示：安裝開源 WHQL PawnIO 驅動（pawnio.eu）並以管理員執行，即可解鎖主機板 Super-I/O 電壓/風扇與 CPU 封裝功耗/VID/溫度。",
+                        "提示：安装开源 WHQL PawnIO 驱动（pawnio.eu）并以管理员运行，即可解锁主板 Super-I/O 电压/风扇与 CPU 封装功耗/VID/温度。",
+                    ))
+                    .size(10.0)
+                    .color(MUTED),
+                );
+                ui.add_space(4.0);
+            }
+        }
+    }
+
     /// Render a single hardware-domain sensor group (temps + fans + electrical/clock metrics).
     #[allow(clippy::too_many_arguments)]
     fn render_domain_sensors(
@@ -997,7 +1281,7 @@ impl App {
             let mem_pct =
                 (s.memory_total > 0).then(|| s.memory_used as f32 * 100.0 / s.memory_total as f32);
             let mem_row = RowView {
-                label: "Memory Utilization",
+                label: "System Memory",
                 key: "mem.used",
                 source: "OS",
                 current: mem_pct,
@@ -1058,72 +1342,15 @@ impl App {
                 }
             });
 
-            if !temp_rows.is_empty() {
-                ui.add_space(3.0);
-                let out = sensor_table(
-                    ui,
-                    &format!("{id_prefix}-temp-{domain:?}"),
-                    "",
-                    &temp_rows,
-                    (!self.selected_temp_key.is_empty()).then_some(self.selected_temp_key.as_str()),
-                    &self.pinned_sensors,
-                    dense,
-                );
-                if let Some(key) = out.clicked_key {
-                    self.selected_temp_key = key;
-                    self.focus_temperature_chart = true;
-                    if jump_to_thermal_on_click {
-                        self.page = Page::Thermal;
-                    } else {
-                        ui.ctx().request_repaint();
-                    }
-                }
-                if let Some(pin_key) = out.toggled_pin {
-                    self.toggle_pin_sensor(&pin_key);
-                }
-            }
-
-            if !fan_rows.is_empty() {
-                ui.add_space(4.0);
-                let out = sensor_table(
-                    ui,
-                    &format!("{id_prefix}-fan-{domain:?}"),
-                    if temp_rows.is_empty() {
-                        ""
-                    } else {
-                        self.locale
-                            .text("Cooling / Fans", "散熱 / 風扇", "散热 / 风扇")
-                    },
-                    &fan_rows,
-                    None,
-                    &self.pinned_sensors,
-                    dense,
-                );
-                if let Some(pin_key) = out.toggled_pin {
-                    self.toggle_pin_sensor(&pin_key);
-                }
-            }
-
-            if !metric_rows.is_empty() {
-                ui.add_space(4.0);
-                sensor_table(
-                    ui,
-                    &format!("{id_prefix}-metric-{domain:?}"),
-                    if temp_rows.is_empty() && fan_rows.is_empty() {
-                        ""
-                    } else {
-                        self.locale.text(
-                            "Power, Voltage & Clocks",
-                            "功耗、電壓與時脈",
-                            "功耗、电压与频率",
-                        )
-                    },
-                    &metric_rows,
-                    None,
-                    &self.pinned_sensors,
-                    dense,
-                );
-            }
+            self.render_categorized_sensor_tables(
+                ui,
+                &format!("{id_prefix}-{domain:?}"),
+                &temp_rows,
+                &fan_rows,
+                &metric_rows,
+                dense,
+                jump_to_thermal_on_click,
+            );
         });
         ui.add_space(6.0);
         true
@@ -1169,6 +1396,7 @@ impl App {
                 });
             });
             ui.add_space(6.0);
+            self.render_ring0_telemetry_strip(ui, s);
             text_field(
                 ui,
                 &mut self.sensor_filter,
@@ -1732,6 +1960,7 @@ impl App {
             #[cfg(target_os = "windows")]
             {
                 use monitor_hub::sensors::ExternalThermals;
+                self.render_ring0_telemetry_strip(ui, snapshot);
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(
                         &mut self.hwinfo_gadget_enabled,
@@ -1906,6 +2135,19 @@ impl App {
                     &[(250, "250ms"), (500, "500ms"), (1000, "1s"), (2000, "2s")],
                 ) {
                     self.poll_ms.store(poll, Ordering::Relaxed);
+                }
+                ui.add_space(6.0);
+                use monitor_hub::settings::TempUnit;
+                if segmented(
+                    ui,
+                    &mut self.temp_unit,
+                    &[
+                        (TempUnit::Celsius, "°C"),
+                        (TempUnit::Fahrenheit, "°F"),
+                        (TempUnit::Both, "°C (°F)"),
+                    ],
+                ) {
+                    set_temp_unit(ui.ctx(), self.temp_unit);
                 }
             });
         });

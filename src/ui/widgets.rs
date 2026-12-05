@@ -1218,6 +1218,7 @@ fn draw_empty_dimm_card(ui: &mut egui::Ui, index: usize) {
 }
 
 // ---------------------------------------------------------------- Sensor table
+#[derive(Clone, Copy)]
 pub struct RowView<'a> {
     pub label: &'a str,
     pub key: &'a str,
@@ -1279,11 +1280,32 @@ pub struct SensorTableOutcome {
     pub toggled_pin: Option<String>,
 }
 
-fn format_sensor_reading(value: f32, unit: &str, with_unit: bool) -> String {
+fn format_sensor_reading(
+    value: f32,
+    unit: &str,
+    with_unit: bool,
+    temp_unit: monitor_hub::settings::TempUnit,
+) -> String {
+    if unit == "°C" {
+        return temp_unit.format_reading(value, with_unit);
+    }
+    if unit == "flag" {
+        let active = value >= 0.5;
+        return if with_unit {
+            if active {
+                "1 · Active".into()
+            } else {
+                "0 · Clear".into()
+            }
+        } else if active {
+            "1".into()
+        } else {
+            "0".into()
+        };
+    }
     let num = match unit {
         "V" => format!("{value:.3}"),
-        "W" => format!("{value:.1}"),
-        "°C" => format!("{value:.1}"),
+        "W" => format!("{value:.2}"),
         _ => format!("{value:.0}"),
     };
     if with_unit {
@@ -1294,7 +1316,7 @@ fn format_sensor_reading(value: f32, unit: &str, with_unit: bool) -> String {
 }
 
 /// Hardware Sensor Table with visual Min–Current–Max range bars,
-/// provenance badges (`SMC`/`ACPI`/`hwmon`/`NVAPI`/`NVML`/`NVMe`),
+/// provenance badges (`SMC`/`ACPI`/`hwmon`/`NVAPI`/`NVML`/`NVMe`/`SMU`/`MSR`/`Super-I/O`),
 /// click-to-inspect selection, and Pin-to-HUD toggles.
 pub fn sensor_table(
     ui: &mut egui::Ui,
@@ -1309,23 +1331,26 @@ pub fn sensor_table(
         clicked_key: None,
         toggled_pin: None,
     };
+    let temp_unit = get_temp_unit(ui.ctx());
     if !heading.is_empty() {
-        ui.label(RichText::new(heading).size(11.0).strong().color(TEXT_DIM));
-        ui.add_space(4.0);
+        ui.label(RichText::new(heading).size(10.5).strong().color(TEXT_DIM));
+        ui.add_space(3.0);
     }
     ui.push_id(id, |ui| {
         let large_table = rows.len() > 18;
         let width = (ui.available_width() - if large_table { 12.0 } else { 0.0 }).max(260.0);
-        let show_range_bar = width >= 460.0;
+        let has_temps = rows.iter().any(|row| row.unit == "°C");
+        let dual_temp = has_temps && temp_unit == monitor_hub::settings::TempUnit::Both;
+        let show_range_bar = width >= if dual_temp { 520.0 } else { 460.0 };
         let show_minmax = width >= 270.0;
-        let show_average = pro_density && width >= 286.0 && rows.iter().any(|row| row.unit == "°C");
+        let show_average = pro_density && width >= 286.0 && has_temps;
         let pin_w = 24.0;
         let stat_w = if width >= 430.0 { 44.0 } else { 32.0 };
         let minmax_w = if show_minmax { stat_w * 2.0 } else { 0.0 };
         let average_w = if show_average { stat_w } else { 0.0 };
         let stats_w = minmax_w + average_w;
         let bar_w = if show_range_bar { 98.0 } else { 0.0 };
-        let cur_w = 68.0;
+        let cur_w = if dual_temp { 114.0 } else { 72.0 };
 
         let (header, _) = ui.allocate_exact_size(Vec2::new(width, 18.0), egui::Sense::hover());
         let right = header.right() - pin_w;
@@ -1484,10 +1509,17 @@ pub fn sensor_table(
 
             let current_text = row
                 .current
-                .map(|v| format_sensor_reading(v, row.unit, true))
+                .map(|v| format_sensor_reading(v, row.unit, true, temp_unit))
                 .unwrap_or_else(|| "—".into());
             let current_color = match row.current {
                 Some(v) if row.unit == "°C" => temperature_color(v),
+                Some(v) if row.unit == "flag" => {
+                    if v >= 0.5 {
+                        AMBER
+                    } else {
+                        MUTED
+                    }
+                }
                 Some(_) => TEXT,
                 None => MUTED,
             };
@@ -1517,7 +1549,7 @@ pub fn sensor_table(
                     painter.text(
                         Pos2::new(right - offset, rect.center().y),
                         egui::Align2::RIGHT_CENTER,
-                        val.map(|v| format_sensor_reading(v, row.unit, false))
+                        val.map(|v| format_sensor_reading(v, row.unit, false, temp_unit))
                             .unwrap_or_else(|| "—".into()),
                         egui::FontId::monospace(10.5),
                         MUTED,
@@ -1577,7 +1609,7 @@ pub fn sensor_table(
             }
             response.on_hover_ui(|ui| {
                 let value = |v: Option<f32>| {
-                    v.map(|v| format!("{v:.1} {}", row.unit))
+                    v.map(|v| format_sensor_reading(v, row.unit, true, temp_unit))
                         .unwrap_or_else(|| "Unavailable".into())
                 };
                 ui.label(format!(
@@ -1621,12 +1653,14 @@ fn draw_thermal_range_bar(
     painter.rect_filled(rect, CornerRadius::same(3), TRACK);
     let is_temp = unit == "°C";
     let is_pct = unit == "%";
+    let is_flag = unit == "flag";
     let (scale_lo, scale_hi) = match unit {
         "°C" => (20.0_f32, 105.0_f32),
         "%" => (0.0_f32, 100.0_f32),
-        "V" => (0.0_f32, 2.0_f32),
+        "V" => (0.0_f32, 15.0_f32),
         "W" => (0.0_f32, 450.0_f32),
         "MHz" => (0.0_f32, 6000.0_f32),
+        "flag" => (0.0_f32, 1.0_f32),
         _ => (0.0_f32, 5000.0_f32),
     };
     let norm = |v: f32| ((v - scale_lo) / (scale_hi - scale_lo)).clamp(0.0, 1.0);
@@ -1640,6 +1674,12 @@ fn draw_thermal_range_bar(
             temperature_color(lo)
         } else if is_pct {
             load_color(lo / 100.0)
+        } else if is_flag {
+            if lo >= 0.5 {
+                AMBER
+            } else {
+                GREEN
+            }
         } else {
             ACCENT
         };
@@ -1647,6 +1687,12 @@ fn draw_thermal_range_bar(
             temperature_color(hi)
         } else if is_pct {
             load_color(hi / 100.0)
+        } else if is_flag {
+            if hi >= 0.5 {
+                AMBER
+            } else {
+                GREEN
+            }
         } else {
             CYAN
         };

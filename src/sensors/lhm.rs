@@ -92,6 +92,12 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
             && (node.sensor_type.is_empty() || node.sensor_type == "Clock")
         {
             Unit::Mhz
+        } else if (path.ends_with("/load") || path.ends_with("/control"))
+            && (node.sensor_type.is_empty()
+                || node.sensor_type == "Load"
+                || node.sensor_type == "Control")
+        {
+            Unit::Percent
         } else {
             continue;
         };
@@ -127,6 +133,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
                         Unit::Watts => (0.0..=2_000.0).contains(v),
                         Unit::Mhz => (0.0..=12_000.0).contains(v),
                         Unit::Percent => (0.0..=100.0).contains(v),
+                        Unit::Flag => (0.0..=1.0).contains(v),
                     }
             });
         let key = format!("feed:{id}");
@@ -163,6 +170,7 @@ fn parse_unit(text: &str, unit: Unit, plain: bool) -> Option<f32> {
         Unit::Watts => parse_suffix(text, "W", plain),
         Unit::Mhz => parse_suffix(text, "MHz", plain),
         Unit::Percent => parse_suffix(text, "%", plain),
+        Unit::Flag => parse_suffix(text, "", plain),
     }
 }
 

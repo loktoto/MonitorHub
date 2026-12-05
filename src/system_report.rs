@@ -485,6 +485,44 @@ fn text_rows(
             ),
         )
     }));
+    sensors.extend(snapshot.metrics.iter().map(|m| {
+        let fmt_val = |v: Option<f32>| -> String {
+            match v {
+                Some(n) if m.unit == "V" => format!("{n:.3}"),
+                Some(n) if m.unit == "W" => format!("{n:.2}"),
+                Some(n) if m.unit == "flag" => {
+                    if n >= 0.5 {
+                        "1 (Active)".into()
+                    } else {
+                        "0 (Clear)".into()
+                    }
+                }
+                Some(n) => format!("{n:.0}"),
+                None => "unavailable".into(),
+            }
+        };
+        let suffix = if m.unit == "flag" { "" } else { m.unit };
+        row(
+            format!(
+                "[{}] {} ({} · {})",
+                m.domain.label(),
+                m.label,
+                m.source,
+                m.key
+            ),
+            format!(
+                "now {} · min {} · max {}{}",
+                fmt_val(m.value),
+                fmt_val(m.min),
+                fmt_val(m.max),
+                if suffix.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {suffix}")
+                }
+            ),
+        )
+    }));
 
     let mut connectivity = Vec::new();
     if !redact {

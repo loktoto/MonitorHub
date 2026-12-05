@@ -94,6 +94,7 @@ pub struct GpuTelemetry {
     pub pcie_rx_kbps: Option<u32>,
     pub pstate: String,
     pub throttle_reasons: Vec<String>,
+    pub throttle_reasons_mask: u64,
     pub fans: Vec<GpuFanTelemetry>,
 }
 #[derive(Clone)]
@@ -183,6 +184,7 @@ pub struct Snapshot {
     pub temperatures: Vec<Temperature>,
     pub external_thermals: ExternalThermals,
     pub hwinfo_thermals: ExternalThermals,
+    pub pawnio_status: crate::sensors::PawnIoStatus,
     pub fans: Vec<Fan>,
     pub metrics: Vec<MetricReading>,
     pub cpu_range: Range,
@@ -497,7 +499,6 @@ pub fn spawn_with_control(
     )
 }
 
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn short_gpu_sensor_prefix(name: &str) -> &str {
     let trimmed = name.trim();
     for prefix in [
@@ -556,6 +557,43 @@ fn decode_throttle_reasons(mask: u64) -> Vec<String> {
     out
 }
 
+/// Group per-logical-thread clocks (MHz) and utilizations (%) into per-physical-core
+/// readings when the system uses 2-way SMT/Hyper-Threading (`logical == 2 * physical`).
+/// Otherwise returns the logical arrays unchanged.
+pub(crate) fn group_physical_core_metrics(
+    core_mhz: &[u64],
+    cores: &[f32],
+    physical_cores: Option<usize>,
+) -> (Vec<u64>, Vec<f32>) {
+    let n = cores.len().max(core_mhz.len());
+    let smt2 = physical_cores.is_some_and(|p| p > 0 && p * 2 == n);
+    if !smt2 {
+        return (core_mhz.to_vec(), cores.to_vec());
+    }
+    let phys = physical_cores.unwrap();
+    let mut phys_mhz = Vec::with_capacity(phys);
+    let mut phys_load = Vec::with_capacity(phys);
+    for i in 0..phys {
+        let a = i * 2;
+        let b = a + 1;
+        let mhz = core_mhz
+            .get(a)
+            .copied()
+            .unwrap_or(0)
+            .max(core_mhz.get(b).copied().unwrap_or(0));
+        phys_mhz.push(mhz);
+        let la = cores.get(a).copied().filter(|v| v.is_finite());
+        let lb = cores.get(b).copied().filter(|v| v.is_finite());
+        let load = match (la, lb) {
+            (Some(x), Some(y)) => (x + y) * 0.5,
+            (Some(x), None) | (None, Some(x)) => x,
+            (None, None) => 0.0,
+        };
+        phys_load.push(load);
+    }
+    (phys_mhz, phys_load)
+}
+
 /// Compute effective GDDR/HBM memory bandwidth in GB/s from NVML memory clock (MHz)
 /// and memory bus width (bits).
 #[cfg(any(test, target_os = "windows", target_os = "linux"))]
@@ -611,6 +649,19 @@ fn spawn_inner(
         let mut pdh_clocks = crate::sensors::win_perf::CpuClockReader::open();
         #[cfg(target_os = "windows")]
         let mut pdh_gpu = crate::sensors::win_perf::GpuPerfReader::open();
+        #[cfg(target_os = "windows")]
+        let amd_adl = crate::sensors::amd_gpu::Client::open();
+        #[cfg(target_os = "windows")]
+        let (pawnio_init_status, mut pawnio_engine) = {
+            let brand = system
+                .cpus()
+                .first()
+                .map(|c| c.brand().trim().to_owned())
+                .unwrap_or_default();
+            let logical = system.cpus().len().max(1);
+            let physical = system.physical_core_count().unwrap_or(logical);
+            crate::sensors::pawnio::Engine::init(&brand, physical, logical)
+        };
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         let nvapi = crate::sensors::nvapi::Client::open();
         let mut fan_bounds: HashMap<String, (f32, f32)> = HashMap::new();
@@ -823,8 +874,21 @@ fn spawn_inner(
                             }
                             if let Some(mhz) = clk_gr {
                                 extra_metrics.push(Sensor {
-                                    key: format!("nvml:gpu{i}:clk_core"),
+                                    key: format!("nvml:gpu{i}:clk_0_core"),
                                     label: format!("{short_name} · Graphics Clock"),
+                                    source: "NVML",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some(mhz as f32),
+                                    unit: Unit::Mhz,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                            }
+                            if let Some(mhz) = clk_sm {
+                                extra_metrics.push(Sensor {
+                                    key: format!("nvml:gpu{i}:clk_1_sm"),
+                                    label: format!("{short_name} · SM Clock"),
                                     source: "NVML",
                                     domain: HardwareDomain::Gpu,
                                     device: name.clone(),
@@ -836,13 +900,83 @@ fn spawn_inner(
                             }
                             if let Some(mhz) = clk_mem {
                                 extra_metrics.push(Sensor {
-                                    key: format!("nvml:gpu{i}:clk_mem"),
+                                    key: format!("nvml:gpu{i}:clk_2_mem"),
                                     label: format!("{short_name} · Memory Clock"),
                                     source: "NVML",
                                     domain: HardwareDomain::Gpu,
                                     device: name.clone(),
                                     value: Some(mhz as f32),
                                     unit: Unit::Mhz,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                            }
+                            if let Some(mhz) = clk_vid {
+                                extra_metrics.push(Sensor {
+                                    key: format!("nvml:gpu{i}:clk_3_video"),
+                                    label: format!("{short_name} · Video Clock"),
+                                    source: "NVML",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some(mhz as f32),
+                                    unit: Unit::Mhz,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                            }
+                            if let Some(u) = &util {
+                                extra_metrics.push(Sensor {
+                                    key: format!("nvml:gpu{i}:util_0_gpu"),
+                                    label: format!("{short_name} · GPU Load"),
+                                    source: "NVML",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some((u.gpu as f32).clamp(0.0, 100.0)),
+                                    unit: Unit::Percent,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                                extra_metrics.push(Sensor {
+                                    key: format!("nvml:gpu{i}:util_2_fb"),
+                                    label: format!("{short_name} · Frame Buffer"),
+                                    source: "NVML",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some((u.memory as f32).clamp(0.0, 100.0)),
+                                    unit: Unit::Percent,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                            }
+                            if let Some(m) = mem_info.as_ref().filter(|m| m.total > 0) {
+                                let vram_pct =
+                                    ((m.used as f64 / m.total as f64) * 100.0).clamp(0.0, 100.0);
+                                extra_metrics.push(Sensor {
+                                    key: format!("nvml:gpu{i}:util_1_vram"),
+                                    label: format!("{short_name} · Memory Used"),
+                                    source: "NVML",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some(vram_pct as f32),
+                                    unit: Unit::Percent,
+                                    cpu_core: false,
+                                    hot_spot: false,
+                                });
+                            }
+                            if let Some(vid) = match (enc_util, dec_util) {
+                                (Some(e), Some(d)) => Some(e.max(d)),
+                                (Some(e), None) => Some(e),
+                                (None, Some(d)) => Some(d),
+                                (None, None) => None,
+                            } {
+                                extra_metrics.push(Sensor {
+                                    key: format!("nvml:gpu{i}:util_3_video"),
+                                    label: format!("{short_name} · Video Engine"),
+                                    source: "NVML",
+                                    domain: HardwareDomain::Gpu,
+                                    device: name.clone(),
+                                    value: Some((vid as f32).clamp(0.0, 100.0)),
+                                    unit: Unit::Percent,
                                     cpu_core: false,
                                     hot_spot: false,
                                 });
@@ -886,6 +1020,22 @@ fn spawn_inner(
                                 }
                             }
 
+                            for f in &gpu_fans {
+                                if let Some(duty) = f.duty_pct {
+                                    extra_metrics.push(Sensor {
+                                        key: format!("nvml:gpu{i}:fan_pwm_{}", f.index),
+                                        label: format!("{short_name} · Fan {} PWM", f.index + 1),
+                                        source: "NVML",
+                                        domain: HardwareDomain::Gpu,
+                                        device: name.clone(),
+                                        value: Some((duty as f32).clamp(0.0, 100.0)),
+                                        unit: Unit::Percent,
+                                        cpu_core: false,
+                                        hot_spot: false,
+                                    });
+                                }
+                            }
+
                             let vram_type = nvapi_match
                                 .map(|n| n.vram_type.to_owned())
                                 .unwrap_or_default();
@@ -910,10 +1060,32 @@ fn spawn_inner(
                                 .performance_state()
                                 .map(format_pstate)
                                 .unwrap_or_default();
-                            let throttle_reasons = device
-                                .current_throttle_reasons()
+                            let throttle_mask_opt = device.current_throttle_reasons();
+                            let throttle_reasons_mask = throttle_mask_opt.unwrap_or(0);
+                            let throttle_reasons = throttle_mask_opt
                                 .map(decode_throttle_reasons)
                                 .unwrap_or_default();
+                            if let Some(mask) = throttle_mask_opt {
+                                for (idx, label, active) in [
+                                    (0, "Power Limit", (mask & 0x04 != 0) || (mask & 0x80 != 0)),
+                                    (1, "Temperature Limit", (mask & 0x60) != 0),
+                                    (2, "HW Slowdown / Voltage Limit", (mask & 0x08) != 0),
+                                    (3, "Utilization Limit", (mask & 0x01) != 0),
+                                    (4, "Sync Boost Limit", (mask & 0x10) != 0),
+                                ] {
+                                    extra_metrics.push(Sensor {
+                                        key: format!("nvml:gpu{i}:limit_{idx}"),
+                                        label: format!("{short_name} · {label}"),
+                                        source: "NVML",
+                                        domain: HardwareDomain::Gpu,
+                                        device: name.clone(),
+                                        value: Some(if active { 1.0 } else { 0.0 }),
+                                        unit: Unit::Flag,
+                                        cpu_core: false,
+                                        hot_spot: false,
+                                    });
+                                }
+                            }
                             let vbios_version = device.vbios_version().unwrap_or_default();
                             let architecture =
                                 device.architecture().map(str::to_owned).unwrap_or_default();
@@ -1044,6 +1216,7 @@ fn spawn_inner(
                                 pcie_rx_kbps,
                                 pstate,
                                 throttle_reasons,
+                                throttle_reasons_mask,
                                 fans: gpu_fans,
                             });
                         }
@@ -1051,9 +1224,21 @@ fn spawn_inner(
                 }
             }
 
+            let physical_cores = system.physical_core_count();
+            let cpu_brand_str = system
+                .cpus()
+                .first()
+                .map(|c| c.brand().trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "CPU".into());
+
             // Include non-NVML adapters (AMD, Intel, Apple Silicon, software) in gpu_telemetry too!
             #[cfg(target_os = "windows")]
             let pdh_gpu_samples = pdh_gpu.as_mut().map(|r| r.sample()).unwrap_or_default();
+            #[cfg(target_os = "windows")]
+            let amd_adl_samples = amd_adl.as_ref().map(|c| c.sample()).unwrap_or_default();
+            #[cfg(target_os = "windows")]
+            let mut amd_adl_cursor = 0usize;
 
             for (_index, adapter) in adapters.iter().enumerate() {
                 #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -1066,7 +1251,7 @@ fn spawn_inner(
                     vram_used_bytes,
                     vram_free_bytes,
                     shared_memory_bytes,
-                    util_gpu_pct,
+                    mut util_gpu_pct,
                     util_encoder_pct,
                     util_decoder_pct,
                 ) = match dxgi_adapter_details(&adapter.handle) {
@@ -1098,6 +1283,246 @@ fn spawn_inner(
                     util_decoder_pct,
                 ) = (None, None, None, None, None, None, None);
 
+                #[cfg(target_os = "windows")]
+                let amd_match = if adapter.vendor_id == 0x1002 && !adapter.software {
+                    let matched = amd_adl_samples
+                        .iter()
+                        .find(|a| a.name.eq_ignore_ascii_case(&adapter.name))
+                        .or_else(|| amd_adl_samples.get(amd_adl_cursor));
+                    if matched.is_some() {
+                        amd_adl_cursor += 1;
+                    }
+                    matched
+                } else {
+                    None
+                };
+
+                #[allow(unused_mut)]
+                let mut temp_core_c = None;
+                #[allow(unused_mut)]
+                let mut temp_hotspot_c = None;
+                #[allow(unused_mut)]
+                let mut temp_memory_c = None;
+                #[allow(unused_mut)]
+                let mut clock_graphics_mhz = None;
+                #[allow(unused_mut)]
+                let mut clock_memory_mhz = None;
+                #[allow(unused_mut)]
+                let mut clock_video_mhz = None;
+                #[allow(unused_mut)]
+                let mut power_draw_w = None;
+                #[allow(unused_mut)]
+                let mut voltage_mv = None;
+                #[allow(unused_mut)]
+                let mut util_memory_pct = None;
+                #[allow(unused_mut)]
+                let mut amd_fans = Vec::new();
+
+                #[cfg(target_os = "windows")]
+                if let Some(amd) = amd_match {
+                    let short_name = short_gpu_sensor_prefix(&adapter.name);
+                    temp_core_c = amd.temp_edge_c;
+                    temp_hotspot_c = amd.temp_hotspot_c;
+                    temp_memory_c = amd.temp_memory_c;
+                    clock_graphics_mhz = amd.clock_gfx_mhz;
+                    clock_memory_mhz = amd.clock_mem_mhz;
+                    clock_video_mhz = amd.clock_video_mhz;
+                    power_draw_w = amd.power_w;
+                    voltage_mv = amd.voltage_mv;
+                    util_memory_pct = amd.util_mem_pct;
+                    if util_gpu_pct.is_none() {
+                        util_gpu_pct = amd.util_gpu_pct;
+                    }
+                    if let Some(c) = amd.temp_edge_c {
+                        extra_temps.push(Sensor {
+                            key: format!("adl:gpu{_index}:core"),
+                            label: format!("{short_name} · Core"),
+                            source: "ADL",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(c),
+                            unit: Unit::Celsius,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                    if let Some(hs) = amd.temp_hotspot_c {
+                        extra_temps.push(Sensor {
+                            key: format!("adl:gpu{_index}:hotspot"),
+                            label: format!("{short_name} · Hot Spot"),
+                            source: "ADL",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(hs),
+                            unit: Unit::Celsius,
+                            cpu_core: false,
+                            hot_spot: true,
+                        });
+                    }
+                    if let Some(mc) = amd.temp_memory_c {
+                        extra_temps.push(Sensor {
+                            key: format!("adl:gpu{_index}:mem_temp"),
+                            label: format!("{short_name} · Memory Temp"),
+                            source: "ADL",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(mc),
+                            unit: Unit::Celsius,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                    if amd.fan_rpm.is_some() || amd.fan_duty_pct.is_some() {
+                        amd_fans.push(GpuFanTelemetry {
+                            index: 0,
+                            rpm: amd.fan_rpm,
+                            duty_pct: amd.fan_duty_pct,
+                        });
+                    }
+                    if let Some(rpm) = amd.fan_rpm {
+                        extra_fans.push(Sensor {
+                            key: format!("adl:gpu{_index}:fan0"),
+                            label: format!("{short_name} · Fan 1"),
+                            source: "ADL",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(rpm as f32),
+                            unit: Unit::Rpm,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                    if let Some(duty) = amd.fan_duty_pct {
+                        extra_metrics.push(Sensor {
+                            key: format!("adl:gpu{_index}:fan_pwm_0"),
+                            label: format!("{short_name} · Fan 1 PWM"),
+                            source: "ADL",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(duty as f32),
+                            unit: Unit::Percent,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                    if let Some(w) = amd.power_w {
+                        extra_metrics.push(Sensor {
+                            key: format!("adl:gpu{_index}:power"),
+                            label: format!("{short_name} · Power"),
+                            source: "ADL",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(w),
+                            unit: Unit::Watts,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                    if let Some(mv) = amd.voltage_mv {
+                        extra_metrics.push(Sensor {
+                            key: format!("adl:gpu{_index}:voltage"),
+                            label: format!("{short_name} · Core Voltage"),
+                            source: "ADL",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(mv / 1000.0),
+                            unit: Unit::Volts,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                    if let Some(mhz) = amd.clock_gfx_mhz {
+                        extra_metrics.push(Sensor {
+                            key: format!("adl:gpu{_index}:clk_0_core"),
+                            label: format!("{short_name} · Graphics Clock"),
+                            source: "ADL",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(mhz as f32),
+                            unit: Unit::Mhz,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                    if let Some(mhz) = amd.clock_mem_mhz {
+                        extra_metrics.push(Sensor {
+                            key: format!("adl:gpu{_index}:clk_2_mem"),
+                            label: format!("{short_name} · Memory Clock"),
+                            source: "ADL",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(mhz as f32),
+                            unit: Unit::Mhz,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                    if let Some(mhz) = amd.clock_video_mhz {
+                        extra_metrics.push(Sensor {
+                            key: format!("adl:gpu{_index}:clk_3_video"),
+                            label: format!("{short_name} · Video Clock"),
+                            source: "ADL",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(mhz as f32),
+                            unit: Unit::Mhz,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                }
+
+                if !adapter.software {
+                    let short_name = short_gpu_sensor_prefix(&adapter.name);
+                    if let Some(u) = util_gpu_pct {
+                        extra_metrics.push(Sensor {
+                            key: format!("pdh:gpu{_index}:util_0_gpu"),
+                            label: format!("{short_name} · GPU Load"),
+                            source: "PDH",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some((u as f32).clamp(0.0, 100.0)),
+                            unit: Unit::Percent,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                    if let (Some(used), Some(total)) =
+                        (vram_used_bytes, vram_total_bytes.filter(|&t| t > 0))
+                    {
+                        let pct = ((used as f64 / total as f64) * 100.0).clamp(0.0, 100.0);
+                        extra_metrics.push(Sensor {
+                            key: format!("pdh:gpu{_index}:util_1_vram"),
+                            label: format!("{short_name} · Memory Used"),
+                            source: "PDH",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some(pct as f32),
+                            unit: Unit::Percent,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                    if let Some(vid) = match (util_encoder_pct, util_decoder_pct) {
+                        (Some(e), Some(d)) => Some(e.max(d)),
+                        (Some(e), None) => Some(e),
+                        (None, Some(d)) => Some(d),
+                        (None, None) => None,
+                    } {
+                        extra_metrics.push(Sensor {
+                            key: format!("pdh:gpu{_index}:util_3_video"),
+                            label: format!("{short_name} · Video Engine"),
+                            source: "PDH",
+                            domain: HardwareDomain::Gpu,
+                            device: adapter.name.clone(),
+                            value: Some((vid as f32).clamp(0.0, 100.0)),
+                            unit: Unit::Percent,
+                            cpu_core: false,
+                            hot_spot: false,
+                        });
+                    }
+                }
+
                 gpu_telemetry.push(GpuTelemetry {
                     name: adapter.name.clone(),
                     backend: adapter.backend.clone(),
@@ -1109,11 +1534,56 @@ fn spawn_inner(
                     vram_used_bytes,
                     vram_free_bytes,
                     shared_memory_bytes,
+                    temp_core_c,
+                    temp_hotspot_c,
+                    temp_memory_c,
+                    clock_graphics_mhz,
+                    clock_memory_mhz,
+                    clock_video_mhz,
+                    power_draw_w,
+                    voltage_mv,
                     util_gpu_pct,
+                    util_memory_pct,
                     util_encoder_pct,
                     util_decoder_pct,
+                    fans: amd_fans,
                     ..Default::default()
                 });
+            }
+
+            // Publish mounted storage volume utilization (%) under Storage.
+            for (di, d) in disks
+                .list()
+                .iter()
+                .filter(|d| !is_synthetic_volume(&d.mount_point().to_string_lossy()))
+                .enumerate()
+            {
+                let total = d.total_space();
+                if total > 0 {
+                    let mount = d
+                        .mount_point()
+                        .to_string_lossy()
+                        .trim_end_matches('\\')
+                        .to_owned();
+                    let label_mount = if mount.is_empty() {
+                        d.mount_point().to_string_lossy().into_owned()
+                    } else {
+                        mount
+                    };
+                    let used = total.saturating_sub(d.available_space());
+                    let pct = ((used as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as f32;
+                    extra_metrics.push(Sensor {
+                        key: format!("storage:space:{di:02}:{label_mount}"),
+                        label: format!("Space ({label_mount})"),
+                        source: "OS",
+                        domain: HardwareDomain::Storage,
+                        device: d.name().to_string_lossy().into_owned(),
+                        value: Some(pct),
+                        unit: Unit::Percent,
+                        cpu_core: false,
+                        hot_spot: false,
+                    });
+                }
             }
 
             // Publish disk temperatures from the Windows storage provider.
@@ -1159,15 +1629,56 @@ fn spawn_inner(
             let cores: Vec<f32> = system.cpus().iter().map(|c| c.cpu_usage()).collect();
             #[allow(unused_mut)]
             let mut core_mhz: Vec<u64> = system.cpus().iter().map(|c| c.frequency()).collect();
+            #[allow(unused_mut)]
+            let mut clock_source: &'static str = "OS";
             #[cfg(target_os = "windows")]
             if let Some(reader) = pdh_clocks.as_mut() {
                 let live = reader.sample(cores.len());
                 if live.len() == core_mhz.len() {
+                    let mut any_pdh = false;
                     for (slot, mhz) in core_mhz.iter_mut().zip(live) {
                         if mhz > 0 {
                             *slot = mhz;
+                            any_pdh = true;
                         }
                     }
+                    if any_pdh {
+                        clock_source = "PDH";
+                    }
+                }
+            }
+
+            // Emit per-physical-core live clocks (MHz) and utilizations (%) into the CPU sensor tree.
+            let (phys_mhz, phys_load) =
+                group_physical_core_metrics(&core_mhz, &cores, physical_cores);
+            for (ci, &mhz) in phys_mhz.iter().enumerate() {
+                if mhz > 0 {
+                    extra_metrics.push(Sensor {
+                        key: format!("cpu:clk:core{ci:03}"),
+                        label: format!("Core #{ci}"),
+                        source: clock_source,
+                        domain: HardwareDomain::Cpu,
+                        device: cpu_brand_str.clone(),
+                        value: Some(mhz as f32),
+                        unit: Unit::Mhz,
+                        cpu_core: false,
+                        hot_spot: false,
+                    });
+                }
+            }
+            for (ci, &load) in phys_load.iter().enumerate() {
+                if load.is_finite() {
+                    extra_metrics.push(Sensor {
+                        key: format!("cpu:util:core{ci:03}"),
+                        label: format!("Core #{ci} Load"),
+                        source: "OS",
+                        domain: HardwareDomain::Cpu,
+                        device: cpu_brand_str.clone(),
+                        value: Some(load.clamp(0.0, 100.0)),
+                        unit: Unit::Percent,
+                        cpu_core: false,
+                        hot_spot: false,
+                    });
                 }
             }
 
@@ -1187,12 +1698,36 @@ fn spawn_inner(
             let readings = sensors.as_mut().map(|reader| reader.readings());
             // Logical CPU tiles use only the platform reader's topology mapping.
             // Provider-labelled thermal channels are published independently below.
-            let core_celsius = sensors
+            #[allow(unused_mut)]
+            let mut core_celsius = sensors
                 .as_ref()
                 .zip(readings.as_ref())
                 .map_or_else(Vec::new, |(reader, readings)| {
                     reader.core_temperatures(readings, system.cpus())
                 });
+
+            #[cfg(target_os = "windows")]
+            let pawnio_status = if let Some(engine) = pawnio_engine.as_mut() {
+                let sample = engine.sample();
+                if core_celsius.is_empty() && !sample.physical_core_temps.is_empty() {
+                    let phys = sample.physical_core_temps.len();
+                    let smt2 = phys * 2 == cores.len();
+                    core_celsius = (0..cores.len())
+                        .map(|li| {
+                            let pi = if smt2 { li / 2 } else { li };
+                            sample.physical_core_temps.get(pi).copied().flatten()
+                        })
+                        .collect();
+                }
+                extra_temps.extend(sample.temps);
+                extra_fans.extend(sample.fans);
+                extra_metrics.extend(sample.metrics);
+                engine.status()
+            } else {
+                pawnio_init_status.clone()
+            };
+            #[cfg(not(target_os = "windows"))]
+            let pawnio_status = crate::sensors::PawnIoStatus::NotApplicable;
             let mut temperatures: Vec<Temperature> = Vec::new();
             let mut fans: Vec<Fan> = Vec::new();
             let mut metrics: Vec<MetricReading> = Vec::new();
@@ -1371,6 +1906,7 @@ fn spawn_inner(
                 temperatures,
                 external_thermals,
                 hwinfo_thermals,
+                pawnio_status,
                 fans,
                 metrics,
                 cpu_range,
@@ -1603,6 +2139,19 @@ mod tests {
         // 7000 MHz NVML memory clock × 2 × 352-bit / 8000 = 616.0 GB/s
         let bw = estimate_vram_bandwidth_gbps(7000, 352, "GDDR6").unwrap();
         assert!((bw - 616.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn groups_smt_threads_into_physical_core_clocks_and_loads() {
+        let mhz = vec![4100, 3950, 4200, 4150, 3600, 3800, 3500, 3550];
+        let loads = vec![40.0, 20.0, 80.0, 60.0, 10.0, 30.0, 5.0, 15.0];
+        let (pmhz, pload) = group_physical_core_metrics(&mhz, &loads, Some(4));
+        assert_eq!(pmhz, vec![4100, 4200, 3800, 3550]);
+        assert_eq!(pload, vec![30.0, 70.0, 20.0, 10.0]);
+        // Non-SMT / odd topology passes through unchanged
+        let (raw_mhz, raw_load) = group_physical_core_metrics(&mhz, &loads, Some(8));
+        assert_eq!(raw_mhz, mhz);
+        assert_eq!(raw_load, loads);
     }
 
     #[test]

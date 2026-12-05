@@ -372,6 +372,15 @@ pub fn set_reduce_motion(ctx: &egui::Context, reduce: bool) {
     ctx.set_style(style);
 }
 
+pub fn set_temp_unit(ctx: &egui::Context, unit: monitor_hub::settings::TempUnit) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("mh_temp_unit"), unit));
+}
+
+pub fn get_temp_unit(ctx: &egui::Context) -> monitor_hub::settings::TempUnit {
+    ctx.data(|d| d.get_temp(egui::Id::new("mh_temp_unit")))
+        .unwrap_or_default()
+}
+
 pub fn animated_bool(ctx: &egui::Context, id: egui::Id, target: bool, seconds: f32) -> f32 {
     if motion_enabled(ctx) {
         ctx.animate_bool_with_time(id, target, seconds)

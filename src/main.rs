@@ -340,6 +340,7 @@ pub(crate) struct App {
     pub expanded_size: [f32; 2],
     pub sidebar_open: bool,
     pub pro_density: bool,
+    pub temp_unit: monitor_hub::settings::TempUnit,
     pub show_palette: bool,
     pub palette_focus: bool,
     pub palette_composing: bool,
@@ -511,6 +512,7 @@ impl App {
             ),
             sidebar_open: true,
             pro_density: settings.pro_density,
+            temp_unit: settings.temp_unit,
             show_palette: false,
             palette_focus: false,
             palette_composing: false,
@@ -655,6 +657,7 @@ impl App {
             window_width: self.expanded_size[0],
             window_height: self.expanded_size[1],
             pro_density: self.pro_density,
+            temp_unit: self.temp_unit,
             reduce_motion: self.reduce_motion,
             poll_ms: self.poll_ms.load(Ordering::Relaxed),
             libre_monitor_enabled: self.libre_monitor_enabled,
@@ -683,6 +686,7 @@ impl App {
         }
     }
     fn render(&mut self, ctx: &egui::Context) {
+        set_temp_unit(ctx, self.temp_unit);
         if self.dark_titlebar_ticks == 0 {
             let (window, monitor) =
                 ctx.input(|i| (i.viewport().inner_rect, i.viewport().monitor_size));
@@ -3514,6 +3518,69 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn sensor_tree_renders_subcategories_temp_units_and_ring0_states_cleanly() {
+        let (mut snapshot, specs) = rich_hardware_fixture();
+        {
+            let snap = Arc::make_mut(&mut snapshot);
+            snap.pawnio_status = monitor_hub::sensors::PawnIoStatus::NeedsElevation;
+            snap.metrics.push(telemetry::MetricReading {
+                key: "nvml:gpu0:limit_0".into(),
+                label: "RTX 2080 Ti · Power Limit".into(),
+                source: "NVML",
+                domain: telemetry::HardwareDomain::Gpu,
+                device: "NVIDIA GeForce RTX 2080 Ti".into(),
+                value: Some(0.0),
+                min: Some(0.0),
+                max: Some(1.0),
+                unit: "flag",
+            });
+            snap.metrics.push(telemetry::MetricReading {
+                key: "nvml:gpu0:fan_pwm_0".into(),
+                label: "RTX 2080 Ti · Fan 1 PWM".into(),
+                source: "NVML",
+                domain: telemetry::HardwareDomain::Gpu,
+                device: "NVIDIA GeForce RTX 2080 Ti".into(),
+                value: Some(47.0),
+                min: Some(30.0),
+                max: Some(60.0),
+                unit: "%",
+            });
+        }
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        app.temp_unit = monitor_hub::settings::TempUnit::Both;
+        app.page = Page::Overview;
+        let out = qa_frame(&ctx, &mut app, 1280.0, 2400.0, vec![]);
+        let texts: Vec<String> = qa_labels(&out).into_iter().map(|(t, _)| t).collect();
+        assert!(
+            texts.iter().any(|t| t == "Voltages"),
+            "missing Voltages section"
+        );
+        assert!(
+            texts.iter().any(|t| t == "Temperatures"),
+            "missing Temperatures section"
+        );
+        assert!(
+            texts.iter().any(|t| t == "Fans PWM"),
+            "missing Fans PWM section"
+        );
+        assert!(
+            texts.iter().any(|t| t == "Performance Limits"),
+            "missing Performance Limits section"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains("°F")),
+            "missing dual Fahrenheit rendering when TempUnit::Both"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains("Unlock Ring-0 Sensors")),
+            "missing Ring-0 UAC elevation button when PawnIoStatus::NeedsElevation"
+        );
     }
 
     #[test]

@@ -14,6 +14,8 @@
 //! [`HardwareDomain`] so CPU readings stay under CPU, GPU under GPU, storage
 //! under Storage, and motherboard under Motherboard.
 
+#[cfg(any(target_os = "windows", test))]
+pub mod amd_gpu;
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub mod cpuid;
 #[cfg(any(target_os = "windows", test))]
@@ -23,6 +25,7 @@ pub(crate) mod lhm;
 pub mod nvapi;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub mod nvml;
+pub mod pawnio;
 #[cfg(target_os = "windows")]
 pub mod win_perf;
 pub mod win_storage;
@@ -81,6 +84,25 @@ pub enum ExternalThermals {
     Connected,
 }
 
+/// Live status of the optional WHQL-signed PawnIO kernel telemetry engine on Windows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PawnIoStatus {
+    /// Not applicable on this OS (macOS uses AppleSMC, Linux uses hwmon directly).
+    #[default]
+    NotApplicable,
+    /// `PawnIOLib.dll` is not installed on this Windows machine.
+    NotInstalled,
+    /// `PawnIOLib.dll` is installed, but the process is not elevated (needs standard UAC Run as Administrator).
+    NeedsElevation,
+    /// PawnIO driver opened, but signed hardware modules (`AMDFamily17.bin` / `IntelMSR.bin` / `LpcIO.bin`) were not found.
+    MissingModules,
+    /// Actively reading hardware MSR/SMN and/or Super-I/O registers through PawnIO.
+    Active {
+        cpu_backend: &'static str,
+        superio_chip: Option<String>,
+    },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
     Celsius,
@@ -89,6 +111,8 @@ pub enum Unit {
     Watts,
     Mhz,
     Percent,
+    /// Binary hardware limit / throttle status (`0` = Clear, `1` = Active).
+    Flag,
 }
 
 impl Unit {
@@ -100,6 +124,7 @@ impl Unit {
             Self::Watts => "W",
             Self::Mhz => "MHz",
             Self::Percent => "%",
+            Self::Flag => "flag",
         }
     }
 }
@@ -899,6 +924,7 @@ mod win {
                             "Voltage" => Unit::Volts,
                             "Power" => Unit::Watts,
                             "Clock" => Unit::Mhz,
+                            "Load" | "Control" => Unit::Percent,
                             _ => continue,
                         };
                         let lower_name = name.to_ascii_lowercase();
@@ -914,6 +940,7 @@ mod win {
                                     Unit::Watts => (0.0..=2_000.0).contains(v),
                                     Unit::Mhz => (0.0..=12_000.0).contains(v),
                                     Unit::Percent => (0.0..=100.0).contains(v),
+                                    Unit::Flag => (0.0..=1.0).contains(v),
                                 }
                         });
                         let device = hw_names.get(&parent).cloned().unwrap_or(parent);

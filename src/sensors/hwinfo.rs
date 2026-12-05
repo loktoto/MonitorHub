@@ -64,6 +64,8 @@ fn decode(rows: impl IntoIterator<Item = (String, String, String)>) -> Vec<Senso
             (s, Unit::Mhz, 1.0_f32, false)
         } else if let Some(s) = formatted.strip_suffix("GHz") {
             (s, Unit::Mhz, 1000.0_f32, false)
+        } else if let Some(s) = formatted.strip_suffix('%') {
+            (s, Unit::Percent, 1.0_f32, false)
         } else {
             continue;
         };
@@ -88,6 +90,7 @@ fn decode(rows: impl IntoIterator<Item = (String, String, String)>) -> Vec<Senso
                         Unit::Watts => (0.0..=2_000.0).contains(n),
                         Unit::Mhz => (0.0..=12_000.0).contains(n),
                         Unit::Percent => (0.0..=100.0).contains(n),
+                        Unit::Flag => (0.0..=1.0).contains(n),
                     }
             });
         let key = format!("bus:{unit:?}:{}:{device}/{label}", device.len());
@@ -246,6 +249,7 @@ fn read_shared_memory() -> Option<Vec<Sensor>> {
             3 => Unit::Rpm,
             5 => Unit::Watts,
             6 => Unit::Mhz,
+            7 => Unit::Percent,
             _ => continue,
         };
         let label_orig = cstr(&bytes[base + 12..base + 140]);
@@ -277,6 +281,7 @@ fn read_shared_memory() -> Option<Vec<Sensor>> {
                 Unit::Watts => (0.0..=2_000.0).contains(v),
                 Unit::Mhz => (0.0..=12_000.0).contains(v),
                 Unit::Percent => (0.0..=100.0).contains(v),
+                Unit::Flag => (0.0..=1.0).contains(v),
             });
         let device = device_names
             .get(sensor_idx)

@@ -9,6 +9,43 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// Display unit for temperature readings across the UI.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TempUnit {
+    #[serde(rename = "f")]
+    Fahrenheit,
+    #[serde(rename = "both")]
+    Both,
+    #[default]
+    #[serde(rename = "c", other)]
+    Celsius,
+}
+
+impl TempUnit {
+    pub fn to_fahrenheit(c: f32) -> f32 {
+        c * 9.0 / 5.0 + 32.0
+    }
+
+    pub fn format_reading(self, c: f32, with_unit: bool) -> String {
+        match (self, with_unit) {
+            (Self::Celsius, true) => format!("{c:.1} °C"),
+            (Self::Celsius, false) => format!("{c:.1}"),
+            (Self::Fahrenheit, true) => format!("{:.1} °F", Self::to_fahrenheit(c)),
+            (Self::Fahrenheit, false) => format!("{:.1}", Self::to_fahrenheit(c)),
+            (Self::Both, true) => format!("{c:.1} °C ({:.0} °F)", Self::to_fahrenheit(c)),
+            (Self::Both, false) => format!("{c:.1}"),
+        }
+    }
+
+    pub fn format_headline(self, c: f32) -> String {
+        match self {
+            Self::Celsius => format!("{c:.0} °C"),
+            Self::Fahrenheit => format!("{:.0} °F", Self::to_fahrenheit(c)),
+            Self::Both => format!("{c:.0} °C ({:.0}°F)", Self::to_fahrenheit(c)),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Locale {
     #[serde(rename = "zh-Hant")]
@@ -93,6 +130,8 @@ pub struct Settings {
     pub window_height: f32,
     /// High-density telemetry mode vs calm default mode.
     pub pro_density: bool,
+    /// Temperature display unit (`°C`, `°F`, or dual `°C (°F)`).
+    pub temp_unit: TempUnit,
     /// Disable eased animations when enabled.
     pub reduce_motion: bool,
     /// Telemetry sampling interval in milliseconds.
@@ -145,6 +184,7 @@ impl Default for Settings {
             window_width: 1120.0,
             window_height: 720.0,
             pro_density: false,
+            temp_unit: TempUnit::default(),
             reduce_motion: false,
             poll_ms: 1000,
             libre_monitor_enabled: false,
@@ -328,5 +368,21 @@ mod tests {
             serde_json::from_str(r#"{"locale":"future","page":"CPU"}"#).unwrap();
         assert_eq!(settings.locale, Locale::English);
         assert_eq!(settings.page, "CPU");
+    }
+
+    #[test]
+    fn temp_unit_formats_celsius_fahrenheit_and_dual_and_roundtrips() {
+        assert_eq!(TempUnit::Celsius.format_reading(50.0, true), "50.0 °C");
+        assert_eq!(TempUnit::Fahrenheit.format_reading(50.0, true), "122.0 °F");
+        assert_eq!(
+            TempUnit::Both.format_reading(50.0, true),
+            "50.0 °C (122 °F)"
+        );
+        let s = Settings {
+            temp_unit: TempUnit::Both,
+            ..Settings::default()
+        };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.temp_unit, TempUnit::Both);
     }
 }

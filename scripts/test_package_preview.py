@@ -52,6 +52,10 @@ class PreviewBundleTest(unittest.TestCase):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"Screenshot bytes\r\n")
+        for member, rel in packager["WINDOWS_X64_PAWNIO_FILES"].items():
+            path = self.root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(f"PawnIO module {member}\r\n".encode())
         for platform, header in PLATFORM_HEADERS.items():
             binary = self.root / "target/release" / packager["binary_name"](platform)
             binary.parent.mkdir(parents=True, exist_ok=True)

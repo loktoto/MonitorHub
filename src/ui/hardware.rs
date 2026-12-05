@@ -244,6 +244,17 @@ impl App {
             .collect();
 
         if temps.is_empty() && fans.is_empty() && metrics.is_empty() {
+            if domain == HardwareDomain::Motherboard
+                && snapshot.pawnio_status != monitor_hub::sensors::PawnIoStatus::NotApplicable
+            {
+                ui.add_space(10.0);
+                glass_card(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    section_title(ui, title, Some(subtitle));
+                    ui.add_space(6.0);
+                    self.render_ring0_telemetry_strip(ui, snapshot);
+                });
+            }
             return;
         }
 
@@ -252,61 +263,12 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(ui, title, Some(subtitle));
             ui.add_space(6.0);
-            if !temps.is_empty() {
-                let out = sensor_table(
-                    ui,
-                    &format!("{id_prefix}-temps"),
-                    self.locale.text("Temperatures", "溫度", "温度"),
-                    &temps,
-                    (!self.selected_temp_key.is_empty()).then_some(self.selected_temp_key.as_str()),
-                    &self.pinned_sensors,
-                    true,
-                );
-                if let Some(key) = out.clicked_key {
-                    self.selected_temp_key = key;
-                    self.focus_temperature_chart = true;
-                    self.page = Page::Thermal;
-                }
-                if let Some(key) = out.toggled_pin {
-                    self.toggle_pin_sensor(&key);
-                }
+            if domain == HardwareDomain::Motherboard {
+                self.render_ring0_telemetry_strip(ui, snapshot);
             }
-            if !fans.is_empty() {
-                if !temps.is_empty() {
-                    ui.add_space(6.0);
-                }
-                let out = sensor_table(
-                    ui,
-                    &format!("{id_prefix}-fans"),
-                    self.locale
-                        .text("Cooling / Fans", "散熱 / 風扇", "散热 / 风扇"),
-                    &fans,
-                    None,
-                    &self.pinned_sensors,
-                    true,
-                );
-                if let Some(key) = out.toggled_pin {
-                    self.toggle_pin_sensor(&key);
-                }
-            }
-            if !metrics.is_empty() {
-                if !temps.is_empty() || !fans.is_empty() {
-                    ui.add_space(6.0);
-                }
-                sensor_table(
-                    ui,
-                    &format!("{id_prefix}-metrics"),
-                    self.locale.text(
-                        "Power, Voltage & Clocks",
-                        "功耗、電壓與時脈",
-                        "功耗、电压与频率",
-                    ),
-                    &metrics,
-                    None,
-                    &self.pinned_sensors,
-                    true,
-                );
-            }
+            self.render_categorized_sensor_tables(
+                ui, id_prefix, &temps, &fans, &metrics, true, true,
+            );
         });
     }
 

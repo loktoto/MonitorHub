@@ -48,6 +48,18 @@ SCREENSHOTS = tuple(
     f"docs/images/monitor-hub/{page}.jpg" for page in ("overview", "stability", "thermals")
 )
 PACKAGE_FILES = (*DOCUMENTATION, *SCREENSHOTS)
+WINDOWS_X64_PAWNIO_FILES = {
+    "pawnio/AMDFamily17.bin": "assets/pawnio/AMDFamily17.bin",
+    "pawnio/IntelMSR.bin": "assets/pawnio/IntelMSR.bin",
+    "pawnio/LpcIO.bin": "assets/pawnio/LpcIO.bin",
+    "pawnio/COPYING": "assets/pawnio/COPYING",
+    "pawnio/README.md": "assets/pawnio/README.md",
+}
+WINDOWS_X64_TEXT_EXTRAS = ("pawnio/COPYING", "pawnio/README.md")
+
+
+def platform_extra_files(platform):
+    return WINDOWS_X64_PAWNIO_FILES if platform == "windows-x64" else {}
 
 MANIFEST = "preview-manifest.json"
 CHECKSUMS = "SHA256SUMS.txt"
@@ -92,9 +104,15 @@ def file_sha256(path):
 
 def verify_archive(path, platform, root, expected_binary_sha=None):
     executable = binary_name(platform)
+    extras = platform_extra_files(platform)
 
     def verify_members(names, open_member):
-        if sorted(names) != sorted((executable, *PACKAGE_FILES)):
+        if executable in names:
+            with open_member(executable) as source:
+                detected = detect_binary_platform(source)
+                if detected != platform:
+                    raise ValueError(f"{path.name}: expected {platform}, found {detected}")
+        if sorted(names) != sorted((executable, *PACKAGE_FILES, *extras.keys())):
             raise ValueError(f"{path.name}: unexpected archive members")
         for name in names:
             with open_member(name) as source:
@@ -107,10 +125,11 @@ def verify_archive(path, platform, root, expected_binary_sha=None):
                     if expected_binary_sha is not None and digest != expected_binary_sha:
                         raise ValueError(f"{path.name}: packaged binary differs from build")
                 else:
-                    expected = (root / name).read_bytes()
+                    rel_source = extras.get(name, name)
+                    expected = (root / rel_source).read_bytes()
                     actual = source.read()
                     # Windows and Linux checkouts may use different line endings.
-                    if name in DOCUMENTATION:
+                    if name in DOCUMENTATION or name in WINDOWS_X64_TEXT_EXTRAS:
                         expected = expected.replace(b"\r\n", b"\n")
                         actual = actual.replace(b"\r\n", b"\n")
                     if not expected or actual != expected:
@@ -140,7 +159,11 @@ def verify_archive(path, platform, root, expected_binary_sha=None):
 def package_native(platform, root=Path(".")):
     name = binary_name(platform)
     binary = root / "target/release" / name
-    files = {name: binary, **{member: root / member for member in PACKAGE_FILES}}
+    files = {
+        name: binary,
+        **{member: root / member for member in PACKAGE_FILES},
+        **{member: root / rel for member, rel in platform_extra_files(platform).items()},
+    }
     for path in files.values():
         if not path.is_file() or path.stat().st_size == 0:
             raise ValueError(f"Missing input: {path}")
