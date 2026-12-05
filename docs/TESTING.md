@@ -14,6 +14,18 @@ Baseline: [V2 commit 2e0561494d2a2db54f7778e580d30acca67b5a62](https://github.co
 
 This is historical CI evidence, not a fresh physical-device test. Build success does not prove every sensor, driver, UI action or stress workload on every device. No tagged release exists as of 2026-12-02. CI binaries expire on 2027-02-25. Open PRs (including the draft MVP) are not shipped.
 
+## Source, CI, physical-device results and downloads
+
+Verification snapshot **2026-12-05 18:57 HKT**. These are separate claims; recheck the revision and artifact before use.
+
+| Evidence | How to read it |
+| --- | --- |
+| Earlier default source [`e2def33`](https://github.com/loktoto/MonitorHub/commit/e2def33628ef379f54e1d6033f806ad75009181d) | Format passed; the locked build stopped on E0282 on Debian x64 and a physical Intel Mac. No sensor tests were run on that revision. |
+| [Fix PR #46](https://github.com/loktoto/MonitorHub/pull/46) | Its Linux and Windows tests, Intel and Apple silicon build jobs, and six preview package checks passed. The fix is present on default at [`74d2a80`](https://github.com/loktoto/MonitorHub/commit/74d2a80f83b6e1a1ed177365f13c5ba066076e5c); use [post-merge CI](https://github.com/loktoto/MonitorHub/actions/runs/47511734348) and the matching [package run](https://github.com/loktoto/MonitorHub/actions/runs/47511734354) for that revision. |
+| Package versus physical test | An Actions artifact is expiring and is not a tagged release or proof of sensor behavior. Test the actual model, OS, drivers and release artifact separately; label unavailable sensors and unrun physical tests. |
+
+For a download, use [Releases](https://github.com/loktoto/MonitorHub/releases) or the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml); match OS and architecture, check the package SHA-256 and record signing status. Both require repository access.
+
 ## Release quality evidence
 
 Record the exact commit, operating system, architecture, hardware and driver for each result. Link CI jobs for automated checks and record real-device checks separately. A missing result leaves the corresponding release claim unverified.
@@ -27,7 +39,7 @@ Record the exact commit, operating system, architecture, hardware and driver for
 | UI and UX | Walk compact and expanded layouts using keyboard and pointer at representative DPI settings and window sizes. Verify focus order, dialogs, long labels, shortcut discovery and available assistive-technology support. |
 | Tests and CI/CD | Pass format, Clippy, the documented minimum Rust compile check, native test jobs and bundle verification for the same source tree. Exercise rejected package and tag cases. |
 | Documentation and open-source governance | Verify public setup steps, compatibility claims, licenses, issue and security reporting links, and package documentation against the exact version. |
-| Downloads and release | Verify the archive platform and SHA-256, check the source revision and declared signing status, and download the published release as a guest. See the [release process](RELEASING.md). |
+| Downloads and release | Verify the archive platform and SHA-256, check the source revision and declared signing status, and verify access as the intended user (for a public release, also test guest access). See the [release process](RELEASING.md). |
 | Globalization | Test locale selection and persistence, translated navigation and search, text rendering at narrow widths, and localized setup instructions. Track untranslated screens and locale-specific formats. |
 | Commercial readiness | Document the support model, product terms and any paid offering the maintainer has approved. Verify the published support channels and, if payments are offered, the applicable customer and payment flows before claiming they are ready. |
 
