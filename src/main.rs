@@ -856,7 +856,19 @@ impl App {
         // egui surrenders focus during Escape handling before this code runs, so
         // use the focus state recorded at the end of the previous frame.
         let typing = self.text_focus_last_frame;
-        if ctx.input(|i| (i.modifiers.command || i.modifiers.ctrl) && i.key_pressed(egui::Key::K)) {
+        // A modifier can be released before this frame processes the keypress.
+        let shortcut_modifiers = |input: &egui::InputState, shortcut| {
+            input.events.iter().find_map(|event| match event {
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if *key == shortcut && (modifiers.command || modifiers.ctrl) => Some(*modifiers),
+                _ => None,
+            })
+        };
+        if ctx.input(|input| shortcut_modifiers(input, egui::Key::K).is_some()) {
             if self.show_palette {
                 self.show_palette = false;
             } else {
@@ -867,9 +879,6 @@ impl App {
             None
         } else {
             ctx.input(|input| {
-                if !input.modifiers.command && !input.modifiers.ctrl {
-                    return None;
-                }
                 let keys = [
                     egui::Key::Num1,
                     egui::Key::Num2,
@@ -881,12 +890,10 @@ impl App {
                     egui::Key::Num8,
                     egui::Key::Num9,
                 ];
-                let index = keys.iter().position(|key| input.key_pressed(*key))?;
-                if input.modifiers.shift {
-                    Some(9 + index)
-                } else {
-                    Some(index)
-                }
+                keys.into_iter().enumerate().find_map(|(index, key)| {
+                    let modifiers = shortcut_modifiers(input, key)?;
+                    Some(if modifiers.shift { 9 + index } else { index })
+                })
             })
         };
         if let Some(index) = jump {
@@ -2455,6 +2462,33 @@ mod tests {
             }],
         );
         assert!(!app.show_palette, "Escape did not close the palette");
+    }
+
+    #[test]
+    fn keyboard_shortcuts_use_modifiers_from_the_keypress() {
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        let mut app = qa_app(false, &qa_snapshot(), &qa_specs());
+        let mut press = |key, modifiers| {
+            let _ = qa_frame(&ctx, &mut app, 1120.0, 720.0, vec![qa_key(key, modifiers)]);
+            (app.show_palette, app.page)
+        };
+
+        assert_eq!(
+            press(egui::Key::Num4, egui::Modifiers::CTRL).1,
+            Page::Memory
+        );
+        assert_eq!(
+            press(
+                egui::Key::Num6,
+                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT
+            )
+            .1,
+            Page::Tests
+        );
+        assert_eq!(press(egui::Key::Num1, egui::Modifiers::NONE).1, Page::Tests);
+        assert!(press(egui::Key::K, egui::Modifiers::COMMAND).0);
+        assert!(!press(egui::Key::K, egui::Modifiers::CTRL).0);
     }
 
     #[test]

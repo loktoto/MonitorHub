@@ -20,7 +20,10 @@ use egui_winit::winit::{
 };
 use glutin::{
     config::ConfigTemplateBuilder,
-    context::{ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext},
+    context::{
+        ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext,
+        PossiblyCurrentGlContext,
+    },
     display::{Display, GetGlDisplay, GlDisplay},
     surface::{GlSurface, Surface, SurfaceAttributesBuilder, SwapInterval, WindowSurface},
 };
@@ -463,6 +466,12 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> ApplicationHandler<UserEvent
         if let Some(painter) = self.painter.as_mut() {
             painter.destroy();
         }
+        if let Some(surface) = self.surface.as_ref() {
+            // Dropping a wgpu GLES adapter may bind its own EGL context on this thread.
+            // Release the window context after the painter has finished using it.
+            let _ = surface.gl_context.make_not_current_in_place();
+        }
+        drop(self.app.take());
     }
 }
 
