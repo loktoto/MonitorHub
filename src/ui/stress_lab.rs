@@ -7,6 +7,7 @@ use crate::ui::{localized_kind_label, theme::*, widgets::*, Page, STRESS_KINDS};
 use crate::App;
 use egui::{Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
 use monitor_hub::{
+    settings::Locale,
     stress::{
         self, Config, CpuWorkload, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext,
         RunMode, Status, MAX_DISK_FILE_MIB, MAX_DISK_WRITE_CAP_MIB, MAX_TIMED_SECONDS,
@@ -14,6 +15,52 @@ use monitor_hub::{
     telemetry::Snapshot,
 };
 use std::{path::PathBuf, sync::atomic::Ordering, time::Instant};
+
+fn cpu_picker_label(locale: Locale, value: CpuWorkload) -> &'static str {
+    match value {
+        CpuWorkload::IntegerVerify => locale.text("Whole-number math", "整數運算", "整数运算"),
+        CpuWorkload::FloatFma => locale.text("Math with fractions", "小數運算", "小数运算"),
+        CpuWorkload::Blend => locale.text(
+            "CPU + cache (Default)",
+            "CPU ＋ 快取（預設）",
+            "CPU ＋ 缓存（默认）",
+        ),
+    }
+}
+
+fn gpu_picker_label(locale: Locale, value: GpuIntensity) -> &'static str {
+    match value {
+        GpuIntensity::Light => locale.text("Light", "低", "低"),
+        GpuIntensity::Standard => locale.text("Standard (Default)", "標準（預設）", "标准（默认）"),
+        GpuIntensity::Heavy => locale.text("Heavy", "高", "高"),
+        GpuIntensity::Extreme => locale.text("Extreme", "極高", "极高"),
+    }
+}
+
+fn memory_picker_label(locale: Locale, value: MemPattern) -> &'static str {
+    match value {
+        MemPattern::Alternating => locale.text(
+            "Alternating values (Default)",
+            "交替數值（預設）",
+            "交替数值（默认）",
+        ),
+        MemPattern::Checkerboard => locale.text("Checkerboard values", "棋盤格數值", "棋盘格数值"),
+        MemPattern::WalkingZero => locale.text("One bit at a time", "逐位元測試", "逐位测试"),
+        MemPattern::PseudoRandom => locale.text("Random-looking data", "類隨機資料", "类随机数据"),
+    }
+}
+
+fn disk_picker_label(locale: Locale, value: DiskPattern) -> &'static str {
+    match value {
+        DiskPattern::Constant => locale.text(
+            "Repeated value (Default)",
+            "重複數值（預設）",
+            "重复数值（默认）",
+        ),
+        DiskPattern::Alternating => locale.text("Alternating values", "交替數值", "交替数值"),
+        DiskPattern::PseudoRandom => locale.text("Random-looking data", "類隨機資料", "类随机数据"),
+    }
+}
 
 impl App {
     pub fn view_stress_lab(&mut self, ui: &mut egui::Ui, s: &Snapshot, fixed: Option<Kind>) {
@@ -211,9 +258,9 @@ impl App {
                         picker(
                             ui,
                             "cpu-workload",
-                            "Workload",
+                            self.locale.text("CPU test", "CPU 測試", "CPU 测试"),
                             &mut self.cpu_workload,
-                            &CpuWorkload::ALL.map(|w| (w, w.label())),
+                            &CpuWorkload::ALL.map(|w| (w, cpu_picker_label(self.locale, w))),
                         );
                     }
                     Kind::Gpu => {
@@ -245,9 +292,9 @@ impl App {
                         picker(
                             ui,
                             "gpu-intensity-lab",
-                            "Intensity",
+                            self.locale.text("GPU load", "GPU 負載", "GPU 负载"),
                             &mut self.gpu_intensity,
-                            &GpuIntensity::ALL.map(|v| (v, v.label())),
+                            &GpuIntensity::ALL.map(|v| (v, gpu_picker_label(self.locale, v))),
                         );
                     }
                     Kind::Memory => {
@@ -256,9 +303,9 @@ impl App {
                         picker(
                             ui,
                             "mem-pattern-lab",
-                            "Pattern",
+                            self.locale.text("RAM test pattern", "RAM 測試方式", "RAM 测试方式"),
                             &mut self.mem_pattern,
-                            &MemPattern::ALL.map(|v| (v, v.label())),
+                            &MemPattern::ALL.map(|v| (v, memory_picker_label(self.locale, v))),
                         );
                     }
                     Kind::Disk => {
@@ -287,9 +334,9 @@ impl App {
                         picker(
                             ui,
                             "disk-pattern-lab",
-                            "Pattern",
+                            self.locale.text("File test pattern", "檔案測試方式", "文件测试方式"),
                             &mut self.disk_pattern,
-                            &DiskPattern::ALL.map(|v| (v, v.label())),
+                            &DiskPattern::ALL.map(|v| (v, disk_picker_label(self.locale, v))),
                         );
                     }
                     Kind::Combined => {
@@ -298,9 +345,9 @@ impl App {
                         picker(
                             ui,
                             "comb-cpu-wl",
-                            "CPU mode",
+                            self.locale.text("CPU test", "CPU 測試", "CPU 测试"),
                             &mut self.cpu_workload,
-                            &CpuWorkload::ALL.map(|w| (w, w.label())),
+                            &CpuWorkload::ALL.map(|w| (w, cpu_picker_label(self.locale, w))),
                         );
                         ui.add_space(6.0);
                         self.memory_size_controls(ui, s.memory_available, safe_mem_max);
@@ -308,9 +355,9 @@ impl App {
                         picker(
                             ui,
                             "comb-mem-pat",
-                            "RAM pattern",
+                            self.locale.text("RAM test pattern", "RAM 測試方式", "RAM 测试方式"),
                             &mut self.mem_pattern,
-                            &MemPattern::ALL.map(|v| (v, v.label())),
+                            &MemPattern::ALL.map(|v| (v, memory_picker_label(self.locale, v))),
                         );
                     }
                 }
@@ -333,7 +380,7 @@ impl App {
                     &[
                         (
                             RunMode::Timed,
-                            self.locale.text("Timed", "計時", "定时"),
+                            self.locale.text("Timed (Default)", "計時（預設）", "定时（默认）"),
                         ),
                         (
                             RunMode::Continuous,
@@ -564,9 +611,27 @@ impl App {
         self.mib = self.mib.clamp(1, safe_max.max(1));
         let avail_mib = (available_bytes / (1024 * 1024)) as usize;
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("RAM target:").size(11.0).color(MUTED));
-            for &(pct, lbl) in &[(25usize, "25%"), (50, "50%"), (75, "75% Max")] {
-                let target = ((avail_mib * pct) / 100).clamp(1, safe_max.max(1));
+            ui.label(
+                RichText::new(self.locale.text("RAM to test", "測試用 RAM", "测试用 RAM"))
+                    .size(11.0)
+                    .color(MUTED),
+            );
+            let max_label = self
+                .locale
+                .text("100% of safe max", "100% 安全上限", "100% 安全上限");
+            for (target, lbl) in [
+                (
+                    (avail_mib / 4).clamp(1, safe_max.max(1)),
+                    self.locale
+                        .text("25% available", "可用 RAM 的 25%", "可用 RAM 的 25%"),
+                ),
+                (
+                    (avail_mib / 2).clamp(1, safe_max.max(1)),
+                    self.locale
+                        .text("50% available", "可用 RAM 的 50%", "可用 RAM 的 50%"),
+                ),
+                (safe_max, max_label),
+            ] {
                 let active = self.mib == target;
                 let btn =
                     egui::Button::new(RichText::new(lbl).monospace().size(10.5).color(if active {
@@ -590,7 +655,19 @@ impl App {
         ui.add(
             egui::Slider::new(&mut self.mib, 1..=safe_max.max(1))
                 .logarithmic(safe_max > 512)
-                .text(format!("MiB (safe max {safe_max})")),
+                .text(format!(
+                    "MiB ({} {safe_max})",
+                    self.locale.text("safe max", "安全上限", "安全上限")
+                )),
+        );
+        ui.label(
+            RichText::new(self.locale.text(
+                "The cap uses at most 75% of available RAM and keeps room for the system.",
+                "最多用可用 RAM 的 75%，留空間畀系統。",
+                "最多使用可用 RAM 的 75%，为系统留出空间。",
+            ))
+            .size(10.5)
+            .color(MUTED),
         );
     }
 
