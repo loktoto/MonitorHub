@@ -2230,7 +2230,7 @@ mod tests {
         for (label, mode) in [
             ("Continuous", RunMode::Continuous),
             ("Pass count", RunMode::Passes),
-            ("Timed", RunMode::Timed),
+            ("Timed (Default)", RunMode::Timed),
         ] {
             assert!(
                 qa_click_label(&ctx, &mut app, width, height, label).is_some(),
@@ -2252,6 +2252,31 @@ mod tests {
             "thermal auto-stop toggle missing"
         );
         assert!(app.auto_stop_on_heat, "thermal auto-stop did not flip");
+    }
+
+    #[test]
+    fn stress_lab_safe_max_button_reserves_headroom_in_both_layouts() {
+        let mut snapshot = qa_snapshot();
+        Arc::make_mut(&mut snapshot).memory_available = 1024 * 1024 * 1024;
+        let specs = qa_specs();
+        for (compact, width) in [(false, 1120.0), (true, 416.0)] {
+            let ctx = egui::Context::default();
+            install_theme(&ctx);
+            set_reduce_motion(&ctx, true);
+            let mut app = qa_app(compact, &snapshot, &specs);
+            app.page = Page::Tests;
+            app.kind = Kind::Memory;
+            app.mib = 1;
+            let height = 1050.0;
+            let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+            let labels = qa_labels(&output);
+            assert!(labels
+                .iter()
+                .any(|(text, _)| text == "Alternating values (Default)"));
+            assert!(qa_click_label(&ctx, &mut app, width, height, "100% of safe max").is_some());
+            assert_eq!(app.mib, 512);
+            assert!(!app.state.lock().unwrap().running);
+        }
     }
 
     #[test]
