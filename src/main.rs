@@ -622,7 +622,7 @@ impl App {
             selected_temp_key: String::new(),
             compare_temp_keys: Vec::new(),
             sensor_log_path: non_empty(&settings.sensor_log_path, "monitor-hub-sensor.csv"),
-            system_report_path: "monitor-hub-system.txt".into(),
+            system_report_path: String::new(),
             system_report_format: Format::Text,
             system_report_redact: true,
             reduce_motion: settings.reduce_motion,
