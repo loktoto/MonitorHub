@@ -89,7 +89,10 @@ fn parse_scan(bytes: &[u8]) -> Result<Vec<Device>, String> {
         ) else {
             continue;
         };
-        if !(name.starts_with("/dev/") || name.starts_with(r"\\.\PhysicalDrive"))
+        let is_device_path = name.starts_with("/dev/")
+            || name.starts_with(r"\\.\PhysicalDrive")
+            || (cfg!(target_os = "macos") && name.starts_with("IOService:/"));
+        if !is_device_path
             || name.len() > 512
             || name.chars().any(char::is_control)
             || kind.is_empty()
@@ -351,6 +354,25 @@ mod tests {
             .unwrap_err(),
             "Access denied"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn scan_keeps_macos_io_service_paths() {
+        let devices = parse_scan(
+            br#"{"smartctl":{"exit_status":0},"devices":[
+            {"name":"IOService:/PCI0@0/IONVMeController/IONVMeBlockStorageDevice@1","type":"nvme","protocol":"NVMe"},
+            {"name":"IOService:/invalid\npath","type":"nvme"}
+        ]}"#,
+        )
+        .unwrap();
+        assert_eq!(devices.len(), 1);
+        assert_eq!(
+            devices[0].name,
+            "IOService:/PCI0@0/IONVMeController/IONVMeBlockStorageDevice@1"
+        );
+        assert_eq!(devices[0].kind, "nvme");
+        assert_eq!(devices[0].protocol, "NVMe");
     }
 
     #[test]

@@ -1151,7 +1151,7 @@ mod mac {
     impl Smc {
         pub fn open() -> Option<Smc> {
             unsafe {
-                let matching = IOServiceMatching(b"AppleSMC\0".as_ptr() as *const c_char);
+                let matching = IOServiceMatching(c"AppleSMC".as_ptr());
                 if matching.is_null() {
                     return None;
                 }
@@ -1184,18 +1184,22 @@ mod mac {
         }
 
         pub fn key_at(&mut self, index: usize) -> Option<String> {
-            let mut input = KeyData::default();
-            input.data8 = CMD_READ_INDEX;
-            input.data32 = index as u32;
+            let input = KeyData {
+                data8: CMD_READ_INDEX,
+                data32: index as u32,
+                ..KeyData::default()
+            };
             let output = self.call(input)?;
             Some(fourcc_to_string(output.key))
         }
 
         pub fn key_info(&mut self, key: &str) -> Option<(String, u32)> {
             let code = fourcc(key)?;
-            let mut input = KeyData::default();
-            input.key = code;
-            input.data8 = CMD_READ_KEYINFO;
+            let input = KeyData {
+                key: code,
+                data8: CMD_READ_KEYINFO,
+                ..KeyData::default()
+            };
             let output = self.call(input)?;
             Some((
                 fourcc_to_string(output.key_info.data_type),
@@ -1205,18 +1209,25 @@ mod mac {
 
         pub fn read_number(&mut self, key: &str) -> Option<f64> {
             let code = fourcc(key)?;
-            let mut info = KeyData::default();
-            info.key = code;
-            info.data8 = CMD_READ_KEYINFO;
+            let info = KeyData {
+                key: code,
+                data8: CMD_READ_KEYINFO,
+                ..KeyData::default()
+            };
             let info = self.call(info)?;
             let size = info.key_info.data_size as usize;
             if size == 0 || size > 32 {
                 return None;
             }
-            let mut read = KeyData::default();
-            read.key = code;
-            read.key_info.data_size = size as u32;
-            read.data8 = CMD_READ_BYTES;
+            let read = KeyData {
+                key: code,
+                key_info: KeyInfo {
+                    data_size: size as u32,
+                    ..KeyInfo::default()
+                },
+                data8: CMD_READ_BYTES,
+                ..KeyData::default()
+            };
             let read = self.call(read)?;
             decode(
                 &read.bytes[..size],
