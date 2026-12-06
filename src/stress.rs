@@ -1666,15 +1666,12 @@ mod tests {
         for pattern in MemPattern::ALL {
             let mut config = test_config(Kind::Memory);
             config.mem_pattern = pattern;
-            config.mib = 1;
-            let result = memory(
-                &config,
-                &AtomicBool::new(false),
-                Some(Instant::now() + Duration::from_millis(400)),
-                &dummy_live(),
-            )
-            .unwrap_or_else(|e| panic!("{} failed: {e:?}", pattern.label()));
-            assert!(!result.detail.starts_with("0 "), "{result:?}");
+            config.run_mode = RunMode::Passes;
+            config.target_passes = 1;
+            let result = memory(&config, &AtomicBool::new(false), None, &dummy_live())
+                .unwrap_or_else(|e| panic!("{} failed: {e:?}", pattern.label()));
+            assert_eq!(result.verified, 1, "{result:?}");
+            assert_eq!(result.error_count, 0, "{result:?}");
             assert!(result.detail.contains(pattern.label()));
         }
     }
