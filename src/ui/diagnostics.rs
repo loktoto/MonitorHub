@@ -628,9 +628,9 @@ impl App {
                 ui,
                 &mut self.system_report_path,
                 self.locale.text(
-                    "Output path (never overwrites)",
-                    "輸出路徑（絕不覆寫既有檔案）",
-                    "输出路径（绝不覆盖已有文件）",
+                    "Blank: app reports folder (never overwrites)",
+                    "留空：儲存到程式報告資料夾（不覆寫）",
+                    "留空：保存到应用报告文件夹（不覆盖）",
                 ),
                 f32::INFINITY,
             );
@@ -646,14 +646,15 @@ impl App {
             {
                 let specs = self.specs.lock().ok().and_then(|held| held.clone());
                 self.message = match specs {
-                    Some(specs) => match system_report::export(
-                        std::path::Path::new(&self.system_report_path),
+                    Some(specs) => match system_report::export_from_gui(
+                        &self.system_report_path,
+                        monitor_hub::settings::Settings::config_dir().as_deref(),
                         &specs,
                         snapshot,
                         self.system_report_format,
                         self.system_report_redact,
                     ) {
-                        Ok(()) => format!("Saved {}", self.system_report_path),
+                        Ok(path) => format!("Saved {}", path.display()),
                         Err(error) => format!("Export failed: {error}"),
                     },
                     None => "The specification sheet is still being collected.".into(),

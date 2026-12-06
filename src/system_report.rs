@@ -1,15 +1,15 @@
 //! Local system hardware inventory and telemetry report export.
 //!
 //! Renders the complete hardware inventory plus a live sensor snapshot grouped
-//! by hardware domain. Text and JSON are written only to a user-chosen path and
-//! existing files are never replaced. `redact` omits serials, MACs, paths, and
+//! by hardware domain. Text and JSON are written locally and existing files are
+//! never replaced. `redact` omits serials, MACs, paths, and
 //! connected-device names so the result is safer to share.
 
 use crate::{report::Format, specs::SystemSpecs, telemetry::Snapshot};
 use std::{
     fs::OpenOptions,
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -642,6 +642,34 @@ pub fn export(
         .map_err(|e| format!("System report write failed; a partial file may remain: {e}"))
 }
 
+/// An empty GUI destination uses the app's reports folder, not the process cwd.
+/// Explicit paths keep their existing behavior and never overwrite files.
+pub fn export_from_gui(
+    input: &str,
+    config_dir: Option<&Path>,
+    specs: &SystemSpecs,
+    snapshot: &Snapshot,
+    format: Format,
+    redact: bool,
+) -> Result<PathBuf, String> {
+    let path = if input.trim().is_empty() {
+        let base = config_dir
+            .filter(|p| p.is_absolute())
+            .ok_or("No default report folder is available. Enter an absolute output path.")?;
+        let reports = base.join("reports");
+        std::fs::create_dir_all(&reports)
+            .map_err(|e| format!("Cannot create the report folder: {e}"))?;
+        reports.join(match format {
+            Format::Text => "monitor-hub-system.txt",
+            Format::Json => "monitor-hub-system.json",
+        })
+    } else {
+        PathBuf::from(input)
+    };
+    export(&path, specs, snapshot, format, redact)?;
+    Ok(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -667,6 +695,56 @@ mod tests {
         assert_eq!(json["Processor"]["Name"], "Test CPU");
         assert_eq!(json["Processor"]["Socket"], "LGA1700");
         assert!(export(&path, &specs, &Snapshot::default(), Format::Text, false).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn gui_system_report_defaults_are_absolute_and_preserve_existing_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "hub-gui-system-report-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let config = dir.join("isolated-config");
+        let specs = SystemSpecs::default();
+        let snapshot = Snapshot::default();
+        for (format, name) in [
+            (Format::Text, "monitor-hub-system.txt"),
+            (Format::Json, "monitor-hub-system.json"),
+        ] {
+            let path = export_from_gui("", Some(&config), &specs, &snapshot, format, true).unwrap();
+            assert_eq!(path, config.join("reports").join(name));
+            let before = std::fs::read(&path).unwrap();
+            assert!(!before.is_empty());
+            assert!(export_from_gui("", Some(&config), &specs, &snapshot, format, true).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+        assert!(export_from_gui("", None, &specs, &snapshot, Format::Text, true).is_err());
+        assert!(export_from_gui(
+            "",
+            Some(Path::new("relative")),
+            &specs,
+            &snapshot,
+            Format::Text,
+            true
+        )
+        .is_err());
+        let explicit = dir.join("chosen.txt");
+        assert_eq!(
+            export_from_gui(
+                explicit.to_str().unwrap(),
+                None,
+                &specs,
+                &snapshot,
+                Format::Text,
+                true
+            )
+            .unwrap(),
+            explicit
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
