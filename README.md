@@ -10,11 +10,13 @@ A free, open-source desktop hardware monitor, system inspector and stability tes
 [![CI](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
-[**Download**](#get-started) · [Why Monitor Hub?](#why-monitor-hub) · [Features](#features) · [Engineering](#how-its-built) · [Docs](docs/README.md)
+[**Download**](#get-started) · [Why Monitor Hub?](#why-monitor-hub) · [Features](#features) · [Screenshots](#screenshots) · [Engineering](#how-its-built) · [Docs](docs/README.md)
 
 [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [Español](docs/i18n/es.md) · [Français](docs/i18n/fr.md) · [Deutsch](docs/i18n/de.md) · [日本語](docs/i18n/ja.md) · [한국어](docs/i18n/ko.md) · [Português (Brasil)](docs/i18n/pt-BR.md)
 
-[![Monitor Hub Full Overview on a real Intel Mac](docs/images/monitor-hub/v1.0.0/macos-intel/full-overview.png)](docs/SCREENSHOTS.md#v100-intel-macos-app-captures)
+[![Monitor Hub v1.0.1 — Full Overview on Windows x64 (AMD Ryzen)](docs/images/monitor-hub/v1.0.1/windows-ryzen/full-overview.jpg)](docs/SCREENSHOTS.md#v101-windows-x64-app-captures)
+
+<sub>Actual v1.0.1 Windows capture on Ryzen 7 8745HS · system-wide readings, not app resource usage.</sub>
 
 </div>
 
@@ -61,11 +63,18 @@ Packages are unsigned and unnotarized; do not bypass OS security for an untruste
 
 ## Screenshots
 
-| Compact Overview | Thermals & Alerts |
-| --- | --- |
-| [![Native Compact Overview](docs/images/monitor-hub/v1.0.0/macos-intel/compact-overview.png)](docs/SCREENSHOTS.md#compact-overview) | [![Native thermal history](docs/images/monitor-hub/v1.0.0/macos-intel/thermal.png)](docs/SCREENSHOTS.md#thermals--alerts) |
+**Windows x64 · v1.0.1** — actual app captures on Ryzen 7 8745HS.
 
-Real Intel macOS captures from [v1.0.0 source](https://github.com/loktoto/MonitorHub/commit/5b2897ec6cf1b5a202cb5a7e5a58048a52b50086), not v1.0.1 captures. [Full screenshot gallery](docs/SCREENSHOTS.md) separates actual captures from sample-data renders.
+<table>
+<tr><th width="32%">Compact Overview</th><th>Thermals &amp; Alerts</th></tr>
+<tr><td align="center" valign="top"><a href="docs/SCREENSHOTS.md#v101-windows-x64-app-captures"><img src="docs/images/monitor-hub/v1.0.1/windows-ryzen/compact-overview.jpg" alt="Live CPU, GPU, memory, storage and temperature readings in the compact Windows workspace" width="300"></a></td><td align="center" valign="top"><a href="docs/SCREENSHOTS.md#v101-windows-x64-app-captures"><img src="docs/images/monitor-hub/v1.0.1/windows-ryzen/thermals.jpg" alt="Windows temperature history and advisory alerts" width="650"></a><br><strong>Stress Lab (idle)</strong><br><a href="docs/SCREENSHOTS.md#v101-windows-x64-app-captures"><img src="docs/images/monitor-hub/v1.0.1/windows-ryzen/stress-lab-idle.jpg" alt="Windows Stress Lab configuration before a manual check" width="650"></a></td></tr>
+</table>
+
+**macOS Intel · v1.0.0** — actual native capture from [source `5b2897e`](https://github.com/loktoto/MonitorHub/commit/5b2897ec6cf1b5a202cb5a7e5a58048a52b50086).
+
+[![Native macOS Full Overview](docs/images/monitor-hub/v1.0.0/macos-intel/full-overview.png)](docs/SCREENSHOTS.md#v100-intel-macos-app-captures)
+
+[All screenshots, including additional macOS views and separately labeled sample-data renders](docs/SCREENSHOTS.md). System load shown in the captures is not Monitor Hub's process CPU usage; Stress Lab is idle, not a completed stress test. Sensor availability varies by device.
 
 ## Export a report without opening the app
 

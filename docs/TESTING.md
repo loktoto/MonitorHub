@@ -4,6 +4,8 @@
 
 [Release v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1) lists six uploaded native portable archives (Windows, macOS and Linux, x64/ARM64), [checksums](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt) and [manifest](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/release-manifest.json). The release notes identify source commit [b3a7740](https://github.com/loktoto/MonitorHub/commit/b3a7740a04dea409af28b9e80818d58431a70060) and report automated lint, unit tests and package verification. This is release metadata, not independent fresh physical-device validation. Earlier v1.0.0 evidence below is historical. Packages remain unsigned and unnotarized.
 
+**Native Windows v1.0.1 interface evidence:** [four actual app captures](SCREENSHOTS.md#v101-windows-x64-app-captures) document Full Overview, Compact Overview, Thermals and idle Stress Lab on a Ryzen 7 8745HS Windows x64 laptop (gallery records the published portable build). They demonstrate visible interface states, not a completed stress test, an independent resource-usage benchmark or full Windows UAT.
+
 Use the [CI runs](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml) and [native package runs](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml) for the exact source revision under review. The tested V2 baseline below is historical.
 
 Baseline: [V2 commit 2e0561494d2a2db54f7778e580d30acca67b5a62](https://github.com/loktoto/MonitorHub/commit/2e0561494d2a2db54f7778e580d30acca67b5a62). The following historical GitHub Actions runs completed successfully:

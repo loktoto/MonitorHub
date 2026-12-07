@@ -6,15 +6,15 @@ These examples show the interface, not a guarantee that every sensor is availabl
 
 ## v1.0.1 Windows x64 app captures
 
-Captured from the [published v1.0.1 portable build](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1) running natively on a Windows Ryzen 7 8745HS laptop. These are live readings on one machine, not a benchmark or a complete Windows UAT. No stability check was started.
+Captured from the [published v1.0.1 portable build](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1) running natively on a Windows Ryzen 7 8745HS laptop. These are live readings on one machine, not a benchmark or a complete Windows UAT. No stability check was started. CPU load is the system-wide reading, not Monitor Hub's process CPU usage.
 
 | Full Overview | Compact Overview |
 | --- | --- |
-| ![Native Windows Full Overview with processor, graphics, memory and temperature readings](https://raw.githubusercontent.com/loktoto/MonitorHub/main/docs/images/monitor-hub/v1.0.1/windows-ryzen/full-overview.jpg) | ![Native Windows Compact Overview](https://raw.githubusercontent.com/loktoto/MonitorHub/main/docs/images/monitor-hub/v1.0.1/windows-ryzen/compact-overview.jpg) |
+| ![Native Windows Full Overview with processor, graphics, memory and temperature readings](images/monitor-hub/v1.0.1/windows-ryzen/full-overview.jpg) | ![Native Windows Compact Overview](images/monitor-hub/v1.0.1/windows-ryzen/compact-overview.jpg) |
 
 | Thermals & Alerts | Stress Lab (idle) |
 | --- | --- |
-| ![Native Windows Thermals page and sensor history](https://raw.githubusercontent.com/loktoto/MonitorHub/main/docs/images/monitor-hub/v1.0.1/windows-ryzen/thermals.jpg) | ![Native Windows Stress Lab before starting a check](https://raw.githubusercontent.com/loktoto/MonitorHub/main/docs/images/monitor-hub/v1.0.1/windows-ryzen/stress-lab-idle.jpg) |
+| ![Native Windows Thermals page and sensor history](images/monitor-hub/v1.0.1/windows-ryzen/thermals.jpg) | ![Native Windows Stress Lab before starting a check](images/monitor-hub/v1.0.1/windows-ryzen/stress-lab-idle.jpg) |
 
 ## v1.0.0 Intel macOS app captures
 
