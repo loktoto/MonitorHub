@@ -18,6 +18,8 @@ Monitor CPU, GPU, memory and storage locally. Keep a compact view open, dig into
 
 ## Why Monitor Hub?
 
+**Our clearest win: script a redacted Windows support report without a paid tier.** Run `monitor-hub --export-system triage.json` without opening a window. Monitor Hub redacts supported sensitive fields by default and refuses to overwrite an existing file. [HWiNFO’s Windows 64/ARM64 license matrix](https://www.hwinfo.com/licenses/) puts automatic command-line reports in Pro; HWiNFO still has strong manual reporting and hardware inventory.
+
 **Use it when you need to explain what happened, not just watch a number change.** For example, if the machine slows down under load, start with Compact, open Full to compare the relevant sensor history, and then share a local diagnostic report. You don't need to switch apps to go from observation to evidence.
 
 | What you're doing | Where to start |
@@ -26,7 +28,7 @@ Monitor CPU, GPU, memory and storage locally. Keep a compact view open, dig into
 | Troubleshoot a machine or collect details for a support request | Export redacted **Text or JSON**, from the app or from the command line without opening a window. Export sensor telemetry to **CSV** when you need a time series. |
 | Check stability or review frame pacing | Run a **supervised, manual check** only when needed, or inspect an existing frame-time CSV. Monitor Hub does not capture FPS in-game. |
 
-[Compare with HWiNFO, Libre Hardware Monitor, OCCT and MangoHud](docs/CHOOSING_A_TOOL.md) · [Explore all features](docs/USER_GUIDE.md)
+[Where Monitor Hub wins, and when to pick another tool](docs/CHOOSING_A_TOOL.md) · [Explore all features](docs/USER_GUIDE.md)
 
 ## Get started
 
@@ -36,7 +38,7 @@ Monitor CPU, GPU, memory and storage locally. Keep a compact view open, dig into
 2. In PowerShell, run `Get-FileHash -Algorithm SHA256 .\monitor-hub-windows-x64.zip` and compare the result with the checksum file.
 3. Extract the ZIP and run `monitor-hub.exe`. The portable build is unsigned; only use an archive you trust.
 
-**macOS, Linux and Windows ARM64:** [build from source](#build-from-source). No v1.0.0 binaries for those targets are published alongside the Windows x64 ZIP. Sensor coverage depends on [hardware, OS and permissions](docs/COMPATIBILITY.md).
+**macOS, Linux and Windows ARM64:** [build from source](#build-from-source). No v1.0.0 binaries for those targets are published alongside the Windows x64 ZIP. Sensor coverage depends on [hardware, OS and permissions](docs/COMPATIBILITY.md). See [platform availability](docs/reference/README.md) for what is published and what still requires a source build.
 
 ### Build from source
 
@@ -77,7 +79,7 @@ Captured from the running app built from [v1.0.0 source](https://github.com/lokt
 
 ## Documentation and contributions
 
-[Documentation index](docs/README.md) · [User guide](docs/USER_GUIDE.md) · [Contributing](CONTRIBUTING.md) · [Report a bug](https://github.com/loktoto/MonitorHub/issues/new/choose) · [Security](SECURITY.md)
+[Use Monitor Hub](docs/use/README.md) · [Platform reference](docs/reference/README.md) · [Develop](docs/development/README.md) · [Release evidence](docs/project/README.md) · [Report a bug](https://github.com/loktoto/MonitorHub/issues/new/choose) · [Security](SECURITY.md)
 
 Stress checks are opt-in. Supervise them, stop if readings or system behavior are abnormal, and review exported files before sharing. [Safety and limits](docs/USER_GUIDE.md)
 

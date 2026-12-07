@@ -1,19 +1,25 @@
-# Choosing a hardware monitoring tool
+# Where Monitor Hub wins
 
 [Project home](../README.md) · [Documentation](README.md) · [Platform compatibility](COMPATIBILITY.md)
 
-**Choose Monitor Hub when monitoring is the first step in a local troubleshooting workflow.** Go from a compact readout to component details and sensor history, optionally run a supervised check, and export a redacted Text or JSON report, including from a terminal without opening the GUI.
+Monitor Hub is built for **local troubleshooting and a report you can hand to someone else**. The comparison below is based on documented features and licensing, not speed, accuracy or sensor-count benchmarks.
 
-## Pick the tool that fits the job
-
-| Your priority | A good fit | Why |
+| Compared with | Choose Monitor Hub when | Choose the other tool when |
 | --- | --- | --- |
-| A single desktop workflow from live readings to a shareable diagnostic report | **Monitor Hub** | Compact and Full views, component history, optional checks and default-redacted CLI reporting work together. |
-| Detailed Windows hardware inventory and sensor coverage | [HWiNFO](https://www.hwinfo.com/about-software/) | Its documented focus is Windows hardware identification, monitoring, alerts and multiple report formats. |
-| Open-source Windows sensor readings or a reusable .NET library | [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor#readme) | It publishes both a desktop sensor monitor and a library that other apps can use. |
-| Dedicated stability testing and benchmarking | [OCCT](https://www.ocbase.com/occt-personal-use) | It focuses on PC stability workloads and benchmarks, alongside monitoring. See its [Windows and Linux downloads](https://www.ocbase.com/download-personal). |
-| Live FPS in a Linux game | [MangoHud](https://github.com/flightlessmango/MangoHud#readme) | A Vulkan/OpenGL overlay for live metrics. Monitor Hub analyzes an existing frame-time CSV; it does not hook into a running game. |
+| [HWiNFO](https://www.hwinfo.com/about-software/) | You want to automate redacted Windows Text/JSON support snapshots without buying a Pro tier. [HWiNFO’s Windows 64/ARM64 license matrix](https://www.hwinfo.com/licenses/) lists automatic command-line reports under Pro. | You want deep Windows hardware inventory or manual report formats and detailed sensor views. |
+| [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor#readme) | You want a ready-made troubleshooting path: Compact readout, Full sensor history, optional checks, and a shareable report. | You primarily want an open-source sensor monitor or a reusable .NET sensor library. |
+| [OCCT](https://www.ocbase.com/occt-personal-use) | You want to troubleshoot in a native Intel macOS app; [OCCT Personal lists Windows and Linux downloads](https://www.ocbase.com/download-personal). Monitor Hub’s Intel macOS interface is [shown in real captures](SCREENSHOTS.md#v100-intel-macos-app-captures); check [platform availability](reference/README.md) before looking for a binary. | You need a dedicated stability and benchmark suite, or [enterprise test automation and reporting](https://www.ocbase.com/occt/enterprise). |
+| [MangoHud](https://github.com/flightlessmango/MangoHud#readme) | You want a system-level diagnostic report outside a game and the option to inspect a recorded frame-time CSV. | You need a live Linux FPS overlay in a Vulkan or OpenGL game. Monitor Hub does not capture FPS in-game. |
 
-This is a workflow comparison, not a benchmark or a sensor-count ranking. What you can read depends on your OS, hardware, drivers and permissions. A stability check does not certify hardware.
+## Try the difference
 
-[Get started with Monitor Hub](../README.md#get-started) · [Testing and release evidence](TESTING.md)
+From a terminal on a supported build:
+
+```sh
+monitor-hub --export-system support-snapshot.json
+monitor-hub --export-system support-snapshot.txt
+```
+
+No window, account or paid tier is required. The CLI does not overwrite an existing file. A support snapshot is not a recording of past activity: use sensor history in the app and export CSV for a time series. Report coverage depends on hardware, OS, drivers and permissions.
+
+[Install or build Monitor Hub](../README.md#get-started) · [View testing evidence](TESTING.md)

@@ -30,10 +30,17 @@ DOCUMENTATION = (
     "README.zh-Hans.md",
     "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md",
+    "CHANGELOG.md",
     "SECURITY.md",
     ".github/workflows/release.yml",
     ".github/workflows/release-preview.yml",
     "docs/README.md",
+    "docs/CHOOSING_A_TOOL.md",
+    "docs/use/README.md",
+    "docs/reference/README.md",
+    "docs/development/README.md",
+    "docs/project/README.md",
+    "assets/pawnio/README.md",
     "docs/COMPATIBILITY.md",
     "docs/DEVELOPMENT.md",
     "docs/RELEASING.md",
@@ -47,6 +54,12 @@ DOCUMENTATION = (
 )
 SCREENSHOTS = tuple(
     f"docs/images/monitor-hub/{page}.jpg" for page in ("overview", "stability", "thermals")
+) + tuple(
+    f"docs/images/monitor-hub/v1.0.0/{page}.png"
+    for page in ("compact-overview", "full-overview", "full-ram-safe-max")
+) + tuple(
+    f"docs/images/monitor-hub/v1.0.0/macos-intel/{page}.png"
+    for page in ("compact-overview", "full-overview", "stability-idle", "thermal")
 )
 PACKAGE_FILES = (*DOCUMENTATION, *SCREENSHOTS)
 WINDOWS_X64_PAWNIO_FILES = {

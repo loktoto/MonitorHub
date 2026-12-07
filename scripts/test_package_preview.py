@@ -63,6 +63,23 @@ class PreviewBundleTest(unittest.TestCase):
             with patch("builtins.print"):
                 packager["package_native"](platform, self.root)
 
+    def test_portable_zip_contains_latest_gallery_and_navigation(self):
+        import zipfile
+
+        archive = self.dist / packager["package_name"]("windows-x64")
+        with zipfile.ZipFile(archive) as package:
+            names = set(package.namelist())
+        for member in (
+            "docs/CHOOSING_A_TOOL.md",
+            "docs/use/README.md",
+            "docs/reference/README.md",
+            "docs/development/README.md",
+            "docs/project/README.md",
+            "docs/images/monitor-hub/v1.0.0/macos-intel/full-overview.png",
+        ):
+            with self.subTest(member=member):
+                self.assertIn(member, names)
+
     def test_records_and_revalidates_exact_bundle(self):
         for name in packager["DOCUMENTATION"]:
             path = self.root / name
