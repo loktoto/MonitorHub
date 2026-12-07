@@ -15,11 +15,13 @@ Compare the SHA-256 digest with the corresponding release checksum. On Windows u
 
 ## Current state
 
-No permanent release asset or signing evidence is claimed. Existing CI artifacts expire and require sign-in. [Release page](https://github.com/loktoto/MonitorHub/releases) · [CI evidence](TESTING.md).
+Production releases (`v1.0.x`) are published as unsigned, unnotarized portable archives with `SHA256SUMS.txt` and `release-manifest.json`. Existing CI build artifacts expire and require GitHub sign-in; release assets live on the [Release page](https://github.com/loktoto/MonitorHub/releases) · [CI evidence](TESTING.md).
 
 References: [GitHub releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases), [GitHub CLI release creation](https://cli.github.com/manual/gh_release_create), [GitHub release integrity](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity).
 
-## Automated preview packaging
+## Automated release and preview packaging
+
+The [Production release workflow](../.github/workflows/release.yml) runs on matching `vX.Y.Z` tags (and manual `workflow_dispatch` on `main`). It builds and tests all six targets, verifies the bundle against `Cargo.toml` and `origin/main` via `scripts/package-preview.py --release-tag`, writes `release-manifest.json` and `SHA256SUMS.txt`, and publishes the GitHub release.
 
 The [Preview packages workflow](../.github/workflows/release-preview.yml) runs on pushes to `main`, relevant pull requests and manual dispatches. Download `verified-preview-bundle` from the Actions run once all six native jobs and bundle verification pass. It contains the six portable archives, `preview-manifest.json` with the tested commit, Cargo version, target names and per-archive digests, and `SHA256SUMS.txt` covering the archives and manifest. The archive names include the OS and architecture.
 

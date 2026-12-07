@@ -1,4 +1,4 @@
-"""Package native preview binaries and verify the six-platform release bundle."""
+"""Package native release binaries and verify the six-platform bundle."""
 from pathlib import Path
 import argparse
 import gzip
@@ -31,6 +31,7 @@ DOCUMENTATION = (
     "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
+    ".github/workflows/release.yml",
     ".github/workflows/release-preview.yml",
     "docs/README.md",
     "docs/COMPATIBILITY.md",
@@ -62,6 +63,7 @@ def platform_extra_files(platform):
     return WINDOWS_X64_PAWNIO_FILES if platform == "windows-x64" else {}
 
 MANIFEST = "preview-manifest.json"
+RELEASE_MANIFEST = "release-manifest.json"
 CHECKSUMS = "SHA256SUMS.txt"
 
 
@@ -194,9 +196,11 @@ def cargo_version(root):
         return tomllib.load(source)["package"]["version"]
 
 
-def verify_tag_target(root, tag, version, commit):
-    if not re.fullmatch(rf"v{re.escape(version)}-preview\.[0-9]+", tag):
-        raise ValueError(f"Preview tag must match v{version}-preview.<number>")
+def verify_tag_target(root, tag, version, commit, release=False):
+    pattern = rf"v{re.escape(version)}" if release else rf"v{re.escape(version)}-preview\.[0-9]+"
+    if not re.fullmatch(pattern, tag):
+        expected = f"v{version}" if release else f"v{version}-preview.<number>"
+        raise ValueError(f"Tag must match {expected}")
     ref = f"refs/tags/{tag}"
     peeled_ref = f"{ref}^{{}}"
     output = subprocess.run(
@@ -217,13 +221,14 @@ def verify_tag_target(root, tag, version, commit):
         raise ValueError(f"Tag {tag} already exists and does not point to {commit}")
 
 
-def verify_bundle(dist, commit, tag=None, root=Path(".")):
+def verify_bundle(dist, commit, tag=None, root=Path("."), release=False):
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Expected a full source commit SHA")
     version = cargo_version(root)
+    manifest_name = RELEASE_MANIFEST if release else MANIFEST
     names = {package_name(platform) for platform in PLATFORMS}
     if tag is not None:
-        names.update((MANIFEST, CHECKSUMS))
+        names.update((manifest_name, CHECKSUMS))
     if {path.name for path in dist.iterdir()} != names:
         raise ValueError("Expected exactly six architecture-specific packages and requested metadata")
 
@@ -235,14 +240,14 @@ def verify_bundle(dist, commit, tag=None, root=Path(".")):
         packages.append({"target": platform, "file": package.name, "sha256": file_sha256(package)})
     manifest = json.dumps({"source_commit": commit, "version": version, "packages": packages}, indent=2) + "\n"
     checksums = "".join(f"{package['sha256']}  {package['file']}\n" for package in packages)
-    checksums += f"{hashlib.sha256(manifest.encode()).hexdigest()}  {MANIFEST}\n"
+    checksums += f"{hashlib.sha256(manifest.encode()).hexdigest()}  {manifest_name}\n"
     if tag is None:
-        (dist / MANIFEST).write_bytes(manifest.encode())
+        (dist / manifest_name).write_bytes(manifest.encode())
         (dist / CHECKSUMS).write_bytes(checksums.encode())
     else:
-        if (dist / MANIFEST).read_bytes() != manifest.encode() or (dist / CHECKSUMS).read_bytes() != checksums.encode():
+        if (dist / manifest_name).read_bytes() != manifest.encode() or (dist / CHECKSUMS).read_bytes() != checksums.encode():
             raise ValueError("Bundle manifest or checksums do not match the packages and source revision")
-        verify_tag_target(root, tag, version, commit)
+        verify_tag_target(root, tag, version, commit, release=release)
 
 
 def main():
@@ -251,11 +256,17 @@ def main():
     parser.add_argument("--verify-bundle", metavar="DIRECTORY", type=Path)
     parser.add_argument("--commit")
     parser.add_argument("--draft-tag")
+    parser.add_argument("--release", action="store_true")
+    parser.add_argument("--release-tag")
     arguments = parser.parse_args()
+    if arguments.draft_tag and arguments.release_tag:
+        parser.error("use only one of --draft-tag or --release-tag")
     if arguments.platform:
         package_native(arguments.platform)
     elif arguments.verify_bundle and arguments.commit:
-        verify_bundle(arguments.verify_bundle, arguments.commit, arguments.draft_tag)
+        tag = arguments.release_tag or arguments.draft_tag
+        release = arguments.release or bool(arguments.release_tag)
+        verify_bundle(arguments.verify_bundle, arguments.commit, tag, release=release)
     else:
         parser.error("specify a platform or --verify-bundle and --commit")
 

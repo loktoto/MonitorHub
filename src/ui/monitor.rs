@@ -1866,6 +1866,7 @@ impl App {
                         match Recorder::start(std::path::Path::new(&self.log_path)) {
                             Ok(recorder) => {
                                 self.recorder = Some(recorder);
+                                self.recorder_closed_noticed = false;
                                 self.message = format!("Recording to {}", self.log_path);
                             }
                             Err(error) => self.message = format!("Recording failed: {error}"),
@@ -1882,6 +1883,10 @@ impl App {
                     {
                         if let Some(r) = &mut self.recorder {
                             r.stop();
+                            self.message = "Stopping CSV recording…".into();
+                            let running = self.state.lock().map(|s| s.running).unwrap_or(false);
+                            self.sync_recorder_status(running);
+                            ui.ctx().request_repaint();
                         }
                     }
                 });

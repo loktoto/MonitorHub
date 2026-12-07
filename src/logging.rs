@@ -33,12 +33,16 @@ impl Recorder {
             .create_new(true)
             .open(path)
             .map_err(|e| format!("Cannot create log: {e}"))?;
+        Ok(Self::from_writer(file))
+    }
+
+    pub fn from_writer<W: std::io::Write + Send + 'static>(output: W) -> Self {
         let (sender, receiver) = mpsc::sync_channel::<Batch>(32);
         let status = Arc::new(Mutex::new(LogStatus::default()));
         let worker_status = status.clone();
         std::thread::spawn(move || {
             let result = (|| -> Result<(), String> {
-                let mut writer = csv::Writer::from_writer(file);
+                let mut writer = csv::Writer::from_writer(output);
                 writer
                     .write_record([
                         "recorded_unix_ms",
@@ -82,11 +86,11 @@ impl Recorder {
                 s.closed = true;
             }
         });
-        Ok(Self {
+        Self {
             sender: Some(sender),
             status,
             last: None,
-        })
+        }
     }
     pub fn record(&mut self, snapshot: &Snapshot, now: Instant) {
         let Some(at) = snapshot.updated_at else {

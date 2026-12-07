@@ -24,9 +24,9 @@ The Carbon interface gives you a compact view for everyday monitoring and an exp
 
 | I want to... | Start here |
 | --- | --- |
-| Find a ready-to-run build | [Releases and preview packages](#get-started) |
+| Find a ready-to-run build | [Releases](#get-started) |
 | Export information for a support ticket | [Redacted CLI report](#headless-cli-hardware-audit-it-support--automation) |
-| Download the source (repository access required) | [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) |
+| Download the source | [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) |
 | Learn the interface | [Visual walkthrough](docs/SCREENSHOTS.md) |
 | Build or contribute | [Developer guide](docs/DEVELOPMENT.md) |
 | Check upcoming milestones | [Roadmap](docs/ROADMAP.md) |
@@ -64,7 +64,7 @@ Hardware coverage depends on OS, drivers, permissions, and physical sensors. Mis
 
 No account or cloud service is needed to run the app. No stress check starts automatically. Source archives are not ready-to-run packages: use a matching binary or build the source yourself.
 
-Repository downloads and CI artifacts require a GitHub account with access to this private repository. Check [GitHub Releases](https://github.com/loktoto/MonitorHub/releases) for packages and their signing status. You can also build directly from source. For an in-development build, look for a `verified-preview-bundle` on the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml). GitHub Actions artifacts require a GitHub account and expire.
+Download the matching portable archive (`windows-x64`, `windows-arm64`, `macos-x64`, `macos-arm64`, `linux-x64`, or `linux-arm64`) from [GitHub Releases](https://github.com/loktoto/MonitorHub/releases), verify its digest against `SHA256SUMS.txt`, and extract it to run `monitor-hub` (`monitor-hub.exe` on Windows). Release packages are unsigned and unnotarized portable builds; see [release verification](docs/RELEASING.md#verify-a-downloaded-package). You can also build directly from source or inspect `verified-preview-bundle` artifacts on the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml).
 Existing releases keep their original filenames. New builds use `monitor-hub` (`monitor-hub.exe` on Windows). Existing preferences are read if no Monitor Hub settings exist; the original settings file is left untouched.
 
 ### Build from source
