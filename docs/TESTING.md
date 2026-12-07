@@ -8,6 +8,12 @@
 
 Use the [CI runs](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml) and [native package runs](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml) for the exact source revision under review. The tested V2 baseline below is historical.
 
+## Scheduled safe UAT scope
+
+The [Scheduled Safe UI UAT workflow](../.github/workflows/scheduled-uat.yml) is configured to run on Ubuntu every five minutes at minutes 5 through 55, with selected headless egui tests for resize resilience, safe controls, toolbar/menu/help/palette/compact behavior, language navigation, and compact/expanded rendering. At the top of each hour it is configured to run formatting, Clippy, locked all-target tests, and the scripts' unit tests. It is also available through `workflow_dispatch` with `core` and `full` choices. GitHub schedules run only from the default branch and may be delayed or dropped during high load, so this schedule starts only after merge; see [GitHub's schedule-event documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
+The scheduled test command explicitly skips test names containing `stress`, `diskbench`, or `benchmark`; this filtered run is **not full test coverage**. It does not run real CPU/GPU/RAM stress, disk benchmarks, SMART checks, or physical GPU-adapter hardware tests. The egui checks are headless UI tests, not desktop or mobile end-to-end tests. This repository has no Android or iOS builds, so these workflows cannot claim real-phone Android/iOS E2E coverage. Workflow artifacts retain logs only and do not represent full-feature E2E validation.
+
 Baseline: [V2 commit 2e0561494d2a2db54f7778e580d30acca67b5a62](https://github.com/loktoto/MonitorHub/commit/2e0561494d2a2db54f7778e580d30acca67b5a62). The following historical GitHub Actions runs completed successfully:
 
 | Evidence | Status |

@@ -1,0 +1,128 @@
+name: Scheduled Safe UI UAT
+
+on:
+  schedule:
+    - cron: "5-55/5 * * * *"
+    - cron: "0 * * * *"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Run the safe headless UI core or the hourly full suite"
+        required: true
+        default: core
+        type: choice
+        options:
+          - core
+          - full
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  core:
+    name: Safe headless egui core
+    concurrency:
+      group: scheduled-safe-ui-core-${{ github.ref }}
+      cancel-in-progress: false
+    if: >-
+      github.event_name == 'schedule' && github.event.schedule == '5-55/5 * * * *'
+      || github.event_name == 'workflow_dispatch' && inputs.suite == 'core'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries (OpenGL, Wayland and X11)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev \
+            libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+      - name: Run safe headless egui selectors
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          {
+            echo "Safe headless egui selectors only; this is not desktop/mobile E2E."
+            for test_name in \
+              every_page_survives_extreme_resizes_with_empty_and_rich_data \
+              every_safe_control_on_every_page_responds \
+              toolbar_menu_help_palette_and_compact_toggle_work \
+              view_language_changes_navigation_in_both_layouts \
+              every_page_renders_at_compact_and_expanded_widths; do
+              echo "== cargo test --locked --all-targets tests::$test_name -- --exact =="
+              cargo test --locked --all-targets "tests::$test_name" -- --exact
+            done
+          } 2>&1 | tee artifacts/core.log
+      - name: Write workflow summary
+        if: always()
+        run: |
+          {
+            echo "## Scheduled safe UAT: core"
+            echo "- Scope: headless egui selectors only (not desktop/mobile E2E)."
+            echo "- Android/iOS builds do not exist in this repository; this run cannot claim real-phone E2E."
+            echo "- No CPU/GPU/RAM stress, disk benchmark, SMART, or physical GPU-adapter tests are run."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload core logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scheduled-safe-uat-core-logs
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+  full:
+    name: Safe scheduled full checks
+    concurrency:
+      group: scheduled-safe-ui-full-${{ github.ref }}
+      cancel-in-progress: false
+    if: >-
+      github.event_name == 'schedule' && github.event.schedule == '0 * * * *'
+      || github.event_name == 'workflow_dispatch' && inputs.suite == 'full'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries (OpenGL, Wayland and X11)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev \
+            libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+      - name: Run safe lint, tests and script unit tests
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          {
+            echo "Filtered cargo test: names containing stress, diskbench, or benchmark are skipped."
+            echo "This is not full coverage and is not desktop/mobile E2E."
+            cargo fmt --all -- --check
+            cargo clippy --all-targets --locked -- -D warnings
+            cargo test --locked --all-targets -- --skip stress --skip diskbench --skip benchmark
+            python3 -m unittest discover -s scripts -p 'test_*.py'
+          } 2>&1 | tee artifacts/full.log
+      - name: Write workflow summary
+        if: always()
+        run: |
+          {
+            echo "## Scheduled safe UAT: full"
+            echo "- Includes fmt check, Clippy, locked all-target tests with explicit stress/diskbench/benchmark name filters, and scripts unit tests."
+            echo "- Filtered cargo test is not full test coverage."
+            echo "- Android/iOS builds do not exist in this repository; this run cannot claim real-phone E2E."
+            echo "- Headless egui checks are not desktop/mobile E2E; no CPU/GPU/RAM stress, disk benchmark, SMART, or physical GPU-adapter tests are run."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload full logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scheduled-safe-uat-full-logs
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
