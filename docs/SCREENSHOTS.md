@@ -4,17 +4,45 @@
 
 These examples show the interface, not a guarantee that every sensor is available on every device. The stability-check screens are idle unless explicitly labeled otherwise.
 
+## v1.0.0 Intel macOS app captures
+
+Captured from the native app window on Intel macOS 15.8.3, built from [v1.0.0 source `5b2897e`](https://github.com/loktoto/MonitorHub/commit/5b2897ec6cf1b5a202cb5a7e5a58048a52b50086). These are actual readings on one machine, not platform-wide sensor, benchmark or compatibility results. No stability workload was started.
+
+### Full Overview
+
+See component readings and drill into a sensor with the inspector.
+
+![Native Full Overview with live component readings and a temperature inspector](images/monitor-hub/v1.0.0/macos-intel/full-overview.png)
+
+### Compact Overview
+
+Keep a smaller monitor window for the readings you check most.
+
+![Native Compact view with live CPU, graphics, RAM and temperature cards](images/monitor-hub/v1.0.0/macos-intel/compact-overview.png)
+
+### Thermals & Alerts
+
+Inspect sensor history. Channels the OS does not expose are marked unavailable.
+
+![Native Thermals & Alerts page with temperature history and an advisory threshold](images/monitor-hub/v1.0.0/macos-intel/thermal.png)
+
+### Stress Lab (idle)
+
+Choose a workload and a stopping condition. This screenshot shows the configuration screen before starting; its displayed settings are not recommendations.
+
+![Native Stress Lab configuration with the Start stability check button visible](images/monitor-hub/v1.0.0/macos-intel/stability-idle.png)
+
 ## v1.0.0 interface renders
 
 The application rendered these images from [source `5b2897e`](https://github.com/loktoto/MonitorHub/commit/5b2897ec6cf1b5a202cb5a7e5a58048a52b50086), using synthetic sensor data in an offscreen test on Linux. No native window, real sensor capture or stress workload was involved.
 
-### Compact Overview
+### Rendered Compact Overview
 
 A condensed layout for tracking your main hardware readings.
 
 ![Compact Overview with processor, graphics, memory and storage readings from a synthetic fixture](images/monitor-hub/v1.0.0/compact-overview.png)
 
-### Full Overview
+### Rendered Full Overview
 
 The expanded view groups readings by component and leaves room for a sensor inspector.
 
@@ -26,7 +54,7 @@ Review the available memory budget and the Safe Max preset. This image shows con
 
 ![Idle Memory check page with the Safe Max preset selected](images/monitor-hub/v1.0.0/full-ram-safe-max.png)
 
-## Intel macOS app captures
+## Earlier Intel macOS app captures
 
 These are real captures from Monitor Hub running on Intel macOS. The capture build is not separately recorded; do not use them as release-version verification.
 

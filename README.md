@@ -31,13 +31,13 @@ See CPU, GPU, memory and storage at a glance. Expand into component details, sen
 
 ## Screenshots
 
-![Monitor Hub v1.0.0 Full Overview with component readings and a sensor inspector](docs/images/monitor-hub/v1.0.0/full-overview.png)
+[![Monitor Hub Full Overview showing live CPU, GPU, memory and temperature readings on Intel macOS](docs/images/monitor-hub/v1.0.0/macos-intel/full-overview.png)](docs/SCREENSHOTS.md#v100-intel-macos-app-captures)
 
-| Compact Overview | Memory check setup |
+| Compact Overview | Thermals & Alerts |
 | --- | --- |
-| [![Compact Overview with hardware vitals and component list](docs/images/monitor-hub/v1.0.0/compact-overview.png)](docs/SCREENSHOTS.md#v100-interface-renders) | [![Memory check configuration showing the safe preset before starting](docs/images/monitor-hub/v1.0.0/full-ram-safe-max.png)](docs/SCREENSHOTS.md#v100-interface-renders) |
+| [![Compact Overview in the native Monitor Hub window on Intel macOS](docs/images/monitor-hub/v1.0.0/macos-intel/compact-overview.png)](docs/SCREENSHOTS.md#compact-overview) | [![Native Thermals view showing current temperature and sensor history on Intel macOS](docs/images/monitor-hub/v1.0.0/macos-intel/thermal.png)](docs/SCREENSHOTS.md#thermals--alerts) |
 
-These images were rendered from the [v1.0.0 source](https://github.com/loktoto/MonitorHub/commit/5b2897ec6cf1b5a202cb5a7e5a58048a52b50086) with sample data. They are not live hardware captures or evidence of a native Linux desktop run. The [full gallery](docs/SCREENSHOTS.md) also includes real Intel macOS captures of Overview, Thermals and the idle Stability Checks screen.
+Captured from the running app built from [v1.0.0 source](https://github.com/loktoto/MonitorHub/commit/5b2897ec6cf1b5a202cb5a7e5a58048a52b50086) on Intel macOS. The [full gallery](docs/SCREENSHOTS.md) includes the idle Stress Lab and separately labeled interface renders with sample data. Sensor availability varies by device.
 
 ## What you can do
 
