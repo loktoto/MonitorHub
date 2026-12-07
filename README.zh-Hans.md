@@ -10,7 +10,7 @@ Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模�
 
 ![监控界面](docs/images/monitor-hub/overview.jpg)
 
-1. 从[英文首页](README.md#get-started)下载对应平台版本，或按[开发指南](docs/DEVELOPMENT.md)从源码构建。
+1. 目前 [v1.0.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0) 只提供 Windows x64 便携包；macOS、Linux 和 Windows ARM64 请按[开发指南](docs/DEVELOPMENT.md)从源码构建。
 2. 打开 **Overview** 查看按硬件分类的传感器树与核心指标，按需进入 **CPU**、**GPU**、**Memory**、**Storage**、**Board**、**Network** 与 **Thermals** 查看完整详情。
 3. 在 **Stress Lab** 手动运行短时稳定性检查并全程监控；异常时可随时按 `Esc` 停止。
 4. 在 **Reports** 导出系统报告或 CSV，分享前建议保留敏感信息脱敏选项。

@@ -2,70 +2,66 @@
 
 # Monitor Hub
 
-**See what your PC is doing, down to the component.**
+**Live hardware monitoring and local diagnostics, in one desktop app.**
 
-Monitor CPU, GPU, memory and storage locally. Compare sensor history, run supervised stability checks and export a redacted diagnostic report from one desktop app. Built in Rust for Windows, macOS and Linux.
+See CPU, GPU, memory and storage at a glance. Expand into component details, sensor history and redacted reports when you need to troubleshoot. No account or cloud service required.
 
-[![Interface](https://img.shields.io/badge/Interface-Carbon-10b981)](docs/TESTING.md)
-[![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
+[![Latest release](https://img.shields.io/badge/Release-v1.0.0-16855b)](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 [![CI](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml)
 
-[Get started](#get-started) · [Features](#what-you-can-do) · [Screenshots](#screenshots) · [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [Support](#support-the-project)
+[**Download for Windows x64**](https://github.com/loktoto/MonitorHub/releases/download/v1.0.0/monitor-hub-windows-x64.zip) · [Get started](#get-started) · [Features](#what-you-can-do) · [Screenshots](#screenshots)
 
-[Español](docs/i18n/es.md) · [Français](docs/i18n/fr.md) · [Deutsch](docs/i18n/de.md) · [日本語](docs/i18n/ja.md) · [한국어](docs/i18n/ko.md) · [Português (Brasil)](docs/i18n/pt-BR.md)
-
-[![Source ZIP](https://img.shields.io/badge/Download-Source%20ZIP-2563eb)](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) [![Release downloads](https://img.shields.io/badge/Download-Releases-475569)](https://github.com/loktoto/MonitorHub/releases)
+[繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [Español](docs/i18n/es.md) · [Français](docs/i18n/fr.md) · [Deutsch](docs/i18n/de.md) · [日本語](docs/i18n/ja.md) · [한국어](docs/i18n/ko.md) · [Português (Brasil)](docs/i18n/pt-BR.md)
 
 </div>
 
-The Carbon interface gives you a compact view for everyday monitoring and an expanded view for diagnostics. Each reading stays with the component it describes. [Check what your platform can report](docs/COMPATIBILITY.md) and [verify build status for the revision you want](docs/TESTING.md).
+**Compact** keeps the readings you check most within reach. **Full** opens the detailed hardware and diagnostics views. Both are built into the same desktop app; Carbon is the name of the interface design, not a separate download.
 
 ## Choose your path
 
 | I want to... | Start here |
 | --- | --- |
-| Find a ready-to-run build | [Releases](#get-started) |
+| Launch the portable Windows x64 build | [Download and verify](#get-started) |
 | Export information for a support ticket | [Redacted CLI report](#headless-cli-hardware-audit-it-support--automation) |
 | Download the source | [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) |
 | Learn the interface | [Visual walkthrough](docs/SCREENSHOTS.md) |
-| Build or contribute | [Developer guide](docs/DEVELOPMENT.md) |
+| Build on macOS, Linux or Windows ARM64 | [Build from source](#build-from-source) |
 | Check upcoming milestones | [Roadmap](docs/ROADMAP.md) |
 
 ## Screenshots
 
-See the [user guide](docs/USER_GUIDE.md) and [visual walkthrough](docs/SCREENSHOTS.md) for the current Carbon navigation and per-component hardware views.
+![Monitor Hub v1.0.0 Full Overview with component readings and a sensor inspector](docs/images/monitor-hub/v1.0.0/full-overview.png)
 
-Captured from Monitor Hub on macOS. The Stability Checks screenshot shows the idle setup, not a running test.
-
-![Monitor Hub overview screenshot](docs/images/monitor-hub/overview.jpg)
-
-| Thermal monitoring | Manual checks |
+| Compact Overview | Memory check setup |
 | --- | --- |
-| ![Thermals and sensor history](docs/images/monitor-hub/thermals.jpg) | ![Stability Checks setup](docs/images/monitor-hub/stability.jpg) |
+| [![Compact Overview with hardware vitals and component list](docs/images/monitor-hub/v1.0.0/compact-overview.png)](docs/SCREENSHOTS.md#v100-interface-renders) | [![Memory check configuration showing the safe preset before starting](docs/images/monitor-hub/v1.0.0/full-ram-safe-max.png)](docs/SCREENSHOTS.md#v100-interface-renders) |
+
+These images were rendered from the [v1.0.0 source](https://github.com/loktoto/MonitorHub/commit/5b2897ec6cf1b5a202cb5a7e5a58048a52b50086) with sample data. They are not live hardware captures or evidence of a native Linux desktop run. The [full gallery](docs/SCREENSHOTS.md) also includes real Intel macOS captures of Overview, Thermals and the idle Stability Checks screen.
 
 ## What you can do
 
-| Feature | What it does |
+| Goal | What Monitor Hub gives you |
 | --- | --- |
-| Live monitor | Hardware-grouped sensor tree (CPU, GPU, Memory, Storage, Motherboard, Battery, Network), 4-card vitals strip, liquid logical-core grid, and instant click-to-plot sensor inspector |
-| Processor (CPU) | Direct CPUID microarchitecture codename & lithography, socket, stepping, BCLK, full L1I/L1D/L2/L3 cache hierarchy & associativity, all instruction sets, live per-core boost clocks, and per-core / die temperatures |
-| Graphics (GPU) | Live GPU die temperature, **Hot Spot temperature**, fan tachometer RPM & duty %, core voltage (mV), power draw & limits, graphics/SM/memory/video clocks, live VRAM bar (NVML/NVAPI + native Windows PDH GPU Engine & Adapter Memory for AMD/Intel/NVIDIA), VRAM type (GDDR6/GDDR6X/GDDR7/HBM), bus width, VRAM vendor, bandwidth, CUDA cores, PCIe Gen/Width, VBIOS, and API limits |
-| Memory (RAM) | Visual multi-DIMM topology, channel mode (Single/Dual/Quad), brand/manufacturer, model/part number, rank (1R/2R), rated vs. configured MT/s & real bus clock, configured voltage, ECC status, physical + swap usage, and DIMM thermal sensors |
-| Storage | Physical drive brand, model, protocol (NVMe/SATA), NAND flash architecture (SLC/MLC/3D TLC/3D QLC), controller, DRAM cache, form factor, TRIM, firmware, live drive temperatures, zero-admin NVMe S.M.A.R.T. health (remaining life %, wear, spare, TBW, power-on hours, cycles, unsafe shutdowns, media errors), mounted volumes, drive benchmark, and optional `smartctl` reader |
-| Motherboard & Peripherals | Mainboard vendor/model, chipset, BIOS/UEFI, TPM, EDID attached displays (brand, model, physical diagonal size), audio devices, motherboard/VRM/chassis cooling sensors, dedicated Network page with physical NICs + live RX/TX + TCP reachability, Bluetooth, and virtualized OS driver table |
-| Thermals & Alerts | Current and session min/max/average readings grouped strictly by hardware domain, multi-sensor chart comparison (up to 4 sensors), sustained advisory thresholds, and CSV exports |
-| Stress Lab | Manual supervised CPU (Integer ALU / FP64 FMA / Cache Blend), Memory, isolated GPU compute (native Direct3D 11 Compute on Windows, Metal/Vulkan on macOS/Linux), File I/O, and combined CPU + Memory verification checks with thermal auto-stop |
-| Frame analysis | Offline frame-time CSV analysis for displayed FPS, 1% lows, 99th-percentile frame time, and CPU/GPU busy times |
-| Reports, CLI & Localization | Full **English / 繁體中文 / 简体中文** UI, headless CLI hardware audit (`--export-system`), Text/JSON system and check reports with optional redaction, side-by-side run comparison, session CSV logging, compact/expanded layouts, and an optional always-on-top floating HUD |
+| Check load at a glance | Compact vitals, component-grouped readings and an optional floating HUD. |
+| Find out what hardware is installed | CPU, GPU, memory, storage, motherboard, networking, Bluetooth and driver details where available. |
+| Track a heat or performance issue | Compare up to four available sensors, review session history, set advisory alerts and record telemetry to CSV. |
+| Run a supervised stability check | Manually start CPU, memory, GPU, file I/O or combined CPU + memory checks. Use Stop or Esc to end the check. Nothing starts automatically. |
+| Review frame pacing | Import a frame-time CSV to inspect FPS, 1% lows and percentile frame times. This is offline analysis, not live in-game FPS capture. |
+| Share a diagnostic report | Export local Text or JSON reports and telemetry CSV. CLI reports redact sensitive details by default and never overwrite existing files. |
+| Change the interface language | English, 繁體中文 and 简体中文 for navigation and common UI. Detailed controls and reports may remain in English. |
 
-Hardware coverage depends on OS, drivers, permissions, and physical sensors. Missing sensors are shown honestly as unavailable rather than invented. See [platform compatibility](docs/COMPATIBILITY.md).
+[User guide](docs/USER_GUIDE.md) · [Per-platform sensor and driver support](docs/COMPATIBILITY.md)
 
 ## Get started
 
-No account or cloud service is needed to run the app. No stress check starts automatically. Source archives are not ready-to-run packages: use a matching binary or build the source yourself.
+[v1.0.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0) currently publishes one ready-to-run asset: the **Windows x64 portable ZIP**. No installer or account is required. The source archives on GitHub are not executables.
 
-Download the matching portable archive (`windows-x64`, `windows-arm64`, `macos-x64`, `macos-arm64`, `linux-x64`, or `linux-arm64`) from [GitHub Releases](https://github.com/loktoto/MonitorHub/releases), verify its digest against `SHA256SUMS.txt`, and extract it to run `monitor-hub` (`monitor-hub.exe` on Windows). Release packages are unsigned and unnotarized portable builds; see [release verification](docs/RELEASING.md#verify-a-downloaded-package). You can also build directly from source or inspect `verified-preview-bundle` artifacts on the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml).
-Existing releases keep their original filenames. New builds use `monitor-hub` (`monitor-hub.exe` on Windows). Existing preferences are read if no Monitor Hub settings exist; the original settings file is left untouched.
+1. Download [monitor-hub-windows-x64.zip](https://github.com/loktoto/MonitorHub/releases/download/v1.0.0/monitor-hub-windows-x64.zip) and [its SHA-256 checksum](https://github.com/loktoto/MonitorHub/releases/download/v1.0.0/SHA256SUMS-windows-x64.txt).
+2. In PowerShell, run `Get-FileHash -Algorithm SHA256 .\monitor-hub-windows-x64.zip` and compare the result with the checksum file.
+3. Extract the ZIP and run `monitor-hub.exe`. The portable build is unsigned; only use an archive you trust.
+
+**macOS, Linux and Windows ARM64:** build from source below. These are build targets, not additional binaries published in the v1.0.0 release. For sensor limitations and verification evidence, see the [compatibility matrix](docs/COMPATIBILITY.md) and [testing notes](docs/TESTING.md).
 
 ### Build from source
 
@@ -98,7 +94,7 @@ Use `--no-redact` only for a local report that needs full device details; review
 ### First session
 
 1. Open **Overview** and let the hardware-grouped sensor tree and vitals populate.
-2. Inspect **CPU**, **GPU**, **Memory**, **Storage**, **Board**, **Network**, and **Thermals** for full per-component specifications and live telemetry.
+2. Inspect **CPU**, **GPU**, **Memory**, **Storage**, **Board**, **Network**, and **Thermals** for the specifications and live readings your hardware exposes.
 3. If needed, run a short manually supervised check in **Stress Lab** and stop anytime with `Esc`.
 4. Export a redacted system report, check summary, or telemetry CSV from **Reports** or **Thermals**.
 
@@ -109,7 +105,7 @@ Use `--no-redact` only for a local report that needs full device details; review
 ```mermaid
 flowchart LR
  A[Local OS, CPUID, NVAPI/NVML & Storage IOCTL] --> B[Hardware-Domain Telemetry & Specs]
- B --> C[Carbon Desktop UI / History / Alerts]
+ B --> C[Desktop UI / History / Alerts]
  D[User-Selected Manual Check] --> E[Bounded Verification Worker]
  E --> C
  C --> F[Local Reports & CSV Exports]

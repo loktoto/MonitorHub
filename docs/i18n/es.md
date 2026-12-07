@@ -6,6 +6,6 @@ Monitoriza el hardware de tu equipo y ejecuta comprobaciones manuales limitadas.
 
 ## Descarga e instalación
 
-Descarga el archivo correspondiente desde [GitHub Releases](https://github.com/loktoto/MonitorHub/releases) y verifica la suma SHA-256, o compila el código fuente. Abre Overview, revisa las temperaturas y utiliza Stress Lab solo bajo supervisión. Los paquetes portables no están firmados. Los sensores dependen del dispositivo; una prueba superada no certifica el hardware.
+[v1.0.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0) ofrece por ahora un paquete portable solo para Windows x64. Verifica su suma SHA-256; para macOS, Linux y Windows ARM64, compila el código fuente. Abre Overview, revisa las temperaturas y utiliza Stress Lab solo bajo supervisión. Los paquetes portables no están firmados. Los sensores dependen del dispositivo; una prueba superada no certifica el hardware.
 
 [Releases](https://github.com/loktoto/MonitorHub/releases) · [Primeros pasos](../../README.md#get-started) · [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) · [Guide](../USER_GUIDE.md) · [Compatibility](../COMPATIBILITY.md) · [Support](../support/README.md)

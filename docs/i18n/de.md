@@ -6,6 +6,6 @@
 
 ## Download und Einstieg
 
-Lade das passende Archiv von [GitHub Releases](https://github.com/loktoto/MonitorHub/releases) herunter und prüfe die SHA-256-Prüfsumme, oder kompiliere den Quellcode. Öffne Overview, prüfe Temperaturen und beaufsichtige Tests in Stress Lab. Die portablen Pakete sind unsigniert. Sensoren sind hardwareabhängig; ein bestandener Test ist keine Zertifizierung.
+Für [v1.0.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0) gibt es derzeit nur ein portables Windows-x64-Paket. Prüfe seine SHA-256-Prüfsumme; für macOS, Linux und Windows ARM64 kompiliere den Quellcode. Öffne Overview, prüfe Temperaturen und beaufsichtige Tests in Stress Lab. Die portablen Pakete sind unsigniert. Sensoren sind hardwareabhängig; ein bestandener Test ist keine Zertifizierung.
 
 [Releases](https://github.com/loktoto/MonitorHub/releases) · [Erste Schritte](../../README.md#get-started) · [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) · [Guide](../USER_GUIDE.md) · [Compatibility](../COMPATIBILITY.md) · [Support](../support/README.md)

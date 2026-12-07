@@ -15,7 +15,7 @@ Compare the SHA-256 digest with the corresponding release checksum. On Windows u
 
 ## Current state
 
-Production releases (`v1.0.x`) are published as unsigned, unnotarized portable archives with `SHA256SUMS.txt` and `release-manifest.json`. Existing CI build artifacts expire and require GitHub sign-in; release assets live on the [Release page](https://github.com/loktoto/MonitorHub/releases) · [CI evidence](TESTING.md).
+The automated full bundle uses unsigned, unnotarized portable archives, `SHA256SUMS.txt` and `release-manifest.json`. The published [v1.0.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0) is a partial release: Windows x64 only, with `SHA256SUMS-windows-x64.txt`. Check the actual assets rather than assuming every target is attached. Existing CI build artifacts expire and require GitHub sign-in; release assets live on the [Release page](https://github.com/loktoto/MonitorHub/releases) · [CI evidence](TESTING.md).
 
 References: [GitHub releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases), [GitHub CLI release creation](https://cli.github.com/manual/gh_release_create), [GitHub release integrity](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity).
 

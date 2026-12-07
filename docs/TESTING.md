@@ -12,7 +12,7 @@ Baseline: [V2 commit 2e0561494d2a2db54f7778e580d30acca67b5a62](https://github.co
 
 [Existing screenshots](https://github.com/loktoto/MonitorHub/tree/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final) · [V2 PR and its reported verification](https://github.com/loktoto/MonitorHub/pull/10).
 
-This is historical CI evidence, not a fresh physical-device test. Build success does not prove every sensor, driver, UI action or stress workload on every device. No tagged release exists as of 2026-12-02. CI binaries expire on 2027-02-25. Open PRs (including the draft MVP) are not shipped.
+This is historical CI evidence, not a fresh physical-device test. Build success does not prove every sensor, driver, UI action or stress workload on every device. This snapshot predates [v1.0.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0); it is not a release availability statement. CI binaries expire on 2027-02-25. Open PRs (including the draft MVP) are not shipped.
 
 ## Source, CI, physical-device results and downloads
 
@@ -24,11 +24,11 @@ Verification snapshot **2026-12-05 18:57 HKT**. These are separate claims; reche
 | [Fix PR #46](https://github.com/loktoto/MonitorHub/pull/46) | Its Linux and Windows tests, Intel and Apple silicon build jobs, and six preview package checks passed. The fix is present on default at [`74d2a80`](https://github.com/loktoto/MonitorHub/commit/74d2a80f83b6e1a1ed177365f13c5ba066076e5c); use [post-merge CI](https://github.com/loktoto/MonitorHub/actions/runs/47511734348) and the matching [package run](https://github.com/loktoto/MonitorHub/actions/runs/47511734354) for that revision. |
 | Package versus physical test | An Actions artifact is expiring and is not a tagged release or proof of sensor behavior. Test the actual model, OS, drivers and release artifact separately; label unavailable sensors and unrun physical tests. |
 
-For a download, use [Releases](https://github.com/loktoto/MonitorHub/releases) or, for in-development builds, the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml); match OS and architecture, verify `SHA256SUMS.txt`, and note that current portable builds are unsigned and unnotarized.
+For a download, use [Releases](https://github.com/loktoto/MonitorHub/releases) or, for in-development builds, the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml); match OS and architecture, verify the checksum file actually provided with that release (v1.0.0: `SHA256SUMS-windows-x64.txt`), and note that current portable builds are unsigned and unnotarized.
 
 ## Production release verification (`v1.0.0`, 2026-12-07)
 
-- **Windows x64 physical PC (Windows 11 build 26300, AMD Ryzen 7 8745HS / Radeon 780M):** `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked --all-targets` (`174` passed: `122` library + `52` binary, `3` hardware/tool-dependent ignored), Python packaging tests (`10/10`), locked release build, `smoke --gpu --gpu-worker-exe`, CLI `--export-system` (Text/JSON redacted, `--no-redact`, overwrite protection), and extracted `monitor-hub-windows-x64.zip` package startup/CLI verified after fixing Session CSV stop status ([#57](https://github.com/loktoto/MonitorHub/issues/57)) and Linux userland thread filtering ([#55](https://github.com/loktoto/MonitorHub/issues/55)).
+- **Windows x64 physical PC (Windows 11 build 26300, AMD Ryzen 7 8745HS / Radeon 780M):** `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked --all-targets` (`174` passed: `122` library + `52` binary, `3` hardware/tool-dependent ignored), Python packaging tests (`12/12`, as recorded in the release notes), locked release build, `smoke --gpu --gpu-worker-exe`, CLI `--export-system` (Text/JSON redacted, `--no-redact`, overwrite protection), and extracted `monitor-hub-windows-x64.zip` package startup/CLI verified after fixing Session CSV stop status ([#57](https://github.com/loktoto/MonitorHub/issues/57)) and Linux userland thread filtering ([#55](https://github.com/loktoto/MonitorHub/issues/55)).
 - **Other targets:** Multi-platform CI runs format, Clippy, tests, and native builds across `windows-x64`, `windows-arm64`, `macos-x64`, `macos-arm64`, `linux-x64`, and `linux-arm64`. Physical-device checks on graphical Linux, Windows ARM64, and Apple silicon are not included in this local Windows run; hardware-specific sensors depend on OS drivers and permissions.
 
 ## Release quality evidence
