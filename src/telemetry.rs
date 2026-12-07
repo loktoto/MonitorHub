@@ -9,7 +9,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use sysinfo::{Components, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{
+    Components, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System, ThreadKind,
+};
 
 #[derive(Clone, Default)]
 pub struct Disk {
@@ -27,6 +29,10 @@ pub struct Network {
     pub received: u64,
     pub transmitted: u64,
 }
+fn should_include_process(thread_kind: Option<ThreadKind>) -> bool {
+    !matches!(thread_kind, Some(ThreadKind::Userland))
+}
+
 #[derive(Clone, Default)]
 pub struct Process {
     pub pid: u32,
@@ -712,6 +718,7 @@ fn spawn_inner(
                 process_cache = system
                     .processes()
                     .iter()
+                    .filter(|(_, p)| should_include_process(p.thread_kind()))
                     .map(|(pid, p)| Process {
                         pid: pid.as_u32(),
                         name: p.name().to_string_lossy().into_owned(),
@@ -2290,5 +2297,61 @@ mod tests {
             match_nvml_adapter(pci_id, nvml.into_iter(), [(1, 0x1002, 0x1e04)].into_iter())
                 .is_none()
         );
+    }
+
+    #[test]
+    fn excludes_userland_threads_while_keeping_processes_and_kernel_threads() {
+        assert!(should_include_process(None));
+        assert!(should_include_process(Some(ThreadKind::Kernel)));
+        assert!(!should_include_process(Some(ThreadKind::Userland)));
+    }
+
+    #[test]
+    fn process_sampling_keeps_single_leader_for_multithreaded_self() {
+        let ready = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let ready_worker = Arc::clone(&ready);
+        let stop_worker = Arc::clone(&stop);
+        let handle = thread::Builder::new()
+            .name("mh-thread-check".into())
+            .spawn(move || {
+                ready_worker.store(true, Ordering::Relaxed);
+                while !stop_worker.load(Ordering::Relaxed) {
+                    thread::sleep(Duration::from_millis(5));
+                }
+            })
+            .unwrap();
+        while !ready.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(1));
+        }
+
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_cpu().with_memory(),
+        );
+        let filtered: Vec<_> = system
+            .processes()
+            .iter()
+            .filter(|(_, p)| should_include_process(p.thread_kind()))
+            .collect();
+        let own_pid = std::process::id();
+        assert_eq!(
+            filtered
+                .iter()
+                .filter(|(pid, _)| pid.as_u32() == own_pid)
+                .count(),
+            1
+        );
+        assert!(filtered
+            .iter()
+            .all(|(_, p)| p.thread_kind() != Some(ThreadKind::Userland)));
+        assert!(filtered
+            .iter()
+            .all(|(_, p)| p.name().to_string_lossy() != "mh-thread-check"));
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = handle.join();
     }
 }

@@ -410,6 +410,7 @@ pub(crate) struct App {
     pub log_path: String,
     pub all_sensor_log_path: String,
     pub recorder: Option<Recorder>,
+    pub recorder_closed_noticed: bool,
 
     pub process_query: String,
     pub process_sort_memory: bool,
@@ -590,6 +591,7 @@ impl App {
             log_path: non_empty(&settings.log_path, "monitor-hub-session.csv"),
             all_sensor_log_path: "monitor-hub-all-sensors.csv".into(),
             recorder: None,
+            recorder_closed_noticed: false,
             process_query: String::new(),
             process_sort_memory: false,
             driver_query: String::new(),
@@ -685,6 +687,31 @@ impl App {
             self.message = format!("Could not save settings: {error}");
         }
     }
+    /// Synchronize the footer status message when an active CSV recorder closes or errors.
+    pub fn sync_recorder_status(&mut self, running: bool) {
+        let Some(recorder) = &self.recorder else {
+            return;
+        };
+        let status = recorder.status();
+        if !status.closed || self.recorder_closed_noticed {
+            return;
+        }
+        self.recorder_closed_noticed = true;
+        if let Some(error) = status.error {
+            self.message = format!("Recording failed: {error}");
+            return;
+        }
+        if self.message.starts_with("Recording to ")
+            || self.message.starts_with("Stopping CSV recording")
+            || (!running && self.message.starts_with("Finishing the recording"))
+        {
+            self.message = format!(
+                "Stopped CSV recording · {} batches written · {} dropped",
+                status.batches, status.dropped
+            );
+        }
+    }
+
     fn render(&mut self, ctx: &egui::Context) {
         set_temp_unit(ctx, self.temp_unit);
         if self.dark_titlebar_ticks == 0 {
@@ -732,7 +759,9 @@ impl App {
             .lock()
             .map(|s| (s.running, s.started))
             .unwrap_or_default();
-        if !running && (self.message.starts_with("Stopping") || self.message == "Test started") {
+        if !running
+            && (self.message.starts_with("Stopping after") || self.message == "Test started")
+        {
             if let Ok(state) = self.state.lock() {
                 if let Some(result) = state.results.last() {
                     self.message = format!(
@@ -953,6 +982,7 @@ impl App {
         if let Some(recorder) = &mut self.recorder {
             recorder.record(&snapshot, Instant::now());
         }
+        self.sync_recorder_status(running);
 
         // Reserve space for the toolbar, status and navigation before the page.
         self.top_toolbar(ctx, &snapshot);
@@ -1175,7 +1205,14 @@ impl App {
         {
             self.sampling_control.wake();
         }
-        if running || recording {
+        let pending_recorder_notice = self
+            .recorder
+            .as_ref()
+            .is_some_and(|recorder| recorder.status().closed)
+            && !self.recorder_closed_noticed;
+        if pending_recorder_notice {
+            ctx.request_repaint();
+        } else if running || recording {
             let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
             ctx.request_repaint_after(if focused {
                 Duration::from_millis(250)
@@ -3039,6 +3076,7 @@ mod tests {
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Record CSV").is_some());
         assert!(app.recorder.is_some(), "recording did not start");
+        assert!(app.message.starts_with("Recording to "));
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline
             && app
@@ -3057,6 +3095,11 @@ mod tests {
         );
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Stop recording").is_some());
+        assert!(
+            !app.message.contains("Recording to "),
+            "footer still showed active recording immediately after stop: {:?}",
+            app.message
+        );
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline
             && !app
@@ -3067,6 +3110,40 @@ mod tests {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
             std::thread::sleep(Duration::from_millis(20));
         }
+        assert!(app
+            .recorder
+            .as_ref()
+            .is_some_and(|recorder| recorder.status().closed));
+        let stopped_out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        let stopped_labels = qa_labels(&stopped_out);
+        assert!(
+            stopped_labels
+                .iter()
+                .any(|(text, _)| text.starts_with("Stopped · ")),
+            "card did not show Stopped state"
+        );
+        assert!(
+            !app.message.contains("Recording to "),
+            "footer still claimed Recording after stop: {:?}",
+            app.message
+        );
+        assert!(
+            app.message.contains("Stopped CSV recording"),
+            "footer did not confirm stopped CSV recording: {:?}",
+            app.message
+        );
+        assert!(
+            stopped_labels
+                .iter()
+                .all(|(text, _)| !text.contains("Recording to ")),
+            "rendered footer still contained 'Recording to'"
+        );
+        assert!(
+            stopped_labels
+                .iter()
+                .any(|(text, _)| text.contains("Stopped CSV recording")),
+            "rendered footer did not display stopped summary"
+        );
         let contents = std::fs::read_to_string(&record_path).unwrap();
         assert!(contents.starts_with("recorded_unix_ms,category,sensor_key,label,value,unit"));
         assert!(
@@ -3097,6 +3174,121 @@ mod tests {
         let _ = std::fs::remove_file(record_path);
         let _ = std::fs::remove_file(history_path);
         let _ = std::fs::remove_dir(dir);
+    }
+
+    #[test]
+    fn recording_footer_reports_drops_and_preserves_writer_errors() {
+        struct GatedWriter {
+            release: std::sync::mpsc::Receiver<()>,
+            first_write: bool,
+        }
+        impl std::io::Write for GatedWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                if self.first_write {
+                    self.first_write = false;
+                    let _ = self.release.recv();
+                }
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        struct FailingWriter;
+        impl std::io::Write for FailingWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Err(std::io::Error::other("simulated disk full"))
+            }
+        }
+
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let mut app = qa_app(false, &snapshot, &specs);
+        app.page = Page::Overview;
+        app.overview.log = true;
+
+        // 1. Verify dropped batch count surfaces cleanly in the footer when stopped.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut recorder = Recorder::from_writer(GatedWriter {
+            release: rx,
+            first_write: true,
+        });
+        let base = Instant::now();
+        for offset in 0..40u64 {
+            let at = base + Duration::from_millis(offset);
+            let mut sample = (*snapshot).clone();
+            sample.updated_at = Some(at);
+            recorder.record(&sample, at);
+        }
+        assert!(
+            recorder.status().dropped > 0,
+            "expected sync channel backpressure to record dropped batches"
+        );
+        app.recorder = Some(recorder);
+        app.recorder_closed_noticed = false;
+        app.message = "Recording to gated.csv".into();
+        let _ = tx.send(());
+        app.recorder.as_mut().unwrap().stop();
+        app.message = "Stopping CSV recording…".into();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline
+            && !app
+                .recorder
+                .as_ref()
+                .is_some_and(|recorder| recorder.status().closed)
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = qa_frame(&ctx, &mut app, 1120.0, 4000.0, vec![]);
+        assert!(
+            app.message.contains("Stopped CSV recording") && !app.message.contains("0 dropped"),
+            "expected non-zero dropped count in footer: {:?}",
+            app.message
+        );
+
+        // 2. Verify writer failure is preserved in both footer and card instead of generic stopped text.
+        let mut failing_recorder = Recorder::from_writer(FailingWriter);
+        let now = Instant::now();
+        let mut fresh = (*snapshot).clone();
+        fresh.updated_at = Some(now);
+        failing_recorder.record(&fresh, now);
+        app.recorder = Some(failing_recorder);
+        app.recorder_closed_noticed = false;
+        app.message = "Recording to failing.csv".into();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline
+            && !app
+                .recorder
+                .as_ref()
+                .is_some_and(|recorder| recorder.status().closed)
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app
+            .recorder
+            .as_ref()
+            .is_some_and(|recorder| recorder.status().closed));
+        let err_out = qa_frame(&ctx, &mut app, 1120.0, 4000.0, vec![]);
+        let err_labels = qa_labels(&err_out);
+        assert!(
+            app.message.contains("Recording failed:")
+                && app.message.contains("simulated disk full"),
+            "footer did not preserve writer error: {:?}",
+            app.message
+        );
+        assert!(
+            err_labels
+                .iter()
+                .any(|(text, _)| text.contains("Recording error:")),
+            "card did not show writer error"
+        );
     }
 
     #[test]

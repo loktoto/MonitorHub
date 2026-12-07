@@ -2,10 +2,10 @@
 
 [English](../../README.md) · [繁體中文](../../README.zh-Hant.md) · [简体中文](../../README.zh-Hans.md)
 
-PC のハードウェアを監視し、手動で範囲を限定した動作確認を行うツールです。Windows、macOS、Linux 向けの開発プレビューで、アプリの画面は主に英語です。
+PC のハードウェアを監視し、手動で範囲を限定した動作確認を行うツールです。Windows、macOS、Linux 向けのポータブル版を提供しています（UI は英語および 繁體中文 / 简体中文 に対応）。
 
 ## ダウンロードと使い方
 
-プレビュー版（GitHub ログインが必要）を取得するか、ソースからビルドしてください。Overview で温度を確認し、Stress Lab のテストは監視しながら実行してください。安定版は未公開です。センサーの対応状況は機器に依存し、テスト合格はハードウェアの認証ではありません。
+[GitHub Releases](https://github.com/loktoto/MonitorHub/releases) から対応するアーカイブを取得し、SHA-256 チェックサムを確認するか、ソースからビルドしてください。Overview で温度を確認し、Stress Lab のテストは監視しながら実行してください。配布アーカイブは未署名です。センサーの対応状況は機器に依存し、テスト合格はハードウェアの認証ではありません。
 
-[Downloads / preview](../../README.md#get-started) · [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) · [Guide](../USER_GUIDE.md) · [Compatibility](../COMPATIBILITY.md) · [Support](../support/README.md)
+[Releases](https://github.com/loktoto/MonitorHub/releases) · [はじめに](../../README.md#get-started) · [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) · [Guide](../USER_GUIDE.md) · [Compatibility](../COMPATIBILITY.md) · [Support](../support/README.md)

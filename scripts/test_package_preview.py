@@ -83,6 +83,21 @@ class PreviewBundleTest(unittest.TestCase):
         with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="")):
             packager["verify_bundle"](self.dist, COMMIT, TAG, self.root)
 
+    def test_records_and_revalidates_release_bundle(self):
+        for name in packager["DOCUMENTATION"]:
+            path = self.root / name
+            path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
+        packager["verify_bundle"](self.dist, COMMIT, root=self.root, release=True)
+        manifest = self.dist / packager["RELEASE_MANIFEST"]
+        metadata = json.loads(manifest.read_bytes())
+        self.assertEqual(metadata["version"], "1.0.0")
+        self.assertEqual(metadata["source_commit"], COMMIT)
+        with patch(
+            "subprocess.run",
+            return_value=subprocess.CompletedProcess([], 0, stdout=f"{COMMIT}\trefs/tags/v1.0.0\n"),
+        ):
+            packager["verify_bundle"](self.dist, COMMIT, "v1.0.0", self.root, release=True)
+
     def test_verifies_screenshot_bytes_without_line_ending_conversion(self):
         screenshot = packager["SCREENSHOTS"][0]
         (self.root / screenshot).write_bytes(b"Screenshot bytes\n")
@@ -124,6 +139,13 @@ class PreviewTagTest(unittest.TestCase):
             for tag in ("v9.9.9-preview.2", "v1.0.0", "v1x0x0-preview.2", "v1.0.0-preview.2\n"):
                 with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "must match"):
                     packager["verify_tag_target"](Path("."), tag, "1.0.0", COMMIT)
+            run.assert_not_called()
+
+    def test_release_tag_must_match_exact_cargo_version(self):
+        with patch("subprocess.run") as run:
+            for tag in ("v1.0.0-preview.1", "v9.9.9", "1.0.0", "v1.0.0\n"):
+                with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "must match"):
+                    packager["verify_tag_target"](Path("."), tag, "1.0.0", COMMIT, release=True)
             run.assert_not_called()
 
     def test_accepts_new_and_matching_lightweight_or_annotated_tag(self):

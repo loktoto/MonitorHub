@@ -1,4 +1,5 @@
 /target
+/dist
 *.tmp
 monitor-hub-report.txt
 .DS_Store
