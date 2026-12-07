@@ -1,25 +1,35 @@
-# Where Monitor Hub wins
+# Why choose Monitor Hub?
 
 [Project home](../README.md) · [Documentation](README.md) · [Platform compatibility](COMPATIBILITY.md)
 
-Monitor Hub is built for **local troubleshooting and a report you can hand to someone else**. The comparison below is based on documented features and licensing, not speed, accuracy or sensor-count benchmarks.
+Monitor Hub combines hardware telemetry, component inventory, thermal comparison, bounded manual checks and local diagnostic exports in one native desktop workspace.
 
-| Compared with | Choose Monitor Hub when | Choose the other tool when |
-| --- | --- | --- |
-| [HWiNFO](https://www.hwinfo.com/about-software/) | You want to automate redacted Windows Text/JSON support snapshots without buying a Pro tier. [HWiNFO’s Windows 64/ARM64 license matrix](https://www.hwinfo.com/licenses/) lists automatic command-line reports under Pro. | You want deep Windows hardware inventory or manual report formats and detailed sensor views. |
-| [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor#readme) | You want a ready-made troubleshooting path: Compact readout, Full sensor history, optional checks, and a shareable report. | You primarily want an open-source sensor monitor or a reusable .NET sensor library. |
-| [OCCT](https://www.ocbase.com/occt-personal-use) | You want to troubleshoot in a native Intel macOS app; [OCCT Personal lists Windows and Linux downloads](https://www.ocbase.com/download-personal). Monitor Hub’s Intel macOS interface is [shown in real captures](SCREENSHOTS.md#v100-intel-macos-app-captures); check [platform availability](reference/README.md) before looking for a binary. | You need a dedicated stability and benchmark suite, or [enterprise test automation and reporting](https://www.ocbase.com/occt/enterprise). |
-| [MangoHud](https://github.com/flightlessmango/MangoHud#readme) | You want a system-level diagnostic report outside a game and the option to inspect a recorded frame-time CSV. | You need a live Linux FPS overlay in a Vulkan or OpenGL game. Monitor Hub does not capture FPS in-game. |
+## Practical advantages
 
-## Try the difference
+| If you need… | Monitor Hub provides… |
+| --- | --- |
+| A single workflow for troubleshooting | Compact monitoring, Full component views, thermal charts, supervised stability checks and shareable reports. |
+| Consistency across computers | Six published portable packages for Windows, macOS and Linux on x64 and ARM64. |
+| Automation without a paid tier | Local CLI Text/JSON reporting, default redaction and overwrite protection; no GUI launch required. |
+| Data control | Local collection and exports, no telemetry upload, read-only monitoring, and explicit unavailable sensor values. |
+| A compact native deployment | Rust/egui with platform-specific backends and size-optimized builds; v1.0.1 compressed downloads are about 2.8–4.2 MB. |
 
-From a terminal on a supported build:
+## How this differs from familiar tools
+
+These are scoped differences in product design, not a benchmark ranking or a claim that every competing product lacks these functions.
+
+- Compared with terminal-first monitoring workflows such as [btop](https://github.com/aristocratos/btop) and [Glances](https://github.com/nicolargo/glances), Monitor Hub brings a native graphical hardware inspection and manual test bench together with local reports.
+- Compared with the macOS-specific [Stats](https://github.com/exelban/stats) workflow, Monitor Hub offers one desktop diagnostic application across Windows, macOS and Linux.
+- Compared with the paid automatic command-line reporting option documented in [HWiNFO's license matrix](https://www.hwinfo.com/licenses/), Monitor Hub offers its own free CLI Text/JSON export with default redaction.
+- Compared with the Windows/Linux downloads listed for [OCCT Personal](https://www.ocbase.com/download-personal), Monitor Hub also distributes macOS portable packages for its own bounded manual checks. These are not equivalent test suites.
+- Monitor Hub uses a native Rust/egui interface without a browser wrapper, unlike the Rust/Tauri/Svelte stack documented by [NeoHtop](https://github.com/Abdenasser/neohtop). This is an architectural distinction, not a measured speed or memory advantage.
+
+## Try it
 
 ```sh
 monitor-hub --export-system support-snapshot.json
-monitor-hub --export-system support-snapshot.txt
 ```
 
-No window, account or paid tier is required. The CLI does not overwrite an existing file. A support snapshot is not a recording of past activity: use sensor history in the app and export CSV for a time series. Report coverage depends on hardware, OS, drivers and permissions.
+No account or paid tier is required. A snapshot is not a recording of previous activity: use sensor history and telemetry CSV for time-series information.
 
-[Install or build Monitor Hub](../README.md#get-started) · [View testing evidence](TESTING.md)
+[Download](../README.md#get-started) · [Architecture](architecture.md) · [Testing evidence](TESTING.md)

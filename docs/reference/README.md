@@ -4,14 +4,17 @@
 
 ## Ready-to-run packages
 
-Check the assets on [GitHub Releases](https://github.com/loktoto/MonitorHub/releases). A build target, CI artifact or source ZIP does not count as a published executable.
+Public [v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1) packages:
 
-| Platform | Public v1.0.0 download | Build alternative |
+| Platform | x64 | ARM64 |
 | --- | --- | --- |
-| Windows x64 | [Portable ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.0/monitor-hub-windows-x64.zip) · [SHA-256](https://github.com/loktoto/MonitorHub/releases/download/v1.0.0/SHA256SUMS-windows-x64.txt) | [Build from source](../DEVELOPMENT.md) |
-| Windows ARM64 | Not published in v1.0.0 | [Build from source](../DEVELOPMENT.md) |
-| macOS Intel / Apple silicon | Not published in v1.0.0 | [Build from source](../DEVELOPMENT.md) |
-| Linux x64 / ARM64 | Not published in v1.0.0 | [Build from source](../DEVELOPMENT.md) |
+| Windows | [x64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-x64.zip) | [ARM64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-arm64.zip) |
+| macOS | [Intel tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-x64.tar.gz) | [Apple silicon tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-arm64.tar.gz) |
+| Linux | [x64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-x64.tar.gz) | [ARM64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-arm64.tar.gz) |
+
+[SHA-256 checksums](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt) · [Release manifest](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/release-manifest.json) · [Verify packages](../RELEASING.md#verify-a-downloaded-package)
+
+Portable builds are unsigned and unnotarized. Hardware coverage and physical-device validation vary. See [compatibility](../COMPATIBILITY.md) and [testing evidence](../TESTING.md). For other builds see [development](../DEVELOPMENT.md).
 
 ## Technical reference
 
