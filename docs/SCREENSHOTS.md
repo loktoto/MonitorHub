@@ -4,6 +4,18 @@
 
 These examples show the interface, not a guarantee that every sensor is available on every device. The stability-check screens are idle unless explicitly labeled otherwise.
 
+## v1.0.1 Windows x64 app captures
+
+Captured from the [published v1.0.1 portable build](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1) running natively on a Windows Ryzen 7 8745HS laptop. These are live readings on one machine, not a benchmark or a complete Windows UAT. No stability check was started.
+
+| Full Overview | Compact Overview |
+| --- | --- |
+| ![Native Windows Full Overview with processor, graphics, memory and temperature readings](https://raw.githubusercontent.com/loktoto/MonitorHub/main/docs/images/monitor-hub/v1.0.1/windows-ryzen/full-overview.jpg) | ![Native Windows Compact Overview](https://raw.githubusercontent.com/loktoto/MonitorHub/main/docs/images/monitor-hub/v1.0.1/windows-ryzen/compact-overview.jpg) |
+
+| Thermals & Alerts | Stress Lab (idle) |
+| --- | --- |
+| ![Native Windows Thermals page and sensor history](https://raw.githubusercontent.com/loktoto/MonitorHub/main/docs/images/monitor-hub/v1.0.1/windows-ryzen/thermals.jpg) | ![Native Windows Stress Lab before starting a check](https://raw.githubusercontent.com/loktoto/MonitorHub/main/docs/images/monitor-hub/v1.0.1/windows-ryzen/stress-lab-idle.jpg) |
+
 ## v1.0.0 Intel macOS app captures
 
 Captured from the native app window on Intel macOS 15.8.3, built from [v1.0.0 source `5b2897e`](https://github.com/loktoto/MonitorHub/commit/5b2897ec6cf1b5a202cb5a7e5a58048a52b50086). These are actual readings on one machine, not platform-wide sensor, benchmark or compatibility results. No stability workload was started.
