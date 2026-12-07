@@ -1,5 +1,9 @@
 # Testing and release status
 
+## Current public release: v1.0.1
+
+[Release v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1) lists six uploaded native portable archives (Windows, macOS and Linux, x64/ARM64), [checksums](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt) and [manifest](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/release-manifest.json). The release notes identify source commit [b3a7740](https://github.com/loktoto/MonitorHub/commit/b3a7740a04dea409af28b9e80818d58431a70060) and report automated lint, unit tests and package verification. This is release metadata, not independent fresh physical-device validation. Earlier v1.0.0 evidence below is historical. Packages remain unsigned and unnotarized.
+
 Use the [CI runs](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml) and [native package runs](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml) for the exact source revision under review. The tested V2 baseline below is historical.
 
 Baseline: [V2 commit 2e0561494d2a2db54f7778e580d30acca67b5a62](https://github.com/loktoto/MonitorHub/commit/2e0561494d2a2db54f7778e580d30acca67b5a62). The following historical GitHub Actions runs completed successfully:
@@ -12,7 +16,7 @@ Baseline: [V2 commit 2e0561494d2a2db54f7778e580d30acca67b5a62](https://github.co
 
 [Existing screenshots](https://github.com/loktoto/MonitorHub/tree/2e0561494d2a2db54f7778e580d30acca67b5a62/shots-final) · [V2 PR and its reported verification](https://github.com/loktoto/MonitorHub/pull/10).
 
-This is historical CI evidence, not a fresh physical-device test. Build success does not prove every sensor, driver, UI action or stress workload on every device. This snapshot predates [v1.0.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0); it is not a release availability statement. CI binaries expire on 2027-02-25. Open PRs (including the draft MVP) are not shipped.
+This is historical CI evidence, not a fresh physical-device test. Build success does not prove every sensor, driver, UI action or stress workload on every device. This snapshot predates [v1.0.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0); it is not a release availability statement. CI binaries expire on 2027-02-25. PRs that have not been merged into a release are not shipped.
 
 ## Source, CI, physical-device results and downloads
 
@@ -26,7 +30,7 @@ Verification snapshot **2026-12-05 18:57 HKT**. These are separate claims; reche
 
 For a download, use [Releases](https://github.com/loktoto/MonitorHub/releases) or, for in-development builds, the [Preview packages workflow](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml); match OS and architecture, verify the checksum file actually provided with that release (v1.0.0: `SHA256SUMS-windows-x64.txt`), and note that current portable builds are unsigned and unnotarized.
 
-## Production release verification (`v1.0.0`, 2026-12-07)
+## Historical production release verification (`v1.0.0`, 2026-12-07)
 
 - **Windows x64 physical PC (Windows 11 build 26300, AMD Ryzen 7 8745HS / Radeon 780M):** `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked --all-targets` (`174` passed: `122` library + `52` binary, `3` hardware/tool-dependent ignored), Python packaging tests (`12/12`, as recorded in the release notes), locked release build, `smoke --gpu --gpu-worker-exe`, CLI `--export-system` (Text/JSON redacted, `--no-redact`, overwrite protection), and extracted `monitor-hub-windows-x64.zip` package startup/CLI verified after fixing Session CSV stop status ([#57](https://github.com/loktoto/MonitorHub/issues/57)) and Linux userland thread filtering ([#55](https://github.com/loktoto/MonitorHub/issues/55)).
 - **Public download:** The Windows x64 archive for [release commit `5b2897e`](https://github.com/loktoto/MonitorHub/commit/5b2897ec6cf1b5a202cb5a7e5a58048a52b50086) downloaded without sign-in and matched `SHA256SUMS-windows-x64.txt`. The extracted executable reported version 1.0.0 and exported a valid JSON system report.

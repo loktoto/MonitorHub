@@ -2,7 +2,7 @@
 
 [English](README.md) · [繁體中文](README.zh-Hant.md)
 
-Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模块严格分区展示实时遥测与完整规格：涵盖 CPU（每核温度、核心频率、架构制程、缓存与指令集）、GPU（核心与热点温度、显存颗粒与位宽、功耗电压与风扇转速）、内存（品牌、型号、通道模式、Rank 与频率电压）、存储（品牌、NAND 闪存类型 SLC/MLC/TLC/QLC、主控、实时温度与 NVMe S.M.A.R.T. 健康度）、主板芯片组与显示器 EDID、网络适配器、帧时间 CSV 分析以及手动稳定性测试与报告导出。
+Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模块严格分区展示实时遥测与完整规格：涵盖 CPU（每核温度、核心频率、架构制程、缓存与指令集）、GPU（核心与热点温度、显存颗粒与位宽、功耗电压与风扇转速）、内存（品牌、型号、通道模式、Rank 与频率电压）、存储（品牌、NAND 闪存类型 SLC/MLC/TLC/QLC、主控、实时温度与 NVMe S.M.A.R.T. 健康度）、主板芯片组与显示器 EDID、网络适配器以及手动稳定性测试与报告导出。
 
 可在 Windows、macOS 与 Linux 构建。导航及常用界面支持 **简体中文 / 繁體中文 / English**，并提供无界面 CLI 硬件审计模式（`monitor-hub --export-system audit.json`），同时提供紧凑分栏与展开工作区模式。
 
@@ -10,7 +10,23 @@ Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模�
 
 ![监控界面](docs/images/monitor-hub/v1.0.0/macos-intel/full-overview.png)
 
-1. 目前 [v1.0.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0) 只提供 Windows x64 便携包；macOS、Linux 和 Windows ARM64 请按[开发指南](docs/DEVELOPMENT.md)从源码构建。
+## 下载与使用
+
+**[v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1)** 已发布 Windows、macOS、Linux 的 x64／ARM64 六个便携包，压缩文件约 2.8–4.1 MB。
+
+| 平台 | x64 | ARM64 |
+| --- | --- | --- |
+| Windows | [x64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-x64.zip) | [ARM64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-arm64.zip) |
+| macOS | [Intel tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-x64.tar.gz) | [Apple silicon tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-arm64.tar.gz) |
+| Linux | [x64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-x64.tar.gz) | [ARM64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-arm64.tar.gz) |
+
+[SHA-256 校验](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt) · [使用步骤](README.md#get-started)
+
+## 为什么选择 Monitor Hub？
+
+跨平台一致的原生诊断流程、无需付费或账户、本地处理数据、CLI 默认脱敏及防止覆盖、明确显示不可用传感器。
+
+1. 下载对应便携包并核验校验和。软件未签名、未公证。
 2. 打开 **Overview** 查看按硬件分类的传感器树与核心指标，按需进入 **CPU**、**GPU**、**Memory**、**Storage**、**Board**、**Network** 与 **Thermals** 查看完整详情。
 3. 在 **Stress Lab** 手动运行短时稳定性检查并全程监控；异常时可随时按 `Esc` 停止。
 4. 在 **Reports** 导出系统报告或 CSV，分享前建议保留敏感信息脱敏选项。
@@ -18,3 +34,5 @@ Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模�
 稳定性检查通过不等于硬件认证；磁盘写入测试会消耗闪存寿命，高温自动停止仅为辅助保护。
 
 [为什么使用 Monitor Hub？](README.md#why-monitor-hub) · [文档索引](docs/README.md) · [兼容性](docs/COMPATIBILITY.md) · [测试状态](docs/TESTING.md) · [反馈](https://github.com/loktoto/MonitorHub/issues/new/choose) · [自愿支持](docs/support/README.md)
+
+[工程架构](docs/architecture.md) · [CI](.github/workflows/ci.yml) · [发布流程](docs/RELEASING.md)
