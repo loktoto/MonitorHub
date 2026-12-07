@@ -24,7 +24,7 @@ A free, open-source desktop hardware monitor, system inspector and stability tes
 | --- | --- |
 | **One app, from monitoring to troubleshooting** | See live readings, inspect hardware specifications, compare thermal history, run a supervised stability check and export the results without switching tools. |
 | **Native on three operating systems** | Six portable builds cover Windows, macOS and Linux on x64 and ARM64, with a shared desktop workflow. |
-| **Small, portable downloads** | v1.0.1 archives range from 2.8 to 4.2 MB (decimal, rounded). Extract and run; no account or browser wrapper required. |
+| **Small, portable downloads** | v1.0.1 archives range from 2.8 to 4.1 MB (decimal, rounded). Extract and run; no account or browser wrapper required. |
 | **Your hardware data stays local** | No telemetry upload. Generate Text or JSON reports with sensitive fields redacted by default in the CLI; existing files are protected from overwrite. |
 | **Free, scriptable and open source** | MIT-licensed application code, no paid feature tier. Automate a system report from the terminal without launching the interface. |
 | **Designed for trustworthy readings** | Hardware-specific collectors, background sampling, explicit unavailable readings and read-only monitoring rather than guessed values or clock/voltage tuning. |

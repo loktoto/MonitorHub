@@ -6,7 +6,7 @@ Monitor Hub 是免費開源的原生硬件監控及診斷工作台。即時監�
 
 ## 下載與使用
 
-**[v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1)** 已發佈 Windows、macOS、Linux 的 x64／ARM64 六個免安裝套件，壓縮檔約 2.8–4.2 MB。
+**[v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1)** 已發佈 Windows、macOS、Linux 的 x64／ARM64 六個免安裝套件，壓縮檔約 2.8–4.1 MB。
 
 | 平台 | x64 | ARM64 |
 | --- | --- | --- |

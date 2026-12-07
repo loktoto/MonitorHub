@@ -12,7 +12,7 @@ Monitor Hub combines hardware telemetry, component inventory, thermal comparison
 | Consistency across computers | Six published portable packages for Windows, macOS and Linux on x64 and ARM64. |
 | Automation without a paid tier | Local CLI Text/JSON reporting, default redaction and overwrite protection; no GUI launch required. |
 | Data control | Local collection and exports, no telemetry upload, read-only monitoring, and explicit unavailable sensor values. |
-| A compact native deployment | Rust/egui with platform-specific backends and size-optimized builds; v1.0.1 compressed downloads are about 2.8–4.2 MB. |
+| A compact native deployment | Rust/egui with platform-specific backends and size-optimized builds; v1.0.1 compressed downloads are about 2.8–4.1 MB. |
 
 ## How this differs from familiar tools
 

@@ -12,7 +12,7 @@ Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模�
 
 ## 下载与使用
 
-**[v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1)** 已发布 Windows、macOS、Linux 的 x64／ARM64 六个便携包，压缩文件约 2.8–4.2 MB。
+**[v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1)** 已发布 Windows、macOS、Linux 的 x64／ARM64 六个便携包，压缩文件约 2.8–4.1 MB。
 
 | 平台 | x64 | ARM64 |
 | --- | --- | --- |
