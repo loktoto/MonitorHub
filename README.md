@@ -129,7 +129,7 @@ The native Rust/egui desktop application reads documented local OS, CPUID, GPU d
 
 If Monitor Hub helps you, consider a star, feedback, translation, code contribution, or voluntary donation.
 
-☕ **[Buy me a coffee](docs/support/README.md)** — PayMe, FPS, Binance Pay, and network-specific cryptocurrency. Donations do not unlock features.
+☕ **[Buy me a coffee](docs/support/README.md)** — Binance Pay, and network-specific cryptocurrency. Donations do not unlock features.
 
 [Star on GitHub](https://github.com/loktoto/MonitorHub) · [Contribute](CONTRIBUTING.md)
 
