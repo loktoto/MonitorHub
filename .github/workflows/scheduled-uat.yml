@@ -41,18 +41,16 @@ jobs:
           sudo apt-get install -y \
             libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev \
             libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev
-      - name: Run safe headless egui selectors
+      - name: Run rotated safe headless egui interaction cases
         run: |
           set -o pipefail
           mkdir -p artifacts
           {
-            echo "Safe headless egui selectors only; this is not desktop/mobile E2E."
-            for test_name in \
-              every_page_survives_extreme_resizes_with_empty_and_rich_data \
-              every_safe_control_on_every_page_responds \
-              toolbar_menu_help_palette_and_compact_toggle_work \
-              view_language_changes_navigation_in_both_layouts \
-              every_page_renders_at_compact_and_expanded_widths; do
+            echo "Safe headless egui interaction cases only; this is not desktop/mobile E2E."
+            slot=$(( ($(date -u +%s) / 300) % 6 ))
+            python3 scripts/scheduled_safe_ui.py --suite core --slot "$slot" --verify-cycle --json | tee artifacts/core-rotation.json
+            mapfile -t test_names < <(python3 scripts/scheduled_safe_ui.py --suite core --slot "$slot" | tail -n +2)
+            for test_name in "${test_names[@]}"; do
               echo "== cargo test --locked --all-targets tests::$test_name -- --exact =="
               cargo test --locked --all-targets "tests::$test_name" -- --exact
             done
@@ -62,9 +60,10 @@ jobs:
         run: |
           {
             echo "## Scheduled safe UAT: core"
-            echo "- Scope: headless egui selectors only (not desktop/mobile E2E)."
+            echo "- Scope: rotated headless egui UI cases only (not desktop/mobile E2E)."
             echo "- Android/iOS builds do not exist in this repository; this run cannot claim real-phone E2E."
             echo "- No CPU/GPU/RAM stress, disk benchmark, SMART, or physical GPU-adapter tests are run."
+            echo "- Six finite core slots rotate actual view/interaction test selectors; the cycle is checked to cover the baseline safe checks."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload core logs
         if: always()
@@ -96,16 +95,22 @@ jobs:
           sudo apt-get install -y \
             libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev \
             libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev
-      - name: Run safe lint, tests and script unit tests
+      - name: Run rotated safe lint, tests and script unit tests
         run: |
           set -o pipefail
           mkdir -p artifacts
           {
-            echo "Filtered cargo test: names containing stress, diskbench, or benchmark are skipped."
+            echo "Rotated headless egui interaction cases; names are selected from a finite six-group matrix."
             echo "This is not full coverage and is not desktop/mobile E2E."
+            slot=$(( ($(date -u +%s) / 3600) % 6 ))
+            python3 scripts/scheduled_safe_ui.py --suite full --slot "$slot" --verify-cycle --json | tee artifacts/full-rotation.json
             cargo fmt --all -- --check
             cargo clippy --all-targets --locked -- -D warnings
-            cargo test --locked --all-targets -- --skip stress --skip diskbench --skip benchmark
+            mapfile -t test_names < <(python3 scripts/scheduled_safe_ui.py --suite full --slot "$slot" | tail -n +2)
+            for test_name in "${test_names[@]}"; do
+              echo "== cargo test --locked --all-targets tests::$test_name -- --exact =="
+              cargo test --locked --all-targets "tests::$test_name" -- --exact
+            done
             python3 -m unittest discover -s scripts -p 'test_*.py'
           } 2>&1 | tee artifacts/full.log
       - name: Write workflow summary
@@ -113,8 +118,8 @@ jobs:
         run: |
           {
             echo "## Scheduled safe UAT: full"
-            echo "- Includes fmt check, Clippy, locked all-target tests with explicit stress/diskbench/benchmark name filters, and scripts unit tests."
-            echo "- Filtered cargo test is not full test coverage."
+            echo "- Includes fmt check, Clippy, rotated locked safe egui interaction tests, and scripts unit tests."
+            echo "- Full is a scheduled safe UI suite, not full product/test coverage; three hourly slots cover all six rotation groups."
             echo "- Android/iOS builds do not exist in this repository; this run cannot claim real-phone E2E."
             echo "- Headless egui checks are not desktop/mobile E2E; no CPU/GPU/RAM stress, disk benchmark, SMART, or physical GPU-adapter tests are run."
           } >> "$GITHUB_STEP_SUMMARY"
