@@ -1,14 +1,14 @@
 # Monitor Hub｜全能硬件監控與診斷工作台
 
-[English](README.md) · [简体中文](README.zh-Hans.md)
+[English](README.md) · [简体中文](README.zh-Hans.md) · [文件索引](docs/README.md) · [使用情境與工具比較](docs/CHOOSING_A_TOOL.md)
 
-Monitor Hub 是一款本機運行的輕量級 Rust 桌面應用，按硬件類別整理數據，提供完整實時監控、硬件規格檢視、手動穩定性檢查、磁碟基準測試與報告匯出，支援 Windows、macOS 及 Linux。
+Monitor Hub 讓你由即時讀數查到可分享的診斷報告。用 Compact 看負載，切到 Full 比較硬件細節和感應器記錄，再按需要匯出預設遮蔽敏感資料的 CLI 報告。程式以 Rust 開發，在本機執行，不需要帳戶。
 
 下載方式與建置指引請參閱 [英文首頁](README.md#get-started)。
 
-以下係 Monitor Hub 喺 macOS 嘅實機截圖。
+以下是 Monitor Hub v1.0.0 在 Intel macOS 上的實機截圖。
 
-![監控畫面](docs/images/monitor-hub/overview.jpg)
+![監控畫面](docs/images/monitor-hub/v1.0.0/macos-intel/full-overview.png)
 
 | 功能 | 用途 |
 | --- | --- |
@@ -21,7 +21,7 @@ Monitor Hub 是一款本機運行的輕量級 Rust 桌面應用，按硬件類�
 | Thermals | 依硬件分區之最高／最低／平均數值、最多四組感測器疊圖比較、持續高溫警報與 CSV 匯出 |
 | Stress Lab | 手動啟動 CPU、記憶體、隔離 GPU 運算、檔案 I/O 及綜合穩定性驗證 |
 | Frame analysis | 匯入相容的幀時間 CSV，分析平均 FPS、1% Low 與第 99 百分位幀時間 |
-| Reports & CLI | 完整支援 **繁體中文／简体中文／English** 介面、無介面 CLI 硬件稽核模式（`monitor-hub --export-system audit.json`）、脫敏系統報告、測試紀錄 CSV 與同次測試對比 |
+| Reports & CLI | 導覽及常用介面支援 **繁體中文／简体中文／English**、無介面 CLI 硬件稽核模式（`monitor-hub --export-system audit.json`）、脫敏系統報告、測試紀錄 CSV 與同次測試對比 |
 
 目前 [v1.0.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.0) 只提供 Windows x64 免安裝套件；macOS、Linux 及 Windows ARM64 請按 [建置指南](docs/DEVELOPMENT.md) 由原始碼編譯。開啟 Overview 查看即時讀數；需要時再手動啟動短時間測試並保持監察，異常時按 `Esc` 立即停止。測試通過不等於硬件認證。
 

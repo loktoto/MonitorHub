@@ -1,16 +1,39 @@
 # Architecture
 
-Monitor Hub is a single-binary, zero-telemetry-upload Rust desktop application built on `eframe`/`egui` with strict separation between background hardware collection, UI rendering, and bounded manual verification workers.
+[Project home](../README.md) · [Documentation](README.md) · [Developer guide](DEVELOPMENT.md)
 
-## Data Flow & Threading
+Monitor Hub is a native Rust desktop application. Telemetry collection, interface rendering and manual checks have separate paths. The reporting CLI can run without starting a graphical window.
 
-- **UI Thread (`src/main.rs`, `src/ui/`)**: Renders immutable `Arc<Snapshot>` and `Arc<SystemSpecs>` references each frame without blocking on OS, GPU, or storage I/O. Every hardware reading is routed to its owning subsystem page (`CPU`, `GPU`, `Memory`, `Storage`, `Board`, `Network`, `Bluetooth`, `Drivers`, `Thermals`).
-- **Telemetry Sampler (`src/telemetry.rs`, `src/sensors/`)**: Runs on a dedicated worker with a user-configurable atomic interval (`250 ms`–`5000 ms`). It refreshes `sysinfo` load/memory/swap/disks/networks, reads platform sensors (AppleSMC via IOKit on macOS, `/sys/class/hwmon` on Linux, ACPI + optional local read-only bridges on Windows), queries NVIDIA NVML + dynamic `nvapi64.dll` (GPU Die, Hot Spot, fan RPM/duty, core voltage, VRAM specs, CUDA cores, PCIe link), reads Windows PDH live boost clocks, and polls zero-admin Windows Storage IOCTL (`IOCTL_STORAGE_QUERY_PROPERTY`) for live NVMe drive temperatures and S.M.A.R.T. Health Log (`0x02`). Every reading carries a `HardwareDomain` (`Cpu`, `Gpu`, `Memory`, `Storage`, `Motherboard`, `Battery`, `Network`, `Other`) and neutral provenance tag.
-- **Static Hardware Inventory (`src/specs.rs`, `src/storage_db.rs`)**: Runs once at startup on a background thread (with versioned local JSON cache), combining direct x86/x86_64 CPUID probing (codename, lithography, L1I/L1D/L2/L3 caches, associativity, instruction sets), OS firmware/SMBIOS/EDID/driver queries, JEDEC RAM manufacturer decoding, EDID monitor PNP decoding, chipset inference, and verified storage flash/controller specs (`SLC`/`MLC`/`3D TLC`/`3D QLC`).
-- **Bounded Stress & Benchmark Workers (`src/stress.rs`, `src/diskbench.rs`)**: Run only on explicit user action with atomic cancellation, strict memory/file ceilings, optional sustained thermal auto-stop, and an isolated subprocess for GPU compute verification.
+```mermaid
+flowchart LR
+  OS[OS and hardware interfaces] --> S[Background telemetry and inventory]
+  S --> D[Local snapshots]
+  D --> UI[Compact and Full views]
+  D --> H[History, alerts and CSV]
+  D --> R[Text and JSON reports]
+  User[User starts a check] --> W[Bounded verification worker]
+  W --> UI
+  W --> R
+```
 
-## Data Honesty & Safety Boundaries
+## Stack and source map
 
-- Missing sensors or unsupported platform fields remain visibly omitted (`—` / unavailable) rather than estimated or zero-filled.
-- No kernel drivers are installed, no hardware registers are written (read-only telemetry only — no fan curve, clock, or voltage overrides), and no data is sent over the network.
-- Dependencies are pinned in `Cargo.lock`: `eframe`/`egui` (MIT OR Apache-2.0), `wgpu` (MIT OR Apache-2.0), `sysinfo` (MIT), `nvml-wrapper` (MIT), `pollster` (MIT OR Apache-2.0), `serde`/`serde_json` (MIT OR Apache-2.0), `csv` (MIT OR Unlicense), `ttf-parser` (MIT OR Apache-2.0).
+| Area | Implementation | Start reading |
+| --- | --- | --- |
+| Native interface | Rust 2021; egui and egui_glow, with winit and glutin for windows and graphics contexts | [Cargo.toml](../Cargo.toml) · [src/main.rs](../src/main.rs) · [src/ui/](../src/ui/) |
+| Live readings | sysinfo covers common system metrics. Platform collectors add available OS and device readings. Background sampling publishes snapshots for the UI. | [src/telemetry.rs](../src/telemetry.rs) · [sensor adapters](../src/sensors/) |
+| Hardware inventory | CPU and platform-specific inventory queries are kept separate from live sampling. A local cache can retain discovered inventory. | [src/specs.rs](../src/specs.rs) · [src/settings.rs](../src/settings.rs) |
+| Manual checks | CPU, memory, GPU and file I/O checks start on explicit user action. Workers support cancellation; thermal auto-stop is optional and depends on available readings. | [src/stress.rs](../src/stress.rs) · [src/diskbench.rs](../src/diskbench.rs) |
+| GPU check backends | Native Direct3D 11 compute on Windows; wgpu Metal on macOS and Vulkan/GL paths on Linux, subject to adapter support. These are separate from the desktop rendering backend. | [src/gpu_backend.rs](../src/gpu_backend.rs) |
+| Files, reports and CLI | Serde/serde_json for structured data, csv for telemetry and import, Text/JSON reports with default CLI redaction and no overwrite | [src/system_report.rs](../src/system_report.rs) · [src/logging.rs](../src/logging.rs) · [src/frames.rs](../src/frames.rs) |
+
+## Local data and boundaries
+
+- Missing or unsupported sensor readings are marked unavailable. Platform integrations depend on hardware, drivers and permissions.
+- Monitoring does not tune clocks, fans or voltages. Some optional Windows sensor integrations rely on [user-installed drivers](../assets/pawnio/README.md); the app does not install them as part of routine monitoring.
+- There is no telemetry upload. If you explicitly run the [TCP reachability check](../src/netcheck.rs), it opens a connection to the selected destination. Reports and CSV files are local until you share them.
+- A successful build, a rendered example, a supervised stress check and a native button-by-button test each prove different things. See the [testing record](TESTING.md) for the scope of the available evidence.
+
+## Build and release engineering
+
+[Cargo.lock](../Cargo.lock) pins dependency resolution. The [CI workflow](../.github/workflows/ci.yml) is configured for formatting, strict Clippy, locked tests on its OS matrix, and a check with the declared minimum Rust version (1.88). The [production packaging workflow](../.github/workflows/release.yml) builds and verifies artifacts separately. [Release verification](RELEASING.md) explains checksums and what the published assets actually contain.
