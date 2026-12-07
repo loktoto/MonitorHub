@@ -6,9 +6,13 @@ Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模�
 
 可在 Windows、macOS 与 Linux 构建。导航及常用界面支持 **简体中文 / 繁體中文 / English**，并提供无界面 CLI 硬件审计模式（`monitor-hub --export-system audit.json`），同时提供紧凑分栏与展开工作区模式。
 
-下图为 Monitor Hub 在 macOS 上的实机截图。
+以下是 Monitor Hub v1.0.1 在 Windows x64／AMD Ryzen 7 8745HS 上的实机画面。
 
-![监控界面](docs/images/monitor-hub/v1.0.0/macos-intel/full-overview.png)
+[![Windows 完整监控](docs/images/monitor-hub/v1.0.1/windows-ryzen/full-overview.jpg)](docs/SCREENSHOTS.md#v101-windows-x64-app-captures)
+
+[Compact 紧凑界面](docs/images/monitor-hub/v1.0.1/windows-ryzen/compact-overview.jpg) · [温度分析](docs/images/monitor-hub/v1.0.1/windows-ryzen/thermals.jpg) · [Stress Lab（未启动）](docs/images/monitor-hub/v1.0.1/windows-ryzen/stress-lab-idle.jpg) · [Intel macOS v1.0.0 实机画面](docs/SCREENSHOTS.md#v100-intel-macos-app-captures) · [完整截图集](docs/SCREENSHOTS.md)
+
+画面中的 CPU 负载为整机读数，并非 Monitor Hub 本身的 CPU 使用率。
 
 ## 下载与使用
 

@@ -20,9 +20,13 @@ Monitor Hub 是免費開源的原生硬件監控及診斷工作台。即時監�
 
 跨平台一致操作、單一原生診斷工作流、無帳戶或付費門檻、本機資料處理、CLI 預設遮蔽敏感資料，以及明確標示未能取得的感應器讀數。
 
-以下是 Monitor Hub v1.0.0 在 Intel macOS 上的實機截圖。
+以下是 Monitor Hub v1.0.1 在 Windows x64／AMD Ryzen 7 8745HS 上的實機畫面。
 
-![監控畫面](docs/images/monitor-hub/v1.0.0/macos-intel/full-overview.png)
+[![Windows 完整監控](docs/images/monitor-hub/v1.0.1/windows-ryzen/full-overview.jpg)](docs/SCREENSHOTS.md#v101-windows-x64-app-captures)
+
+[Compact 精簡介面](docs/images/monitor-hub/v1.0.1/windows-ryzen/compact-overview.jpg) · [溫度分析](docs/images/monitor-hub/v1.0.1/windows-ryzen/thermals.jpg) · [Stress Lab（未啟動）](docs/images/monitor-hub/v1.0.1/windows-ryzen/stress-lab-idle.jpg) · [Intel macOS v1.0.0 實機畫面](docs/SCREENSHOTS.md#v100-intel-macos-app-captures) · [完整截圖集](docs/SCREENSHOTS.md)
+
+畫面中的 CPU 負載為整機讀數，並非 Monitor Hub 本身的 CPU 使用率。
 
 | 功能 | 用途 |
 | --- | --- |
