@@ -16,7 +16,7 @@ See CPU, GPU, memory and storage at a glance. Expand into component details, sen
 
 </div>
 
-**Compact** keeps the readings you check most within reach. **Full** opens the detailed hardware and diagnostics views. Both are built into the same desktop app; Carbon is the name of the interface design, not a separate download.
+**Compact** keeps the readings you check most within reach. **Full** opens the detailed hardware and diagnostics views.
 
 ## Choose your path
 

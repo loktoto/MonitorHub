@@ -4,7 +4,7 @@
 
 Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模块严格分区展示实时遥测与完整规格：涵盖 CPU（每核温度、核心频率、架构制程、缓存与指令集）、GPU（核心与热点温度、显存颗粒与位宽、功耗电压与风扇转速）、内存（品牌、型号、通道模式、Rank 与频率电压）、存储（品牌、NAND 闪存类型 SLC/MLC/TLC/QLC、主控、实时温度与 NVMe S.M.A.R.T. 健康度）、主板芯片组与显示器 EDID、网络适配器、帧时间 CSV 分析以及手动稳定性测试与报告导出。
 
-全面支持 Windows、macOS 与 Linux，采用 Carbon 界面，内置完整 **简体中文 / 繁體中文 / English** 三语界面与无界面 CLI 硬件审计模式（`monitor-hub --export-system audit.json`），同时提供紧凑分栏与展开工作区模式。
+全面支持 Windows、macOS 与 Linux，内置完整 **简体中文 / 繁體中文 / English** 三语界面与无界面 CLI 硬件审计模式（`monitor-hub --export-system audit.json`），同时提供紧凑分栏与展开工作区模式。
 
 下图为 Monitor Hub 在 macOS 上的实机截图。
 

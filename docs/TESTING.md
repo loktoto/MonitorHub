@@ -52,4 +52,4 @@ Record the exact commit, operating system, architecture, hardware and driver for
 
 ## Follow-up audit (2026-12-02)
 
-The cross-platform probing PR #23 and the original Carbon branch had a Linux compile failure because the DRM graphics inventory omitted required fields. The integrated Carbon source includes the corrective commit [ccbdff1](https://github.com/loktoto/MonitorHub/commit/ccbdff1873c620ce28121a0ce2187a6e28e64649).
+The cross-platform probing PR #23 and the original desktop redesign branch had a Linux compile failure because the DRM graphics inventory omitted required fields. The integrated source includes the corrective commit [ccbdff1](https://github.com/loktoto/MonitorHub/commit/ccbdff1873c620ce28121a0ce2187a6e28e64649).

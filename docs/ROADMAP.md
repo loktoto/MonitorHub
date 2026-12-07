@@ -1,6 +1,6 @@
 # Roadmap and release status
 
-The verified historical V2 baseline is [2e05614](https://github.com/loktoto/MonitorHub/commit/2e0561494d2a2db54f7778e580d30acca67b5a62), and the `v1.0.0` production line ships the Carbon monitoring UI, hardware inventory, CLI hardware audit, and bounded verification checks. A successful build does not certify physical hardware.
+The verified historical V2 baseline is [2e05614](https://github.com/loktoto/MonitorHub/commit/2e0561494d2a2db54f7778e580d30acca67b5a62), and the `v1.0.0` production line ships the desktop monitoring interface, hardware inventory, CLI hardware audit, and bounded verification checks. A successful build does not certify physical hardware.
 
 | Workstream | Tracker |
 | --- | --- |

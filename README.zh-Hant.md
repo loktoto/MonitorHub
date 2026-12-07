@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-Hans.md)
 
-Monitor Hub 是一款本機運行的輕量級 Rust 桌面應用，採用 Carbon 介面並依硬件子系統嚴格分區，提供完整實時監控、硬件規格檢視、手動穩定性檢查、磁碟基準測試與報告匯出，支援 Windows、macOS 及 Linux。
+Monitor Hub 是一款本機運行的輕量級 Rust 桌面應用，按硬件類別整理數據，提供完整實時監控、硬件規格檢視、手動穩定性檢查、磁碟基準測試與報告匯出，支援 Windows、macOS 及 Linux。
 
 下載方式與建置指引請參閱 [英文首頁](README.md#get-started)。
 
