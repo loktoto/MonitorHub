@@ -231,9 +231,7 @@ impl Settings {
     fn load_from(base: &std::path::Path) -> Self {
         let current = base.join("monitor-hub").join("settings.json");
         let text = match std::fs::read_to_string(current) {
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::read_to_string(base.join("hardware-hub").join("settings.json"))
-            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => std::fs::read_to_string(base.join("hardware-hub").join("settings.json")),
             result => result,
         };
         text.ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
@@ -278,8 +276,7 @@ mod tests {
 
     #[test]
     fn uses_legacy_settings_only_until_a_new_file_exists() {
-        let base =
-            std::env::temp_dir().join(format!("monitor-hub-settings-migration-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let base = std::env::temp_dir().join(format!("monitor-hub-settings-migration-{}-{:?}", std::process::id(), std::thread::current().id()));
         let legacy = base.join("hardware-hub");
         let current = base.join("monitor-hub");
         for dir in [&legacy, &current] {

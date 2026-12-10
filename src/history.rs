@@ -32,10 +32,7 @@ impl History {
         let Some(at) = snapshot.updated_at else {
             return;
         };
-        if !snapshot.ready
-            || self.last_batch.is_some_and(|last| at <= last)
-            || now.checked_duration_since(at).is_none_or(|age| age >= MAX_AGE)
-        {
+        if !snapshot.ready || self.last_batch.is_some_and(|last| at <= last) || now.checked_duration_since(at).is_none_or(|age| age >= MAX_AGE) {
             return;
         }
         self.last_batch = Some(at);
@@ -44,11 +41,7 @@ impl History {
             cpu: (!snapshot.cores.is_empty() && snapshot.cpu_usage.is_finite()).then_some(snapshot.cpu_usage as f64),
             memory: (snapshot.memory_total > 0).then(|| snapshot.memory_used as f64 * 100.0 / snapshot.memory_total as f64),
             cores: snapshot.cores.iter().map(|v| v.is_finite().then_some(*v as f64)).collect(),
-            temperatures: snapshot
-                .temperatures
-                .iter()
-                .map(|t| (t.key.clone(), t.celsius.filter(|v| v.is_finite()).map(f64::from)))
-                .collect(),
+            temperatures: snapshot.temperatures.iter().map(|t| (t.key.clone(), t.celsius.filter(|v| v.is_finite()).map(f64::from))).collect(),
         });
         if self.samples.len() > LIMIT {
             self.samples.pop_front();
@@ -200,15 +193,7 @@ mod tests {
     use super::*;
     use crate::telemetry::Temperature;
     fn snapshot(at: Instant) -> Snapshot {
-        Snapshot {
-            ready: true,
-            updated_at: Some(at),
-            cores: vec![1.0],
-            cpu_usage: 0.0,
-            memory_total: 100,
-            memory_used: 50,
-            ..Default::default()
-        }
+        Snapshot { ready: true, updated_at: Some(at), cores: vec![1.0], cpu_usage: 0.0, memory_total: 100, memory_used: 50, ..Default::default() }
     }
     #[test]
     fn records_batches_once_and_does_not_readd_after_reset() {
@@ -302,10 +287,7 @@ mod tests {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         export_sensor_csv(&path, &history, "TC0P", now).unwrap();
-        assert_eq!(
-            std::str::from_utf8(&std::fs::read(&path).unwrap()).unwrap(),
-            "elapsed_seconds,sensor,celsius\n0.000,TC0P,61.500\n1.000,TC0P,\n"
-        );
+        assert_eq!(std::str::from_utf8(&std::fs::read(&path).unwrap()).unwrap(), "elapsed_seconds,sensor,celsius\n0.000,TC0P,61.500\n1.000,TC0P,\n");
         assert!(export_sensor_csv(&path, &history, "TC0P", now).is_err());
         std::fs::remove_file(path).unwrap();
     }
@@ -352,10 +334,7 @@ mod tests {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         export_all_sensors_csv(&path, &history, now).unwrap();
-        assert_eq!(
-            std::str::from_utf8(&std::fs::read(&path).unwrap()).unwrap(),
-            "elapsed_seconds,TC0P,TCSF\n0.000,61.500,40.000\n1.000,63.000,\n"
-        );
+        assert_eq!(std::str::from_utf8(&std::fs::read(&path).unwrap()).unwrap(), "elapsed_seconds,TC0P,TCSF\n0.000,61.500,40.000\n1.000,63.000,\n");
         assert!(export_all_sensors_csv(&path, &history, now).is_err());
         std::fs::remove_file(path).unwrap();
     }

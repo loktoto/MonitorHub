@@ -69,8 +69,7 @@ impl GlutinSurface {
             attrs = attrs.with_window_icon(Some(icon));
         }
 
-        let template =
-            ConfigTemplateBuilder::new().prefer_hardware_accelerated(None).with_depth_size(0).with_stencil_size(0).with_transparency(false);
+        let template = ConfigTemplateBuilder::new().prefer_hardware_accelerated(None).with_depth_size(0).with_stencil_size(0).with_transparency(false);
 
         let (mut window, gl_config) = glutin_winit::DisplayBuilder::new()
             .with_window_attributes(Some(attrs.clone()))
@@ -108,9 +107,7 @@ impl GlutinSurface {
         let h = NonZeroU32::new(h.max(1)).unwrap();
         let raw = window.window_handle().map_err(|e| format!("Window handle unavailable: {e}"))?.as_raw();
         let surf_attrs = SurfaceAttributesBuilder::<WindowSurface>::new().build(raw, w, h);
-        let gl_surface = gl_display
-            .create_window_surface(&gl_config, &surf_attrs)
-            .map_err(|e| format!("Could not create OpenGL window surface: {e}"))?;
+        let gl_surface = gl_display.create_window_surface(&gl_config, &surf_attrs).map_err(|e| format!("Could not create OpenGL window surface: {e}"))?;
         let gl_context = not_current.make_current(&gl_surface).map_err(|e| format!("Could not activate OpenGL context: {e}"))?;
         let _ = gl_surface.set_swap_interval(&gl_context, SwapInterval::Wait(NonZeroU32::new(1).unwrap()));
 
@@ -155,14 +152,9 @@ struct HostState<A: DesktopApp, F: FnOnce(&egui::Context) -> A> {
 
 impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> HostState<A, F> {
     fn render_frame(&mut self, event_loop: &ActiveEventLoop) {
-        let (Some(surface), Some(gl), Some(ctx), Some(ew), Some(painter), Some(app)) = (
-            self.surface.as_ref(),
-            self.gl.as_ref(),
-            self.egui_ctx.as_ref(),
-            self.egui_winit.as_mut(),
-            self.painter.as_mut(),
-            self.app.as_mut(),
-        ) else {
+        let (Some(surface), Some(gl), Some(ctx), Some(ew), Some(painter), Some(app)) =
+            (self.surface.as_ref(), self.gl.as_ref(), self.egui_ctx.as_ref(), self.egui_winit.as_mut(), self.painter.as_mut(), self.app.as_mut())
+        else {
             return;
         };
 
@@ -176,8 +168,7 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> HostState<A, F> {
             raw_input.viewports.entry(ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
         }
 
-        let egui::FullOutput { platform_output, textures_delta, shapes, pixels_per_point, viewport_output } =
-            ctx.run(raw_input, |ctx| app.update(ctx));
+        let egui::FullOutput { platform_output, textures_delta, shapes, pixels_per_point, viewport_output } = ctx.run(raw_input, |ctx| app.update(ctx));
 
         let mut cancel_close = false;
         let mut explicit_close = false;
@@ -549,11 +540,8 @@ mod clipboard {
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     pub fn get_text() -> Option<String> {
-        for (bin, args) in [
-            ("wl-paste", &["--no-newline"][..]),
-            ("xclip", &["-selection", "clipboard", "-o"][..]),
-            ("xsel", &["--clipboard", "--output"][..]),
-        ] {
+        for (bin, args) in [("wl-paste", &["--no-newline"][..]), ("xclip", &["-selection", "clipboard", "-o"][..]), ("xsel", &["--clipboard", "--output"][..])]
+        {
             if let Ok(out) = std::process::Command::new(bin).args(args).output() {
                 if out.status.success() {
                     return Some(String::from_utf8_lossy(&out.stdout).into_owned());

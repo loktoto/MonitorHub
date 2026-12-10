@@ -49,8 +49,7 @@ pub enum HardwareDomain {
 }
 
 impl HardwareDomain {
-    pub const ALL: [Self; 8] =
-        [Self::Cpu, Self::Gpu, Self::Memory, Self::Storage, Self::Motherboard, Self::Battery, Self::Network, Self::Other];
+    pub const ALL: [Self; 8] = [Self::Cpu, Self::Gpu, Self::Memory, Self::Storage, Self::Motherboard, Self::Battery, Self::Network, Self::Other];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -135,15 +134,7 @@ impl Unit {
 
 impl Sensor {
     /// Non-core sensor with no hot-spot flag (the common provider shape).
-    pub fn new(
-        key: String,
-        label: String,
-        source: &'static str,
-        domain: HardwareDomain,
-        device: String,
-        value: Option<f32>,
-        unit: Unit,
-    ) -> Self {
+    pub fn new(key: String, label: String, source: &'static str, domain: HardwareDomain, device: String, value: Option<f32>, unit: Unit) -> Self {
         Self { key, label, source, domain, device, value, unit, cpu_core: false, hot_spot: false }
     }
 }
@@ -195,8 +186,7 @@ pub fn classify_domain(device: &str, label: &str, key: &str) -> HardwareDomain {
     if k.contains("/ram/") || k.contains("/memory/") {
         return HardwareDomain::Memory;
     }
-    if k.contains("/lpc/") || k.contains("/mainboard/") || k.contains("/motherboard/") || k.starts_with("\\_tz") || k.starts_with("acpi\\")
-    {
+    if k.contains("/lpc/") || k.contains("/mainboard/") || k.contains("/motherboard/") || k.starts_with("\\_tz") || k.starts_with("acpi\\") {
         return HardwareDomain::Motherboard;
     }
     if k.contains("/battery/") {
@@ -274,13 +264,7 @@ pub fn classify_domain(device: &str, label: &str, key: &str) -> HardwareDomain {
     if dev.contains("battery") || dev.starts_with("bat") {
         return HardwareDomain::Battery;
     }
-    if dev.contains("wi-fi")
-        || dev.contains("wifi")
-        || dev.contains("ethernet")
-        || dev.contains("network")
-        || dev.contains("wlan")
-        || dev.contains("iwlwifi")
-    {
+    if dev.contains("wi-fi") || dev.contains("wifi") || dev.contains("ethernet") || dev.contains("network") || dev.contains("wlan") || dev.contains("iwlwifi") {
         return HardwareDomain::Network;
     }
     if dev.contains("motherboard")
@@ -491,9 +475,7 @@ fn smc_domain(key: &str, unit: Unit) -> HardwareDomain {
 #[cfg(any(all(target_os = "macos", target_arch = "x86_64"), test))]
 fn suppress_unavailable_intel_cpu_smc_zeros(temps: &mut [Sensor]) {
     if !temps.iter().any(|sensor| {
-        sensor.domain == HardwareDomain::Cpu
-            && !matches!(sensor.key.as_str(), "TC0G" | "TC0J")
-            && sensor.value.is_some_and(|value| value >= 20.0)
+        sensor.domain == HardwareDomain::Cpu && !matches!(sensor.key.as_str(), "TC0G" | "TC0J") && sensor.value.is_some_and(|value| value >= 20.0)
     }) {
         return;
     }
@@ -607,8 +589,8 @@ fn hwmon_chip_domain(driver: &str) -> HardwareDomain {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::{
-        hwmon_chip_domain, hwmon_chip_label, is_hotspot_label, parse_hwmon_microwatts, parse_hwmon_millidegrees, parse_hwmon_millivolts,
-        parse_hwmon_rpm, HardwareDomain, Readings, Sensor, Unit,
+        hwmon_chip_domain, hwmon_chip_label, is_hotspot_label, parse_hwmon_microwatts, parse_hwmon_millidegrees, parse_hwmon_millivolts, parse_hwmon_rpm,
+        HardwareDomain, Readings, Sensor, Unit,
     };
     use std::{
         collections::HashMap,
@@ -674,8 +656,7 @@ mod linux {
                     };
                     let label_path = path.join(format!("{stem}_label"));
                     let sub_label = fs::read_to_string(label_path).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-                    let physical_core =
-                        package.zip(sub_label.as_deref().and_then(|label| label.strip_prefix("Core ")).and_then(|n| n.parse().ok()));
+                    let physical_core = package.zip(sub_label.as_deref().and_then(|label| label.strip_prefix("Core ")).and_then(|n| n.parse().ok()));
                     let amd_die_core = matches!(chip.as_str(), "k10temp" | "zenpower" | "zenpower3")
                         && unit == Unit::Celsius
                         && sub_label.as_deref().is_some_and(|l| {
@@ -705,11 +686,8 @@ mod linux {
             }
             entries.sort_by(|a, b| a.key.cmp(&b.key));
             entries.dedup_by(|a, b| a.key == b.key);
-            let topology = if entries.iter().any(|entry| entry.physical_core.is_some()) {
-                cpu_topology(Path::new("/sys/devices/system/cpu"))
-            } else {
-                HashMap::new()
-            };
+            let topology =
+                if entries.iter().any(|entry| entry.physical_core.is_some()) { cpu_topology(Path::new("/sys/devices/system/cpu")) } else { HashMap::new() };
             Some(Hwmon { entries, topology })
         }
 
@@ -789,10 +767,7 @@ mod linux {
 /// These belong to the Motherboard/ACPI firmware domain, not individual CPU cores.
 #[cfg(target_os = "windows")]
 mod win {
-    use super::{
-        tenths_kelvin_to_celsius, thermal_zone_label, win_perf::AcpiThermalReader, win_wmi::WmiNamespace, HardwareDomain, Readings, Sensor,
-        Unit,
-    };
+    use super::{tenths_kelvin_to_celsius, thermal_zone_label, win_perf::AcpiThermalReader, win_wmi::WmiNamespace, HardwareDomain, Readings, Sensor, Unit};
 
     pub struct Wmi {
         acpi: Option<WmiNamespace>,
@@ -881,8 +856,7 @@ mod win {
                         let device = hw_names.get(&parent).cloned().unwrap_or(parent);
                         let key = format!("wmi-bus:{identifier}");
                         let domain = super::classify_domain(&device, &name, &identifier);
-                        let cpu_core =
-                            unit == Unit::Celsius && domain == HardwareDomain::Cpu && super::lhm::is_cpu_core_channel(&identifier, &name);
+                        let cpu_core = unit == Unit::Celsius && domain == HardwareDomain::Cpu && super::lhm::is_cpu_core_channel(&identifier, &name);
                         let hot_spot = unit == Unit::Celsius && super::is_hotspot_label(&name);
                         let sensor = Sensor { key, label: name, source: "Sensor Bus", domain, device, value, unit, cpu_core, hot_spot };
                         match unit {
@@ -1120,12 +1094,7 @@ mod mac {
             if size == 0 || size > 32 {
                 return None;
             }
-            let read = KeyData {
-                key: code,
-                key_info: KeyInfo { data_size: size as u32, ..KeyInfo::default() },
-                data8: CMD_READ_BYTES,
-                ..KeyData::default()
-            };
+            let read = KeyData { key: code, key_info: KeyInfo { data_size: size as u32, ..KeyInfo::default() }, data8: CMD_READ_BYTES, ..KeyData::default() };
             let read = self.call(read)?;
             decode(&read.bytes[..size], &fourcc_to_string(info.key_info.data_type))
         }
@@ -1192,15 +1161,7 @@ mod tests {
     #[test]
     fn smc_zero_placeholders_are_unavailable_only_with_a_warm_cpu_reference() {
         let sensor = |key: &str, value| {
-            Sensor::new(
-                key.to_owned(),
-                label_for(key, Unit::Celsius),
-                "SMC",
-                smc_domain(key, Unit::Celsius),
-                String::new(),
-                Some(value),
-                Unit::Celsius,
-            )
+            Sensor::new(key.to_owned(), label_for(key, Unit::Celsius), "SMC", smc_domain(key, Unit::Celsius), String::new(), Some(value), Unit::Celsius)
         };
         let mut temps = [sensor("TC0G", 0.0), sensor("TC0J", 0.0), sensor("TC0P", 63.0), sensor("TA0P", 0.0), sensor("TC0D", 0.0)];
         suppress_unavailable_intel_cpu_smc_zeros(&mut temps);
@@ -1221,10 +1182,7 @@ mod tests {
         assert_eq!(classify_domain("ADATA SX8200PNP", "Composite Temperature", "nvme:disk2:temp"), HardwareDomain::Storage);
         assert_eq!(classify_domain("DDR4 DIMM 1", "SPD Hub Temperature", "feed:/ram/0/temperature/0"), HardwareDomain::Memory);
         assert_eq!(classify_domain("ACPI Firmware", "ACPI zone TZ10", "\\_TZ.TZ10"), HardwareDomain::Motherboard);
-        assert_eq!(
-            classify_domain("Gigabyte X570 I AORUS PRO WIFI", "VRM MOS", "feed:/lpc/it8688e/temperature/2"),
-            HardwareDomain::Motherboard
-        );
+        assert_eq!(classify_domain("Gigabyte X570 I AORUS PRO WIFI", "VRM MOS", "feed:/lpc/it8688e/temperature/2"), HardwareDomain::Motherboard);
         assert!(is_hotspot_label("GPU Hot Spot"));
         assert!(is_hotspot_label("AMD GPU · junction"));
         assert!(!is_hotspot_label("GPU Core"));

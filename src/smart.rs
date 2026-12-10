@@ -67,9 +67,8 @@ fn parse_scan(bytes: &[u8]) -> Result<Vec<Device>, String> {
         let (Some(name), Some(kind)) = (row.get("name").and_then(Value::as_str), row.get("type").and_then(Value::as_str)) else {
             continue;
         };
-        let is_device_path = name.starts_with("/dev/")
-            || name.starts_with(r"\\.\PhysicalDrive")
-            || (cfg!(target_os = "macos") && name.starts_with("IOService:/"));
+        let is_device_path =
+            name.starts_with("/dev/") || name.starts_with(r"\\.\PhysicalDrive") || (cfg!(target_os = "macos") && name.starts_with("IOService:/"));
         if !is_device_path
             || name.len() > 512
             || name.chars().any(char::is_control)
@@ -83,14 +82,7 @@ fn parse_scan(bytes: &[u8]) -> Result<Vec<Device>, String> {
         devices.push(Device {
             name: name.into(),
             kind: kind.into(),
-            protocol: row
-                .get("protocol")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(32)
-                .collect(),
+            protocol: row.get("protocol").and_then(Value::as_str).unwrap_or_default().chars().filter(|c| !c.is_control()).take(32).collect(),
         });
     }
     Ok(devices)
@@ -140,9 +132,7 @@ fn command(args: &[&str]) -> Result<Vec<u8>, String> {
                 outcome => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(outcome
-                        .err()
-                        .map_or_else(|| "SMART request timed out.".into(), |e| format!("Cannot wait for smartctl: {e}")));
+                    return Err(outcome.err().map_or_else(|| "SMART request timed out.".into(), |e| format!("Cannot wait for smartctl: {e}")));
                 }
             }
         }

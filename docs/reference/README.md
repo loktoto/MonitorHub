@@ -19,5 +19,6 @@ Portable builds are unsigned and unnotarized. Hardware coverage and physical-dev
 ## Technical reference
 
 - [Sensor and driver coverage](../COMPATIBILITY.md)
+- [OCCT feature comparison (繁體中文)](../OCCT_PARITY.md)
 - [Report export and CLI](../../README.md#export-a-report-without-opening-the-app)
 - [Checksums and signing status](../RELEASING.md)

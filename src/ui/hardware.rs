@@ -21,11 +21,7 @@ pub(crate) enum SmartUpdate {
 }
 
 fn kpi_pod(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: Color32) {
-    let f = egui::Frame::NONE
-        .fill(INPUT)
-        .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(egui::Margin::symmetric(9, 7));
+    let f = egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(9, 7));
     f.show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(label).size(9.0).strong().color(MUTED));
@@ -46,11 +42,7 @@ fn format_hours_with_days(hours: u64) -> String {
     }
 }
 
-fn match_graphics_spec<'a>(
-    gpu: &GpuTelemetry,
-    inventory: &[GpuTelemetry],
-    specs: Option<&'a SystemSpecs>,
-) -> Option<&'a specs::GraphicsSpec> {
+fn match_graphics_spec<'a>(gpu: &GpuTelemetry, inventory: &[GpuTelemetry], specs: Option<&'a SystemSpecs>) -> Option<&'a specs::GraphicsSpec> {
     let graphics = &specs?.graphics;
     let pci = parse_graphics_address(&gpu.pci_bus_id);
     if let Some(address) = pci {
@@ -64,9 +56,8 @@ fn match_graphics_spec<'a>(
     if name.is_empty() || inventory.iter().filter(|device| device.name.trim().eq_ignore_ascii_case(name)).count() != 1 {
         return None;
     }
-    let mut matches = graphics
-        .iter()
-        .filter(|spec| spec.name.trim().eq_ignore_ascii_case(name) && (pci.is_none() || parse_graphics_address(&spec.pci).is_none()));
+    let mut matches =
+        graphics.iter().filter(|spec| spec.name.trim().eq_ignore_ascii_case(name) && (pci.is_none() || parse_graphics_address(&spec.pci).is_none()));
     let spec = matches.next()?;
     matches.next().is_none().then_some(spec)
 }
@@ -265,17 +256,12 @@ impl App {
             .max_by(|a, b| a.1.total_cmp(&b.1));
         let cpu_power = snapshot.metrics.iter().find(|m| m.domain == HardwareDomain::Cpu && m.unit == "W").and_then(|m| m.value);
 
-        let load_val = if snapshot.cores.is_empty() || !snapshot.cpu_usage.is_finite() {
-            "—".to_owned()
-        } else {
-            format!("{:.1}%", snapshot.cpu_usage)
-        };
+        let load_val = if snapshot.cores.is_empty() || !snapshot.cpu_usage.is_finite() { "—".to_owned() } else { format!("{:.1}%", snapshot.cpu_usage) };
         let load_sub = match specs.and_then(|sp| sp.cpu.physical_cores) {
             Some(p) => format!("{p} Cores · {} Threads", snapshot.cores.len()),
             None => format!("{} Logical Threads", snapshot.cores.len()),
         };
-        let clock_val =
-            avg_mhz.or_else(|| specs.and_then(|sp| sp.cpu.current_mhz.or(sp.cpu.base_mhz))).map(clock_text).unwrap_or_else(|| "—".into());
+        let clock_val = avg_mhz.or_else(|| specs.and_then(|sp| sp.cpu.current_mhz.or(sp.cpu.base_mhz))).map(clock_text).unwrap_or_else(|| "—".into());
         let clock_sub = match (peak_mhz, specs.and_then(|sp| sp.cpu.base_mhz)) {
             (Some(pk), Some(base)) => {
                 format!("Peak {} · Base {}", clock_text(pk), clock_text(base))
@@ -440,9 +426,9 @@ impl App {
                 ui.add_space(6.0);
                 liquid_core_grid(ui, "cpu-dive-cores", snapshot, narrow);
                 ui.add_space(10.0);
-                egui::CollapsingHeader::new(self.locale.text("Recent CPU history", "近期 CPU 使用率曲線", "近期 CPU 使用率曲线"))
-                    .default_open(!narrow)
-                    .show(ui, |ui| {
+                egui::CollapsingHeader::new(self.locale.text("Recent CPU history", "近期 CPU 使用率曲線", "近期 CPU 使用率曲线")).default_open(!narrow).show(
+                    ui,
+                    |ui| {
                         telemetry_canvas(
                             ui,
                             "cpu-dive-hist-canvas",
@@ -454,7 +440,8 @@ impl App {
                             None,
                             &[TelemetrySeries { name: "CPU", color: ACCENT, fill_alpha: 60, read: &|s| s.cpu }],
                         );
-                    });
+                    },
+                );
             });
         };
 
@@ -607,9 +594,7 @@ impl App {
                                         .color(TEXT),
                                 );
                             } else {
-                                ui.label(
-                                    RichText::new(format!("{:.2} GiB Dedicated", gib(total))).monospace().size(12.0).strong().color(TEXT),
-                                );
+                                ui.label(RichText::new(format!("{:.2} GiB Dedicated", gib(total))).monospace().size(12.0).strong().color(TEXT));
                             }
                             if !gpu.vram_type.is_empty() {
                                 mono_badge(ui, &gpu.vram_type, CYAN);
@@ -641,8 +626,7 @@ impl App {
                     }
                     spec_row(&mut left_rows, "Architecture", gpu.architecture.as_str());
                     if let Some(cores) = gpu.cuda_cores {
-                        let compute =
-                            if gpu.cuda_compute.is_empty() { cores.to_string() } else { format!("{cores} (Compute {})", gpu.cuda_compute) };
+                        let compute = if gpu.cuda_compute.is_empty() { cores.to_string() } else { format!("{cores} (Compute {})", gpu.cuda_compute) };
                         spec_row(&mut left_rows, "CUDA / Shaders", compute);
                     } else if !gpu.cuda_compute.is_empty() {
                         spec_row(&mut left_rows, "Compute capability", gpu.cuda_compute.as_str());
@@ -680,18 +664,13 @@ impl App {
                     if let Some(shared) = gpu.shared_memory_bytes {
                         spec_row(&mut left_rows, "Shared Memory", format!("{:.2} GiB", gib(shared)));
                     }
-                    let drv = if !gpu.driver_version.is_empty() {
-                        gpu.driver_version.as_str()
-                    } else {
-                        os_spec.map_or("", |s| s.driver.as_str())
-                    };
+                    let drv = if !gpu.driver_version.is_empty() { gpu.driver_version.as_str() } else { os_spec.map_or("", |s| s.driver.as_str()) };
                     if let Some(sp) = os_spec.filter(|s| !s.driver_date.is_empty()) {
                         spec_row(&mut left_rows, "Driver", format!("{drv} ({})", sp.driver_date));
                     } else {
                         spec_row(&mut left_rows, "Driver", drv);
                     }
-                    let vbios =
-                        if !gpu.vbios_version.is_empty() { gpu.vbios_version.as_str() } else { os_spec.map_or("", |s| s.bios.as_str()) };
+                    let vbios = if !gpu.vbios_version.is_empty() { gpu.vbios_version.as_str() } else { os_spec.map_or("", |s| s.bios.as_str()) };
                     if let Some(sp) = os_spec.filter(|s| !s.bios_date.is_empty()) {
                         spec_row(&mut left_rows, "Video BIOS", format!("{vbios} ({})", sp.bios_date));
                     } else {
@@ -776,11 +755,7 @@ impl App {
                     section_title(
                         ui,
                         self.locale.text("Graphics Adapters", "顯示卡裝置", "显卡设备"),
-                        Some(self.locale.text(
-                            "Graphics devices & OS graphics profile",
-                            "圖形介面卡與作業系統顯示設定檔",
-                            "图形适配器与操作系统显示配置",
-                        )),
+                        Some(self.locale.text("Graphics devices & OS graphics profile", "圖形介面卡與作業系統顯示設定檔", "图形适配器与操作系统显示配置")),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         mono_badge(ui, &snapshot.gpu_backend, CYAN);
@@ -856,39 +831,29 @@ impl App {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             if !snapshot.adapters.is_empty() {
-                egui::CollapsingHeader::new(self.locale.text(
-                    "Graphics API Capabilities & Limits",
-                    "圖形 API 能力與規格上限",
-                    "图形 API 能力与规格上限",
-                ))
-                .default_open(snapshot.gpu_telemetry.is_empty())
-                .show(ui, |ui| {
-                    let mut rows = Vec::new();
-                    for (index, adapter) in snapshot.adapters.iter().enumerate() {
-                        let limits = adapter.handle.limits();
-                        spec_row(&mut rows, format!("Device {index}"), &adapter.name);
-                        spec_row(&mut rows, "Backend", &adapter.backend);
-                        spec_row(&mut rows, "PCI Vendor / Device", format!("{:#06x} / {:#06x}", adapter.vendor_id, adapter.device_id));
-                        spec_row(&mut rows, "Max 2D texture", format!("{} px", limits.max_texture_dimension_2d));
-                        spec_row(
-                            &mut rows,
-                            "Max compute workgroup",
-                            format!(
-                                "{} × {} × {}",
-                                limits.max_compute_workgroup_size_x,
-                                limits.max_compute_workgroup_size_y,
-                                limits.max_compute_workgroup_size_z
-                            ),
-                        );
-                        spec_row(
-                            &mut rows,
-                            "Max storage buffer",
-                            format!("{} MiB", limits.max_storage_buffer_binding_size / (1024 * 1024)),
-                        );
-                        spec_row(&mut rows, "Optional features", limits.optional_features_count.to_string());
-                    }
-                    spec_grid(ui, "gpu-caps", &rows);
-                });
+                egui::CollapsingHeader::new(self.locale.text("Graphics API Capabilities & Limits", "圖形 API 能力與規格上限", "图形 API 能力与规格上限"))
+                    .default_open(snapshot.gpu_telemetry.is_empty())
+                    .show(ui, |ui| {
+                        let mut rows = Vec::new();
+                        for (index, adapter) in snapshot.adapters.iter().enumerate() {
+                            let limits = adapter.handle.limits();
+                            spec_row(&mut rows, format!("Device {index}"), &adapter.name);
+                            spec_row(&mut rows, "Backend", &adapter.backend);
+                            spec_row(&mut rows, "PCI Vendor / Device", format!("{:#06x} / {:#06x}", adapter.vendor_id, adapter.device_id));
+                            spec_row(&mut rows, "Max 2D texture", format!("{} px", limits.max_texture_dimension_2d));
+                            spec_row(
+                                &mut rows,
+                                "Max compute workgroup",
+                                format!(
+                                    "{} × {} × {}",
+                                    limits.max_compute_workgroup_size_x, limits.max_compute_workgroup_size_y, limits.max_compute_workgroup_size_z
+                                ),
+                            );
+                            spec_row(&mut rows, "Max storage buffer", format!("{} MiB", limits.max_storage_buffer_binding_size / (1024 * 1024)));
+                            spec_row(&mut rows, "Optional features", limits.optional_features_count.to_string());
+                        }
+                        spec_grid(ui, "gpu-caps", &rows);
+                    });
                 ui.add_space(6.0);
             }
             if ghost_button(ui, self.locale.text("Open Frame Analysis", "開啟幀時間分析", "打开帧时间分析")).clicked() {
@@ -911,18 +876,14 @@ impl App {
         let speed_sub = speed_mt.map(|s| format!("{} MHz real bus clock", s / 2)).unwrap_or_default();
         let slots_val = match specs.map(|sp| (sp.memory.slots_used, sp.memory.slots_total)) {
             Some((Some(u), Some(t))) => format!("{u} / {t} DIMMs"),
-            _ => specs
-                .filter(|sp| !sp.memory.modules.is_empty())
-                .map(|sp| format!("{} Modules", sp.memory.modules.len()))
-                .unwrap_or_else(|| "Unified".into()),
+            _ => specs.filter(|sp| !sp.memory.modules.is_empty()).map(|sp| format!("{} Modules", sp.memory.modules.len())).unwrap_or_else(|| "Unified".into()),
         };
         let ecc_sub = match specs.and_then(|sp| sp.memory.ecc) {
             Some(true) => "ECC Enabled".to_owned(),
             Some(false) => "Non-ECC".to_owned(),
             None => String::new(),
         };
-        let used_sub =
-            if snapshot.memory_total > 0 { format!("{:.1} GiB available", gib(snapshot.memory_available)) } else { String::new() };
+        let used_sub = if snapshot.memory_total > 0 { format!("{:.1} GiB available", gib(snapshot.memory_available)) } else { String::new() };
         let mem_kpis = [
             ("INSTALLED RAM", total_val, used_sub, VIOLET),
             ("CHANNEL MODE", channel_val, specs.and_then(|sp| sp.memory.modules.first()).map(|m| m.kind.clone()).unwrap_or_default(), CYAN),
@@ -952,24 +913,14 @@ impl App {
                 let frac = snapshot.memory_used as f32 / snapshot.memory_total as f32;
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(format!(
-                            "{:.1} / {:.1} GiB used ({:.0}%)",
-                            gib(snapshot.memory_used),
-                            gib(snapshot.memory_total),
-                            frac * 100.0
-                        ))
-                        .monospace()
-                        .size(14.0)
-                        .strong()
-                        .color(TEXT),
+                        RichText::new(format!("{:.1} / {:.1} GiB used ({:.0}%)", gib(snapshot.memory_used), gib(snapshot.memory_total), frac * 100.0))
+                            .monospace()
+                            .size(14.0)
+                            .strong()
+                            .color(TEXT),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!("{:.1} GiB available", gib(snapshot.memory_available)))
-                                .monospace()
-                                .size(11.5)
-                                .color(MUTED),
-                        );
+                        ui.label(RichText::new(format!("{:.1} GiB available", gib(snapshot.memory_available))).monospace().size(11.5).color(MUTED));
                     });
                 });
                 ui.add_space(4.0);
@@ -1016,67 +967,56 @@ impl App {
                     memory_slots_view(ui, &sp.memory, narrow);
                     if !sp.memory.modules.is_empty() {
                         ui.add_space(10.0);
-                        egui::CollapsingHeader::new(self.locale.text(
-                            "Detailed Per-Slot Specifications",
-                            "各插槽記憶體詳細規格",
-                            "各插槽内存详细规格",
-                        ))
-                        .default_open(sp.memory.modules.len() <= 4)
-                        .show(ui, |ui| {
-                            for (index, module) in sp.memory.modules.iter().enumerate() {
-                                let heading = module.display_slot(index);
-                                let size = module.size_bytes.map(ram_size_text).unwrap_or_default();
-                                section_title(ui, &heading, (!size.is_empty()).then_some(size.as_str()));
-                                let mut rows = Vec::new();
-                                spec_row(&mut rows, "Brand / Manufacturer", module.manufacturer.as_str());
-                                spec_row(&mut rows, "Model / Part number", module.part_number.as_str());
-                                spec_row(&mut rows, "Memory type", module.kind.as_str());
-                                spec_row(&mut rows, "Form factor", module.form_factor.as_str());
-                                spec_row(&mut rows, "Channel / Bank", module.bank.as_str());
-                                spec_row(&mut rows, "Slot locator", module.slot.as_str());
-                                if let Some(rank) = module.rank {
-                                    let label = match rank {
-                                        1 => "1R (Single Rank)".to_owned(),
-                                        2 => "2R (Dual Rank)".to_owned(),
-                                        4 => "4R (Quad Rank)".to_owned(),
-                                        r => format!("{r}R"),
-                                    };
-                                    spec_row(&mut rows, "Rank", label);
+                        egui::CollapsingHeader::new(self.locale.text("Detailed Per-Slot Specifications", "各插槽記憶體詳細規格", "各插槽内存详细规格"))
+                            .default_open(sp.memory.modules.len() <= 4)
+                            .show(ui, |ui| {
+                                for (index, module) in sp.memory.modules.iter().enumerate() {
+                                    let heading = module.display_slot(index);
+                                    let size = module.size_bytes.map(ram_size_text).unwrap_or_default();
+                                    section_title(ui, &heading, (!size.is_empty()).then_some(size.as_str()));
+                                    let mut rows = Vec::new();
+                                    spec_row(&mut rows, "Brand / Manufacturer", module.manufacturer.as_str());
+                                    spec_row(&mut rows, "Model / Part number", module.part_number.as_str());
+                                    spec_row(&mut rows, "Memory type", module.kind.as_str());
+                                    spec_row(&mut rows, "Form factor", module.form_factor.as_str());
+                                    spec_row(&mut rows, "Channel / Bank", module.bank.as_str());
+                                    spec_row(&mut rows, "Slot locator", module.slot.as_str());
+                                    if let Some(rank) = module.rank {
+                                        let label = match rank {
+                                            1 => "1R (Single Rank)".to_owned(),
+                                            2 => "2R (Dual Rank)".to_owned(),
+                                            4 => "4R (Quad Rank)".to_owned(),
+                                            r => format!("{r}R"),
+                                        };
+                                        spec_row(&mut rows, "Rank", label);
+                                    }
+                                    if let Some(speed) = module.speed_mhz {
+                                        spec_row(&mut rows, "Rated speed", format!("{speed} MT/s"));
+                                    }
+                                    if let Some(speed) = module.configured_mhz {
+                                        spec_row(&mut rows, "Configured speed", format!("{speed} MT/s ({} MHz bus)", speed / 2));
+                                    }
+                                    if let Some(mv) = module.configured_voltage_mv {
+                                        let v_str = match (module.min_voltage_mv, module.max_voltage_mv) {
+                                            (Some(lo), Some(hi)) if lo != hi => {
+                                                format!("{:.3} V (range {:.2}–{:.2} V)", mv as f64 / 1000.0, lo as f64 / 1000.0, hi as f64 / 1000.0)
+                                            }
+                                            _ => format!("{:.3} V", mv as f64 / 1000.0),
+                                        };
+                                        spec_row(&mut rows, "Voltage", v_str);
+                                    }
+                                    if let (Some(data), Some(total)) = (module.data_width, module.total_width) {
+                                        spec_row(
+                                            &mut rows,
+                                            "Bus width",
+                                            if total > data { format!("{data}-bit data · {total}-bit total (ECC)") } else { format!("{data}-bit") },
+                                        );
+                                    }
+                                    spec_row(&mut rows, "Serial number", module.serial.as_str());
+                                    spec_grid(ui, &format!("mem-mod-{index}"), &rows);
+                                    ui.add_space(6.0);
                                 }
-                                if let Some(speed) = module.speed_mhz {
-                                    spec_row(&mut rows, "Rated speed", format!("{speed} MT/s"));
-                                }
-                                if let Some(speed) = module.configured_mhz {
-                                    spec_row(&mut rows, "Configured speed", format!("{speed} MT/s ({} MHz bus)", speed / 2));
-                                }
-                                if let Some(mv) = module.configured_voltage_mv {
-                                    let v_str = match (module.min_voltage_mv, module.max_voltage_mv) {
-                                        (Some(lo), Some(hi)) if lo != hi => format!(
-                                            "{:.3} V (range {:.2}–{:.2} V)",
-                                            mv as f64 / 1000.0,
-                                            lo as f64 / 1000.0,
-                                            hi as f64 / 1000.0
-                                        ),
-                                        _ => format!("{:.3} V", mv as f64 / 1000.0),
-                                    };
-                                    spec_row(&mut rows, "Voltage", v_str);
-                                }
-                                if let (Some(data), Some(total)) = (module.data_width, module.total_width) {
-                                    spec_row(
-                                        &mut rows,
-                                        "Bus width",
-                                        if total > data {
-                                            format!("{data}-bit data · {total}-bit total (ECC)")
-                                        } else {
-                                            format!("{data}-bit")
-                                        },
-                                    );
-                                }
-                                spec_row(&mut rows, "Serial number", module.serial.as_str());
-                                spec_grid(ui, &format!("mem-mod-{index}"), &rows);
-                                ui.add_space(6.0);
-                            }
-                        });
+                            });
                     }
                 }
                 None => {
@@ -1140,8 +1080,7 @@ impl App {
             if !self.disk_bench_direct {
                 ui.label(RichText::new("Buffered I/O. Cached reads can exceed device speed.").size(10.5).color(MUTED));
             }
-            let target =
-                if self.disk_bench_mount.is_empty() { temp_volume } else { mounts.iter().find(|d| d.mount == self.disk_bench_mount) };
+            let target = if self.disk_bench_mount.is_empty() { temp_volume } else { mounts.iter().find(|d| d.mount == self.disk_bench_mount) };
             let has_space = target.is_some_and(|d| d.available >= (self.disk_bench_mib as u64 + 64) * 1024 * 1024);
             ui.horizontal_wrapped(|ui| {
                 if running {
@@ -1173,8 +1112,7 @@ impl App {
             if let (Some(bench), Some(progress)) = (&self.disk_benchmark, progress) {
                 let mode = if bench.direct { "Direct" } else { "Buffered" };
                 ui.label(format!("{} · {} MiB · {} · {}", bench.folder.display(), bench.mib, mode, progress.status));
-                let mut clipboard =
-                    format!("{}\t{} MiB\t{mode} QD1\t{}\nTest\tMB/s\tIOPS\tMean µs\n", bench.folder.display(), bench.mib, progress.status);
+                let mut clipboard = format!("{}\t{} MiB\t{mode} QD1\t{}\nTest\tMB/s\tIOPS\tMean µs\n", bench.folder.display(), bench.mib, progress.status);
                 for row in &progress.rows {
                     ui.horizontal_wrapped(|ui| {
                         ui.strong(row.access.label());
@@ -1193,11 +1131,7 @@ impl App {
     fn view_storage_dive(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot, specs: Option<&SystemSpecs>, narrow: bool) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(
-                ui,
-                "Physical Drives, NAND Flash & Live S.M.A.R.T.",
-                (!narrow).then_some("Brand, flash type, controller, live temperature & health"),
-            );
+            section_title(ui, "Physical Drives, NAND Flash & Live S.M.A.R.T.", (!narrow).then_some("Brand, flash type, controller, live temperature & health"));
             ui.add_space(8.0);
             if let Some(sp) = specs {
                 if sp.drives.is_empty() {
@@ -1300,11 +1234,7 @@ impl App {
                                 spec_row(&mut smart_rows, format!("Thermal {name}"), format!("{val:.1} °C"));
                             }
                             if let Some(used) = h.percentage_used {
-                                spec_row(
-                                    &mut smart_rows,
-                                    "Endurance / Wear",
-                                    format!("{}% remaining ({used}% rated wear used)", 100u8.saturating_sub(used)),
-                                );
+                                spec_row(&mut smart_rows, "Endurance / Wear", format!("{}% remaining ({used}% rated wear used)", 100u8.saturating_sub(used)));
                             }
                             if let Some(spare) = h.available_spare {
                                 let s = match h.available_spare_threshold {
@@ -1329,18 +1259,10 @@ impl App {
                                 spec_row(&mut smart_rows, "Unsafe shutdowns", unsafe_sd.to_string());
                             }
                             if let Some(errs) = h.media_errors {
-                                spec_row(
-                                    &mut smart_rows,
-                                    "Media errors",
-                                    if errs == 0 { "0 (Clean)".to_owned() } else { format!("{errs} ERRORS") },
-                                );
+                                spec_row(&mut smart_rows, "Media errors", if errs == 0 { "0 (Clean)".to_owned() } else { format!("{errs} ERRORS") });
                             }
                             if let Some(cw) = h.critical_warning {
-                                spec_row(
-                                    &mut smart_rows,
-                                    "Critical warning",
-                                    if cw == 0 { "None (0x00)".to_owned() } else { format!("ACTIVE (0x{cw:02X})") },
-                                );
+                                spec_row(&mut smart_rows, "Critical warning", if cw == 0 { "None (0x00)".to_owned() } else { format!("ACTIVE (0x{cw:02X})") });
                             }
                         }
 
@@ -1407,16 +1329,10 @@ impl App {
                         }
                     }
                     ui.label(
-                        RichText::new(format!(
-                            "{:.1} / {:.1} GiB free · R {} · W {}",
-                            gib(d.available),
-                            gib(d.total),
-                            bytes(d.read),
-                            bytes(d.written)
-                        ))
-                        .monospace()
-                        .size(10.5)
-                        .color(TEXT_DIM),
+                        RichText::new(format!("{:.1} / {:.1} GiB free · R {} · W {}", gib(d.available), gib(d.total), bytes(d.read), bytes(d.written)))
+                            .monospace()
+                            .size(10.5)
+                            .color(TEXT_DIM),
                     );
                 });
                 bar(ui, &format!("sto-{}", d.mount), frac, if frac > 0.9 { AMBER } else { ACCENT }, 5.0);
@@ -1429,11 +1345,7 @@ impl App {
             ui,
             "storage-domain",
             self.locale.text("Storage Thermal Sensors", "儲存裝置溫度感測器", "存储设备温度传感器"),
-            self.locale.text(
-                "Live drive temperatures · click to plot history",
-                "即時磁碟溫度 · 點擊繪製歷史曲線",
-                "实时磁盘温度 · 点击绘制历史曲线",
-            ),
+            self.locale.text("Live drive temperatures · click to plot history", "即時磁碟溫度 · 點擊繪製歷史曲線", "实时磁盘温度 · 点击绘制历史曲线"),
             HardwareDomain::Storage,
             snapshot,
             true,
@@ -1542,11 +1454,7 @@ impl App {
             section_title(
                 ui,
                 self.locale.text("Installed Hardware Drivers", "已安裝的硬件驅動程式", "已安装的硬件驱动程序"),
-                Some(self.locale.text(
-                    "virtualized · read-only OS driver store",
-                    "虛擬捲動 · 唯讀系統驅動程式清單",
-                    "虚拟滚动 · 只读系统驱动程序列表",
-                )),
+                Some(self.locale.text("virtualized · read-only OS driver store", "虛擬捲動 · 唯讀系統驅動程式清單", "虚拟滚动 · 只读系统驱动程序列表")),
             );
             match specs {
                 Some(sp) if !sp.drivers.is_empty() => {
@@ -1569,11 +1477,7 @@ impl App {
                                 ui.selectable_value(&mut self.driver_class, "All".into(), "All classes");
                                 for class in &classes {
                                     let cnt = sp.drivers.iter().filter(|d| d.class_name == *class).count();
-                                    ui.selectable_value(
-                                        &mut self.driver_class,
-                                        (*class).to_owned(),
-                                        format!("{} ({cnt})", driver_class_label(class)),
-                                    );
+                                    ui.selectable_value(&mut self.driver_class, (*class).to_owned(), format!("{} ({cnt})", driver_class_label(class)));
                                 }
                             });
                     });
@@ -1583,9 +1487,7 @@ impl App {
                         .iter()
                         .filter(|d| {
                             (self.driver_class == "All" || d.class_name == self.driver_class)
-                                && (query.is_empty()
-                                    || d.name.to_lowercase().contains(&query)
-                                    || d.provider.to_lowercase().contains(&query))
+                                && (query.is_empty() || d.name.to_lowercase().contains(&query) || d.provider.to_lowercase().contains(&query))
                         })
                         .collect();
                     ui.add_space(4.0);
@@ -1667,9 +1569,7 @@ impl App {
                 };
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(&n.name).strong().size(11.5).color(TEXT));
-                    ui.label(
-                        RichText::new(format!("↓ {}   ↑ {}", rate(n.received), rate(n.transmitted))).monospace().size(11.0).color(TEXT_DIM),
-                    );
+                    ui.label(RichText::new(format!("↓ {}   ↑ {}", rate(n.received), rate(n.transmitted))).monospace().size(11.0).color(TEXT_DIM));
                 });
             }
         });
@@ -1690,28 +1590,21 @@ impl App {
             section_title(
                 ui,
                 self.locale.text("TCP Reachability Check", "TCP 連線可達性檢測", "TCP 连通性检测"),
-                Some(self.locale.text(
-                    "optional · up to 4 connects · no payload",
-                    "選用 · 最多 4 次連線 · 無傳輸資料",
-                    "可选 · 最多 4 次连接 · 无传输载荷",
-                )),
+                Some(self.locale.text("optional · up to 4 connects · no payload", "選用 · 最多 4 次連線 · 無傳輸資料", "可选 · 最多 4 次连接 · 无传输载荷")),
             );
             let state = self.network_check.lock().map(|s| s.clone()).unwrap_or_default();
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 text_field_enabled(ui, !state.running, &mut self.network_target, "e.g. 127.0.0.1:80", 240.0);
-                let start = ui.add_enabled_ui(!state.running, |ui| {
-                    primary_button(ui, self.locale.text("Start check", "開始檢測", "开始检测"), false, 28.0)
-                });
+                let start = ui.add_enabled_ui(!state.running, |ui| primary_button(ui, self.locale.text("Start check", "開始檢測", "开始检测"), false, 28.0));
                 if start.inner.clicked() {
-                    self.network_message =
-                        match netcheck::start(&self.network_target, self.network_check.clone(), self.network_cancel.clone()) {
-                            Ok(()) => {
-                                ui.ctx().request_repaint();
-                                String::new()
-                            }
-                            Err(e) => e,
-                        };
+                    self.network_message = match netcheck::start(&self.network_target, self.network_check.clone(), self.network_cancel.clone()) {
+                        Ok(()) => {
+                            ui.ctx().request_repaint();
+                            String::new()
+                        }
+                        Err(e) => e,
+                    };
                 }
                 if state.running && danger_button(ui, "Stop", false, 28.0).clicked() {
                     self.network_cancel.store(true, Ordering::Relaxed);
@@ -1725,21 +1618,12 @@ impl App {
                 ui.label(format!("Checking… {} attempts", state.attempted));
             } else if state.attempted > 0 {
                 ui.label(
-                    RichText::new(format!(
-                        "{}/{} succeeded{}",
-                        state.succeeded,
-                        state.attempted,
-                        if state.stopped { " · stopped" } else { "" }
-                    ))
-                    .monospace()
-                    .color(TEXT),
+                    RichText::new(format!("{}/{} succeeded{}", state.succeeded, state.attempted, if state.stopped { " · stopped" } else { "" }))
+                        .monospace()
+                        .color(TEXT),
                 );
                 if state.succeeded > 0 {
-                    ui.label(
-                        RichText::new(format!("Mean TCP connect: {:.1} ms", state.total_ms / state.succeeded as f64))
-                            .monospace()
-                            .color(CYAN),
-                    );
+                    ui.label(RichText::new(format!("Mean TCP connect: {:.1} ms", state.total_ms / state.succeeded as f64)).monospace().color(CYAN));
                 }
                 if let Some(err) = state.last_error {
                     ui.weak(format!("Last error: {err}"));
@@ -1757,8 +1641,7 @@ impl App {
                 self.locale.text("Bluetooth Controller", "藍牙控制器", "蓝牙控制器"),
                 Some(self.locale.text("read-only OS snapshot", "唯讀系統狀態快照", "只读系统状态快照")),
             );
-            let (running, attempted, refreshed) =
-                self.bluetooth_refresh.lock().map(|s| (s.running, s.attempted, s.value.clone())).unwrap_or_default();
+            let (running, attempted, refreshed) = self.bluetooth_refresh.lock().map(|s| (s.running, s.attempted, s.value.clone())).unwrap_or_default();
             let info = if attempted { refreshed.as_ref() } else { specs.and_then(|s| s.bluetooth.as_ref()) };
             ui.add_space(6.0);
             if let Some(info) = info {
@@ -1834,8 +1717,7 @@ impl App {
         let mut sys_rows = Vec::new();
         spec_row(&mut sys_rows, "System", specs.model_name.as_str());
         spec_row(&mut sys_rows, "Model ID", specs.model_id.as_str());
-        let board =
-            [specs.board_vendor.as_str(), specs.board_model.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+        let board = [specs.board_vendor.as_str(), specs.board_model.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
         spec_row(&mut sys_rows, "Mainboard", board);
         spec_row(&mut sys_rows, "Chipset", specs.board_chipset.as_str());
         spec_row(&mut sys_rows, "OS", format!("{} {}", specs.os_name, specs.os_version));
@@ -1843,11 +1725,8 @@ impl App {
         spec_row(&mut sys_rows, "BIOS / UEFI", specs.firmware.as_str());
         spec_row(&mut sys_rows, "Uptime", uptime_text(sysinfo::System::uptime()));
         if let Some(total) = specs.memory.total_bytes {
-            let mem = if specs.memory.channel_mode.is_empty() {
-                ram_size_text(total)
-            } else {
-                format!("{} · {}", ram_size_text(total), specs.memory.channel_mode)
-            };
+            let mem =
+                if specs.memory.channel_mode.is_empty() { ram_size_text(total) } else { format!("{} · {}", ram_size_text(total), specs.memory.channel_mode) };
             spec_row(&mut sys_rows, "Memory", mem);
         }
         if let Some(bat) = &specs.battery {
@@ -1858,11 +1737,8 @@ impl App {
         spec_row(&mut cpu_rows, "Processor", specs.cpu.name.as_str());
         spec_row(&mut cpu_rows, "Vendor", vendor_text(&specs.cpu.vendor));
         if !specs.cpu.codename.is_empty() {
-            let arch = if specs.cpu.lithography.is_empty() {
-                specs.cpu.codename.clone()
-            } else {
-                format!("{} · {}", specs.cpu.codename, specs.cpu.lithography)
-            };
+            let arch =
+                if specs.cpu.lithography.is_empty() { specs.cpu.codename.clone() } else { format!("{} · {}", specs.cpu.codename, specs.cpu.lithography) };
             spec_row(&mut cpu_rows, "Microarchitecture", arch);
         }
         spec_row(&mut cpu_rows, "Architecture", specs.cpu.architecture.as_str());
@@ -2056,11 +1932,8 @@ impl App {
                         SmartUpdate::Scan(Ok(devices)) => {
                             self.smart_devices = devices;
                             self.smart_device = 0;
-                            self.smart_message = if self.smart_devices.is_empty() {
-                                "SMART discovery found no accessible drives.".into()
-                            } else {
-                                String::new()
-                            };
+                            self.smart_message =
+                                if self.smart_devices.is_empty() { "SMART discovery found no accessible drives.".into() } else { String::new() };
                         }
                         SmartUpdate::Read(source, Ok(report)) => {
                             self.smart_source = source;
@@ -2094,38 +1967,32 @@ impl App {
                         self.begin_smart_request(ui.ctx(), || SmartUpdate::Scan(smart::scan()));
                     }
                     if !self.smart_devices.is_empty() {
-                        egui::ComboBox::from_id_salt("smart-device").selected_text(self.smart_devices[self.smart_device].label()).show_ui(
-                            ui,
-                            |ui| {
-                                for (index, device) in self.smart_devices.iter().enumerate() {
-                                    ui.selectable_value(&mut self.smart_device, index, device.label());
-                                }
-                            },
-                        );
+                        egui::ComboBox::from_id_salt("smart-device").selected_text(self.smart_devices[self.smart_device].label()).show_ui(ui, |ui| {
+                            for (index, device) in self.smart_devices.iter().enumerate() {
+                                ui.selectable_value(&mut self.smart_device, index, device.label());
+                            }
+                        });
                         if ghost_button(ui, self.locale.text("Read drive health", "讀取磁碟健康", "读取磁盘健康")).clicked() {
                             let device = self.smart_devices[self.smart_device].clone();
                             self.begin_smart_request(ui.ctx(), move || SmartUpdate::Read(device.label(), smart::read_device(&device)));
                         }
                     }
                 });
-                egui::CollapsingHeader::new(self.locale.text("Import report from file", "從檔案匯入報告", "从文件导入报告")).show(
-                    ui,
-                    |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            text_field(ui, &mut self.smart_path, "Path to smartctl JSON", 300.0);
-                            if ghost_button(ui, self.locale.text("Open report", "開啟報告", "打开报告")).clicked() {
-                                match smart::read(std::path::Path::new(&self.smart_path)) {
-                                    Ok(report) => {
-                                        self.smart_source = "Imported file".into();
-                                        self.smart_report = Some(report);
-                                        self.smart_message.clear();
-                                    }
-                                    Err(error) => self.smart_message = error,
+                egui::CollapsingHeader::new(self.locale.text("Import report from file", "從檔案匯入報告", "从文件导入报告")).show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        text_field(ui, &mut self.smart_path, "Path to smartctl JSON", 300.0);
+                        if ghost_button(ui, self.locale.text("Open report", "開啟報告", "打开报告")).clicked() {
+                            match smart::read(std::path::Path::new(&self.smart_path)) {
+                                Ok(report) => {
+                                    self.smart_source = "Imported file".into();
+                                    self.smart_report = Some(report);
+                                    self.smart_message.clear();
                                 }
+                                Err(error) => self.smart_message = error,
                             }
-                        });
-                    },
-                );
+                        }
+                    });
+                });
             });
             if self.smart_update.is_some() {
                 ui.horizontal(|ui| {
@@ -2215,11 +2082,7 @@ impl App {
 
     fn recent_device_checks(&mut self, ui: &mut egui::Ui, kind: Kind) {
         ui.add_space(10.0);
-        let records = self
-            .state
-            .lock()
-            .map(|s| s.results.iter().filter(|r| r.kind == kind).rev().take(3).cloned().collect::<Vec<_>>())
-            .unwrap_or_default();
+        let records = self.state.lock().map(|s| s.results.iter().filter(|r| r.kind == kind).rev().take(3).cloned().collect::<Vec<_>>()).unwrap_or_default();
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {

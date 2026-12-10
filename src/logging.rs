@@ -47,14 +47,7 @@ impl Recorder {
                     }
                     for (category, key, label, value, unit) in batch.rows {
                         writer
-                            .write_record([
-                                batch.unix_ms.to_string(),
-                                category,
-                                key,
-                                label,
-                                value.map(|v| v.to_string()).unwrap_or_default(),
-                                unit,
-                            ])
+                            .write_record([batch.unix_ms.to_string(), category, key, label, value.map(|v| v.to_string()).unwrap_or_default(), unit])
                             .map_err(|e| e.to_string())?;
                         count += 1;
                     }
@@ -79,10 +72,7 @@ impl Recorder {
         let Some(at) = snapshot.updated_at else {
             return;
         };
-        if !snapshot.ready
-            || self.last.is_some_and(|last| at <= last)
-            || now.checked_duration_since(at).is_none_or(|age| age >= Duration::from_secs(3))
-        {
+        if !snapshot.ready || self.last.is_some_and(|last| at <= last) || now.checked_duration_since(at).is_none_or(|age| age >= Duration::from_secs(3)) {
             return;
         }
         self.last = Some(at);
@@ -99,13 +89,7 @@ impl Recorder {
         };
         let mut rows = Vec::new();
         if !snapshot.cores.is_empty() {
-            rows.push((
-                "cpu".into(),
-                "total".into(),
-                "CPU usage".into(),
-                snapshot.cpu_usage.is_finite().then_some(snapshot.cpu_usage as f64),
-                "%".into(),
-            ));
+            rows.push(("cpu".into(), "total".into(), "CPU usage".into(), snapshot.cpu_usage.is_finite().then_some(snapshot.cpu_usage as f64), "%".into()));
         }
         if snapshot.memory_total > 0 {
             rows.push((
@@ -117,13 +101,7 @@ impl Recorder {
             ));
         }
         for t in &snapshot.temperatures {
-            rows.push((
-                "temperature".into(),
-                t.key.clone(),
-                t.label.clone(),
-                t.celsius.filter(|v| v.is_finite()).map(f64::from),
-                "°C".into(),
-            ));
+            rows.push(("temperature".into(), t.key.clone(), t.label.clone(), t.celsius.filter(|v| v.is_finite()).map(f64::from), "°C".into()));
         }
         for f in &snapshot.fans {
             rows.push(("fan".into(), f.key.clone(), f.label.clone(), f.rpm.filter(|v| v.is_finite()).map(f64::from), "RPM".into()));
@@ -159,21 +137,11 @@ mod tests {
     use super::*;
     #[test]
     fn records_unique_batches_and_preserves_existing_file() {
-        let path = std::env::temp_dir().join(format!(
-            "hub-log-{}-{}.csv",
-            std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("hub-log-{}-{}.csv", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let now = Instant::now();
-        let snapshot = Snapshot {
-            ready: true,
-            updated_at: Some(now),
-            cpu_usage: 12.0,
-            cores: vec![12.0],
-            memory_total: 100,
-            memory_used: 50,
-            ..Default::default()
-        };
+        let snapshot =
+            Snapshot { ready: true, updated_at: Some(now), cpu_usage: 12.0, cores: vec![12.0], memory_total: 100, memory_used: 50, ..Default::default() };
         let mut log = Recorder::start(&path).unwrap();
         log.record(&snapshot, now);
         log.record(&snapshot, now);

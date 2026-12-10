@@ -9,8 +9,8 @@ use egui::{Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2};
 use monitor_hub::{
     settings::Locale,
     stress::{
-        self, Config, CpuWorkload, DatasetSize, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext, RunMode, Status,
-        MAX_DELAY_START_SECS, MAX_DISK_FILE_MIB, MAX_DISK_WRITE_CAP_MIB, MAX_TIMED_SECONDS, MAX_VRAM_MIB,
+        self, Config, CpuWorkload, DatasetSize, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext, RunMode, Status, MAX_DELAY_START_SECS,
+        MAX_DISK_FILE_MIB, MAX_DISK_WRITE_CAP_MIB, MAX_TIMED_SECONDS, MAX_VRAM_MIB,
     },
     telemetry::Snapshot,
 };
@@ -101,11 +101,7 @@ impl App {
     }
 
     fn stress_mode_bar(&mut self, ui: &mut egui::Ui) {
-        let dock = egui::Frame::NONE
-            .fill(INPUT)
-            .stroke(Stroke::new(1.0_f32, BORDER))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(egui::Margin::same(4));
+        let dock = egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::same(4));
         dock.show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.spacing_mut().button_padding.x = 3.0;
@@ -121,21 +117,12 @@ impl App {
                         Kind::Vram => "VRAM",
                         Kind::Power => self.locale.text("Power", "電源", "电源"),
                     };
-                    let button = egui::Button::new(RichText::new(label).family(display_font()).size(11.5).color(if selected {
-                        ACCENT
-                    } else {
-                        TEXT_DIM
-                    }))
-                    .fill(if selected { ACCENT_SOFT } else { Color32::TRANSPARENT })
-                    .stroke(Stroke::new(1.0_f32, if selected { tint_alpha(ACCENT, 140) } else { Color32::TRANSPARENT }))
-                    .corner_radius(CornerRadius::same(7))
-                    .min_size(Vec2::new(col.available_width(), 28.0));
-                    if col
-                        .vertical_centered(|ui| ui.add(button))
-                        .inner
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(hint)
-                        .clicked()
+                    let button = egui::Button::new(RichText::new(label).family(display_font()).size(11.5).color(if selected { ACCENT } else { TEXT_DIM }))
+                        .fill(if selected { ACCENT_SOFT } else { Color32::TRANSPARENT })
+                        .stroke(Stroke::new(1.0_f32, if selected { tint_alpha(ACCENT, 140) } else { Color32::TRANSPARENT }))
+                        .corner_radius(CornerRadius::same(7))
+                        .min_size(Vec2::new(col.available_width(), 28.0));
+                    if col.vertical_centered(|ui| ui.add(button)).inner.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked()
                         && !selected
                     {
                         self.kind = kind;
@@ -155,8 +142,7 @@ impl App {
             RunMode::Continuous => self.locale.text("Until stopped", "持續執行直到停止", "持续运行直至停止").to_owned(),
             RunMode::Passes => format!("{} {}", self.stress_passes, self.locale.text("passes", "回合", "轮次")),
         };
-        let limit =
-            if running { self.run_thermal_rule.map(|rule| rule.celsius) } else { self.auto_stop_on_heat.then_some(self.alert_celsius) };
+        let limit = if running { self.run_thermal_rule.map(|rule| rule.celsius) } else { self.auto_stop_on_heat.then_some(self.alert_celsius) };
         let protection = limit.map_or_else(
             || self.locale.text("Auto-stop off", "過熱自動停止：關", "过热自动停止：关").to_owned(),
             |t| format!("{} {t:.0} °C", self.locale.text("Auto-stop at", "過熱停止於", "过热停止于")),
@@ -168,15 +154,7 @@ impl App {
         });
     }
 
-    fn stress_config_panel(
-        &mut self,
-        ui: &mut egui::Ui,
-        s: &Snapshot,
-        fixed: Option<Kind>,
-        running: bool,
-        logical_cores: usize,
-        safe_mem_max: usize,
-    ) {
+    fn stress_config_panel(&mut self, ui: &mut egui::Ui, s: &Snapshot, fixed: Option<Kind>, running: bool, logical_cores: usize, safe_mem_max: usize) {
         glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -237,9 +215,7 @@ impl App {
                         ui.add(egui::Slider::new(&mut self.mib, 1..=max_file).text("file MiB"));
                         self.disk_write_limit_mib = self.disk_write_limit_mib.clamp(self.mib as u64, MAX_DISK_WRITE_CAP_MIB);
                         ui.add(
-                            egui::Slider::new(&mut self.disk_write_limit_mib, self.mib as u64..=MAX_DISK_WRITE_CAP_MIB)
-                                .logarithmic(true)
-                                .text("write cap MiB"),
+                            egui::Slider::new(&mut self.disk_write_limit_mib, self.mib as u64..=MAX_DISK_WRITE_CAP_MIB).logarithmic(true).text("write cap MiB"),
                         );
                         ui.add_space(4.0);
                         picker(
@@ -336,25 +312,14 @@ impl App {
                         ui.label(RichText::new(self.locale.text("DURATION", "持續時間", "持续时间")).size(9.5).strong().color(MUTED));
                         ui.add_space(3.0);
                         ui.horizontal_wrapped(|ui| {
-                            for &(secs, lbl) in &[
-                                (300u64, "5m"),
-                                (900, "15m"),
-                                (1800, "30m"),
-                                (3600, "1h"),
-                                (14_400, "4h"),
-                                (28_800, "8h"),
-                                (43_200, "12h"),
-                                (86_400, "24h"),
-                            ] {
+                            for &(secs, lbl) in
+                                &[(300u64, "5m"), (900, "15m"), (1800, "30m"), (3600, "1h"), (14_400, "4h"), (28_800, "8h"), (43_200, "12h"), (86_400, "24h")]
+                            {
                                 let active = self.seconds == secs;
-                                let btn = egui::Button::new(RichText::new(lbl).monospace().size(10.5).color(if active {
-                                    TEXT
-                                } else {
-                                    TEXT_DIM
-                                }))
-                                .fill(if active { ACCENT_SOFT } else { INPUT })
-                                .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
-                                .corner_radius(CornerRadius::same(6));
+                                let btn = egui::Button::new(RichText::new(lbl).monospace().size(10.5).color(if active { TEXT } else { TEXT_DIM }))
+                                    .fill(if active { ACCENT_SOFT } else { INPUT })
+                                    .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
+                                    .corner_radius(CornerRadius::same(6));
                                 if ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     self.seconds = secs;
                                 }
@@ -364,30 +329,20 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Custom:").size(10.5).color(MUTED));
                             ui.add(egui::DragValue::new(&mut self.seconds).range(1..=MAX_TIMED_SECONDS).speed(30).suffix(" s"));
-                            ui.label(
-                                RichText::new(format!("({})", stress::format_duration(self.seconds))).monospace().size(10.5).color(CYAN),
-                            );
+                            ui.label(RichText::new(format!("({})", stress::format_duration(self.seconds))).monospace().size(10.5).color(CYAN));
                         });
                     }
                     RunMode::Continuous => {
-                        ui.label(
-                            RichText::new("Runs continuously with live error verification until you click Stop or press Esc.")
-                                .size(11.0)
-                                .color(TEXT_DIM),
-                        );
+                        ui.label(RichText::new("Runs continuously with live error verification until you click Stop or press Esc.").size(11.0).color(TEXT_DIM));
                     }
                     RunMode::Passes => {
                         ui.horizontal_wrapped(|ui| {
                             for &p in &[1u64, 4, 10, 25, 100] {
                                 let active = self.stress_passes == p;
-                                let btn = egui::Button::new(RichText::new(format!("{p}x")).monospace().size(10.5).color(if active {
-                                    TEXT
-                                } else {
-                                    TEXT_DIM
-                                }))
-                                .fill(if active { ACCENT_SOFT } else { INPUT })
-                                .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
-                                .corner_radius(CornerRadius::same(6));
+                                let btn = egui::Button::new(RichText::new(format!("{p}x")).monospace().size(10.5).color(if active { TEXT } else { TEXT_DIM }))
+                                    .fill(if active { ACCENT_SOFT } else { INPUT })
+                                    .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
+                                    .corner_radius(CornerRadius::same(6));
                                 if ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     self.stress_passes = p;
                                 }
@@ -401,12 +356,13 @@ impl App {
 
             ui.add_space(8.0);
             ui.add_enabled_ui(!running, |ui| {
-                toggle(ui, &mut self.auto_stop_on_heat, self.locale.text("Thermal auto-stop", "高溫自動保護停止", "高温自动保护停止"))
-                    .on_hover_text(self.locale.text(
+                toggle(ui, &mut self.auto_stop_on_heat, self.locale.text("Thermal auto-stop", "高溫自動保護停止", "高温自动保护停止")).on_hover_text(
+                    self.locale.text(
                         "Stops this check after consecutive fresh readings above the set limit.",
                         "當連續新取樣超過設定溫度上限時自動停止測試。",
                         "当连续新采样超过设定温度上限时自动停止测试。",
-                    ));
+                    ),
+                );
                 if self.auto_stop_on_heat {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(self.locale.text("Limit", "上限", "上限"));
@@ -422,13 +378,11 @@ impl App {
 
             ui.add_space(8.0);
             ui.add_enabled_ui(!running, |ui| {
-                toggle(ui, &mut self.stop_on_error, self.locale.text("Stop on first error", "遇錯即停", "遇错即停")).on_hover_text(
-                    self.locale.text(
-                        "Ends the whole check at the first verified mismatch. Turn off to keep counting errors.",
-                        "驗證一發現錯誤就停止整個測試；關閉就繼續計錯誤。",
-                        "验证一发现错误就停止整个测试；关闭则继续计错误。",
-                    ),
-                );
+                toggle(ui, &mut self.stop_on_error, self.locale.text("Stop on first error", "遇錯即停", "遇错即停")).on_hover_text(self.locale.text(
+                    "Ends the whole check at the first verified mismatch. Turn off to keep counting errors.",
+                    "驗證一發現錯誤就停止整個測試；關閉就繼續計錯誤。",
+                    "验证一发现错误就停止整个测试；关闭则继续计错误。",
+                ));
                 ui.horizontal_wrapped(|ui| {
                     ui.label(self.locale.text("Delayed start", "延遲開始", "延迟开始"));
                     ui.add(egui::DragValue::new(&mut self.delay_start_secs).range(0..=MAX_DELAY_START_SECS).suffix(" s"));
@@ -462,9 +416,7 @@ impl App {
                 "儲存效能基準測試進行中，按 Esc 可停止。",
                 "存储性能基准测试进行中，按 Esc 可停止。",
             ));
-        } else if primary_button(ui, self.locale.text("Start stability check", "開始穩定性測試", "开始稳定性测试"), full_width, 32.0)
-            .clicked()
-        {
+        } else if primary_button(ui, self.locale.text("Start stability check", "開始穩定性測試", "开始稳定性测试"), full_width, 32.0).clicked() {
             self.launch_stress_check(s);
             ui.ctx().request_repaint();
         }
@@ -486,16 +438,15 @@ impl App {
         } else {
             self.gpu_index = self.gpu_index.min(s.adapters.len() - 1);
             let selected = &s.adapters[self.gpu_index];
-            let label =
-                format!("{} · {}{}", truncate(&selected.name, 26), selected.backend, if selected.software { " · software" } else { "" });
-            egui::ComboBox::from_id_salt("gpu-adapter-lab")
-                .width(ui.available_width() - 4.0)
-                .selected_text(RichText::new(label).size(11.0))
-                .show_ui(ui, |ui| {
+            let label = format!("{} · {}{}", truncate(&selected.name, 26), selected.backend, if selected.software { " · software" } else { "" });
+            egui::ComboBox::from_id_salt("gpu-adapter-lab").width(ui.available_width() - 4.0).selected_text(RichText::new(label).size(11.0)).show_ui(
+                ui,
+                |ui| {
                     for (i, a) in s.adapters.iter().enumerate() {
                         ui.selectable_value(&mut self.gpu_index, i, format!("{i}: {} · {}", a.name, a.backend));
                     }
-                });
+                },
+            );
         }
     }
 
@@ -593,14 +544,7 @@ impl App {
         };
         let result = if matches!(cfg.kind, Kind::Gpu | Kind::Vram) {
             std::env::current_exe().map_err(|e| format!("GPU worker path is unavailable: {e}")).and_then(|executable| {
-                stress::start_gpu_in_worker(
-                    cfg,
-                    self.state.clone(),
-                    self.cancel.clone(),
-                    adapter.map(|a| a.handle.clone()),
-                    context,
-                    executable,
-                )
+                stress::start_gpu_in_worker(cfg, self.state.clone(), self.cancel.clone(), adapter.map(|a| a.handle.clone()), context, executable)
             })
         } else {
             // Power runs CPU+GPU in-process; every other kind needs no adapter.
@@ -712,15 +656,7 @@ impl App {
                 if ui.available_width() < 480.0 {
                     // Balanced Compact Reactor Header: Ring on left + Live Phase & Telemetry Stack on right
                     ui.horizontal(|ui| {
-                        circular_progress(
-                            ui,
-                            "stress-ring",
-                            ring_frac,
-                            &ring_main,
-                            &ring_sub,
-                            92.0,
-                            if live.errors > 0 { RED } else { ACCENT },
-                        );
+                        circular_progress(ui, "stress-ring", ring_frac, &ring_main, &ring_sub, 92.0, if live.errors > 0 { RED } else { ACCENT });
                         ui.add_space(10.0);
                         ui.vertical(|ui| {
                             ui.add_space(10.0);
@@ -739,15 +675,7 @@ impl App {
                     ui.label(RichText::new(&live.phase).size(12.0).color(TEXT_DIM));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        circular_progress(
-                            ui,
-                            "stress-ring",
-                            ring_frac,
-                            &ring_main,
-                            &ring_sub,
-                            96.0,
-                            if live.errors > 0 { RED } else { ACCENT },
-                        );
+                        circular_progress(ui, "stress-ring", ring_frac, &ring_main, &ring_sub, 96.0, if live.errors > 0 { RED } else { ACCENT });
                         ui.add_space(12.0);
                         ui.vertical(|ui| {
                             ui.columns(3, |kpis| {
@@ -772,11 +700,7 @@ impl App {
                 mini_temperature_graph(ui, &self.history, self.history_gap(), self.run_thermal_rule.map(|rule| rule.celsius), 118.0);
             } else {
                 // Idle state: show last run verdict or clean ready card
-                let last = self
-                    .state
-                    .lock()
-                    .ok()
-                    .and_then(|st| st.results.iter().rev().find(|r| fixed.is_none_or(|kind| r.kind == kind)).cloned());
+                let last = self.state.lock().ok().and_then(|st| st.results.iter().rev().find(|r| fixed.is_none_or(|kind| r.kind == kind)).cloned());
                 section_title(
                     ui,
                     if last.is_some() {
@@ -803,12 +727,7 @@ impl App {
                         });
                         ui.add_space(6.0);
                         ui.label(RichText::new(&r.detail).size(11.5).color(TEXT_DIM));
-                        ui.label(
-                            RichText::new(format!("{} · {}", timestamp_text(r.timestamp), config_summary(&r.config)))
-                                .monospace()
-                                .size(10.0)
-                                .color(MUTED),
-                        );
+                        ui.label(RichText::new(format!("{} · {}", timestamp_text(r.timestamp), config_summary(&r.config))).monospace().size(10.0).color(MUTED));
                         error_details(ui, &r.errors, r.error_count);
                         ui.add_space(8.0);
                         if ghost_button(ui, self.locale.text("Open results", "查看報告", "查看报告")).clicked() {
@@ -848,11 +767,7 @@ impl App {
 }
 
 fn draw_kpi_box(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: Color32) {
-    let f = egui::Frame::NONE
-        .fill(INPUT)
-        .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(CornerRadius::same(9))
-        .inner_margin(egui::Margin::same(9));
+    let f = egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(9)).inner_margin(egui::Margin::same(9));
     let inner = f.show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(label).size(8.5).strong().color(MUTED));

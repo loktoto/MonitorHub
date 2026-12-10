@@ -223,8 +223,7 @@ impl Nvml {
                 }
                 return None;
             };
-            let Some(device_get_handle) = lib.sym(b"nvmlDeviceGetHandleByIndex_v2\0").or_else(|| lib.sym(b"nvmlDeviceGetHandleByIndex\0"))
-            else {
+            let Some(device_get_handle) = lib.sym(b"nvmlDeviceGetHandleByIndex_v2\0").or_else(|| lib.sym(b"nvmlDeviceGetHandleByIndex\0")) else {
                 if let Some(f) = shutdown {
                     let _ = f();
                 }

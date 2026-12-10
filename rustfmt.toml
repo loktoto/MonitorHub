@@ -1,6 +1,6 @@
 # Wider line budget with packed small constructs: the UI/sensor code is
 # dominated by short builder chains that the default 100-column wrap splits
-# across many lines. 140 + Max heuristics keeps them readable while removing
+# across many lines. 160 + Max heuristics keeps them readable while removing
 # purely typographic line breaks (no semantic change; CI fmt check uses this).
-max_width = 140
+max_width = 160
 use_small_heuristics = "Max"

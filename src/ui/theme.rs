@@ -170,10 +170,7 @@ fn system_cjk_font() -> Option<std::sync::Arc<egui::FontData>> {
                 let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
                 ["msjh.ttc", "msyh.ttc", "meiryo.ttc", "malgun.ttf"].map(|file| directory.join(file)).into()
             }
-            "macos" => ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"]
-                .into_iter()
-                .map(PathBuf::from)
-                .collect(),
+            "macos" => ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"].into_iter().map(PathBuf::from).collect(),
             "linux" => [
                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
                 "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
@@ -378,12 +375,7 @@ pub fn paint_specular_rim(painter: &egui::Painter, rect: egui::Rect, radius: f32
     }
 }
 
-fn glass_card_with<R>(
-    frame: egui::Frame,
-    radius: f32,
-    ui: &mut egui::Ui,
-    add_contents: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::InnerResponse<R> {
+fn glass_card_with<R>(frame: egui::Frame, radius: f32, ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<R> {
     let inner = frame.show(ui, add_contents);
     if ui.is_rect_visible(inner.response.rect) {
         paint_specular_rim(ui.painter(), inner.response.rect, radius, SPECULAR);
@@ -404,13 +396,7 @@ pub fn compact_glass_card<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut e
 /// Split a headline reading (e.g. `"39%"`, `"45 °C"`, `"8.0 GB"`) into a single
 /// `LayoutJob` with a bold Display numeric stem and a refined unit suffix, while
 /// keeping `galley.job.text` intact for screen readers and unit tests.
-pub fn split_metric_galley(
-    ui: &egui::Ui,
-    text: &str,
-    main_size: f32,
-    main_color: Color32,
-    unit_color: Color32,
-) -> std::sync::Arc<egui::Galley> {
+pub fn split_metric_galley(ui: &egui::Ui, text: &str, main_size: f32, main_color: Color32, unit_color: Color32) -> std::sync::Arc<egui::Galley> {
     let split_at = text
         .char_indices()
         .find(|&(idx, ch)| idx > 0 && !ch.is_ascii_digit() && ch != '.' && ch != ',' && ch != '-' && ch != '+' && ch != '<')
@@ -420,27 +406,15 @@ pub fn split_metric_galley(
     match split_at {
         Some(idx) if text.as_bytes()[0].is_ascii_digit() || text.starts_with('<') => {
             let (num, unit) = text.split_at(idx);
-            job.append(
-                num,
-                0.0,
-                egui::TextFormat { font_id: egui::FontId::new(main_size, display_font()), color: main_color, ..Default::default() },
-            );
+            job.append(num, 0.0, egui::TextFormat { font_id: egui::FontId::new(main_size, display_font()), color: main_color, ..Default::default() });
             job.append(
                 unit,
                 0.0,
-                egui::TextFormat {
-                    font_id: egui::FontId::proportional((main_size * 0.50).clamp(11.0, 17.0)),
-                    color: unit_color,
-                    ..Default::default()
-                },
+                egui::TextFormat { font_id: egui::FontId::proportional((main_size * 0.50).clamp(11.0, 17.0)), color: unit_color, ..Default::default() },
             );
         }
         _ => {
-            job.append(
-                text,
-                0.0,
-                egui::TextFormat { font_id: egui::FontId::new(main_size, display_font()), color: main_color, ..Default::default() },
-            );
+            job.append(text, 0.0, egui::TextFormat { font_id: egui::FontId::new(main_size, display_font()), color: main_color, ..Default::default() });
         }
     }
     ui.fonts(|fonts| fonts.layout_job(job))
@@ -527,12 +501,7 @@ pub fn smart_color(smart: &str) -> Color32 {
     if lower.contains("warn") || lower.contains("caution") || lower.contains("degrad") {
         return AMBER;
     }
-    if lower.starts_with("verified")
-        || lower.starts_with("healthy")
-        || lower.starts_with("good")
-        || lower.starts_with("ok")
-        || lower.starts_with("passed")
-    {
+    if lower.starts_with("verified") || lower.starts_with("healthy") || lower.starts_with("good") || lower.starts_with("ok") || lower.starts_with("passed") {
         return GREEN;
     }
     AMBER
@@ -745,12 +714,7 @@ pub fn apply_dark_titlebar() {
                 );
                 // Windows COLORREF is 0x00BBGGRR.
                 let caption = u32::from_le_bytes([PANEL.r(), PANEL.g(), PANEL.b(), 0]);
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_CAPTION_COLOR,
-                    (&caption as *const Dword).cast::<c_void>(),
-                    std::mem::size_of::<Dword>() as Dword,
-                );
+                let _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, (&caption as *const Dword).cast::<c_void>(), std::mem::size_of::<Dword>() as Dword);
             }
         }
         1

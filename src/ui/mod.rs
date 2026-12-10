@@ -81,17 +81,9 @@ impl Workspace {
     pub fn pages(self) -> &'static [Page] {
         match self {
             Self::Monitor => &[Page::Overview, Page::Thermal],
-            Self::Hardware => &[
-                Page::Details,
-                Page::Cpu,
-                Page::Gpu,
-                Page::Memory,
-                Page::Storage,
-                Page::Motherboard,
-                Page::Network,
-                Page::Bluetooth,
-                Page::Drivers,
-            ],
+            Self::Hardware => {
+                &[Page::Details, Page::Cpu, Page::Gpu, Page::Memory, Page::Storage, Page::Motherboard, Page::Network, Page::Bluetooth, Page::Drivers]
+            }
             Self::Stress => &[Page::Tests],
             Self::Diagnostics => &[Page::Processes, Page::Frames, Page::Reports],
         }
@@ -146,15 +138,9 @@ impl Page {
     pub fn workspace(self) -> Workspace {
         match self {
             Self::Overview | Self::Thermal => Workspace::Monitor,
-            Self::Details
-            | Self::Cpu
-            | Self::Gpu
-            | Self::Memory
-            | Self::Storage
-            | Self::Motherboard
-            | Self::Drivers
-            | Self::Network
-            | Self::Bluetooth => Workspace::Hardware,
+            Self::Details | Self::Cpu | Self::Gpu | Self::Memory | Self::Storage | Self::Motherboard | Self::Drivers | Self::Network | Self::Bluetooth => {
+                Workspace::Hardware
+            }
             Self::Tests => Workspace::Stress,
             Self::Processes | Self::Frames | Self::Reports => Workspace::Diagnostics,
         }
@@ -311,11 +297,7 @@ impl Page {
             Self::Motherboard => (
                 locale.text("", "主機板與顯示器", "主板与显示器"),
                 locale.text("", "主機板", "主板"),
-                locale.text(
-                    "",
-                    "檢視主機板、晶片組、BIOS/UEFI、顯示器、音訊及感測器。",
-                    "查看主板、芯片组、BIOS/UEFI、显示器、音频及传感器。",
-                ),
+                locale.text("", "檢視主機板、晶片組、BIOS/UEFI、顯示器、音訊及感測器。", "查看主板、芯片组、BIOS/UEFI、显示器、音频及传感器。"),
             ),
             Self::Network => (
                 locale.text("", "網絡與 Wi-Fi", "网络与 Wi-Fi"),

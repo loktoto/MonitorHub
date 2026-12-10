@@ -36,17 +36,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
         let next_device = if !node.children.is_empty()
             && !matches!(
                 node.text.as_str(),
-                "Temperatures"
-                    | "Fans"
-                    | "Voltages"
-                    | "Powers"
-                    | "Clocks"
-                    | "Load"
-                    | "Controls"
-                    | "Data"
-                    | "Levels"
-                    | "Factors"
-                    | "Throughput"
+                "Temperatures" | "Fans" | "Voltages" | "Powers" | "Clocks" | "Load" | "Controls" | "Data" | "Levels" | "Factors" | "Throughput"
             )
             && !node.text.is_empty()
         {
@@ -172,9 +162,7 @@ pub(crate) fn is_cpu_core_channel(id: &str, label: &str) -> bool {
     }
     let label = label.strip_prefix("CPU ").unwrap_or(label);
     label == "Core"
-        || ["Core #", "P-Core #", "E-Core #", "Core "]
-            .iter()
-            .any(|prefix| label.strip_prefix(prefix).is_some_and(|tail| tail.parse::<u32>().is_ok()))
+        || ["Core #", "P-Core #", "E-Core #", "Core "].iter().any(|prefix| label.strip_prefix(prefix).is_some_and(|tail| tail.parse::<u32>().is_ok()))
 }
 
 #[cfg(target_os = "windows")]
@@ -382,10 +370,7 @@ mod tests {
             });
             let (status, readings) = Feed::new().sample(port);
             server.join().unwrap();
-            assert_eq!(
-                status,
-                if redirect { super::super::ExternalThermals::Unavailable } else { super::super::ExternalThermals::Connected }
-            );
+            assert_eq!(status, if redirect { super::super::ExternalThermals::Unavailable } else { super::super::ExternalThermals::Connected });
             assert_eq!(readings.len(), if redirect { 0 } else { 9 });
         }
     }

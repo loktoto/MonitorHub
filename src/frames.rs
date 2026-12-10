@@ -142,10 +142,7 @@ mod tests {
     use super::*;
     #[test]
     fn computes_display_intervals_and_excludes_missing_rows() {
-        let r = parse(
-            b"Application,ProcessID,SwapChainAddress,MsBetweenDisplayChange,MsCPUBusy\nGame,1,0x1,10,2\nGame,1,0x1,NA,5\nGame,1,0x1,20,4\n",
-        )
-        .unwrap();
+        let r = parse(b"Application,ProcessID,SwapChainAddress,MsBetweenDisplayChange,MsCPUBusy\nGame,1,0x1,10,2\nGame,1,0x1,NA,5\nGame,1,0x1,20,4\n").unwrap();
         assert_eq!(r.valid, 2);
         assert_eq!(r.skipped, 1);
         assert!((r.average_fps - 66.6667).abs() < 0.01);
@@ -205,9 +202,7 @@ mod tests {
 
     #[test]
     fn allows_distinct_timing_fields_and_repeated_unused_headers() {
-        let summary =
-            parse(b"Application,ProcessID,SwapChainAddress,DisplayedTime,MsBetweenDisplayChange,Unused,Unused\nGame,1,0x1,10,100,x,y\n")
-                .unwrap();
+        let summary = parse(b"Application,ProcessID,SwapChainAddress,DisplayedTime,MsBetweenDisplayChange,Unused,Unused\nGame,1,0x1,10,100,x,y\n").unwrap();
         assert_eq!(summary.column, "DisplayedTime");
         assert_eq!(summary.average_fps, 100.0);
     }

@@ -58,35 +58,22 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
         row("Socket", value(&cpu.socket)),
         row("Stepping", value(&cpu.stepping)),
         row("Reference clock (BCLK)", cpu.ext_clock_mhz.map(|m| format!("{m} MHz")).unwrap_or_else(|| "unavailable".into())),
-        row(
-            "Cores (physical / logical)",
-            format!("{} / {}", available(cpu.physical_cores.map(u64::from)), available(cpu.logical_cores.map(u64::from))),
-        ),
+        row("Cores (physical / logical)", format!("{} / {}", available(cpu.physical_cores.map(u64::from)), available(cpu.logical_cores.map(u64::from)))),
         row("Clock (base / max)", format!("{} / {} MHz", available(cpu.base_mhz), available(cpu.max_mhz))),
         row(
             "Cache L1I / L1D / L2 / L3",
-            [cpu.l1_instruction_bytes, cpu.l1_data_bytes, cpu.l2_bytes, cpu.l3_bytes]
-                .iter()
-                .map(|size| available(*size))
-                .collect::<Vec<_>>()
-                .join(" / "),
+            [cpu.l1_instruction_bytes, cpu.l1_data_bytes, cpu.l2_bytes, cpu.l3_bytes].iter().map(|size| available(*size)).collect::<Vec<_>>().join(" / "),
         ),
         row("Clock at collection", format!("{} MHz", available(cpu.current_mhz))),
         row("Instruction sets", value(&cpu.instructions)),
         row(
             "Virtualization (firmware)",
-            cpu.virtualization
-                .map(|enabled| if enabled { "enabled" } else { "not enabled" }.to_owned())
-                .unwrap_or_else(|| "unavailable".into()),
+            cpu.virtualization.map(|enabled| if enabled { "enabled" } else { "not enabled" }.to_owned()).unwrap_or_else(|| "unavailable".into()),
         ),
         row("Processor ID", if redact { "redacted".into() } else { value(&cpu.processor_id) }),
         row(
             "Live CPU load",
-            if snapshot.cores.is_empty() {
-                "unavailable".into()
-            } else {
-                format!("{:.0}% across {} logical cores", snapshot.cpu_usage, snapshot.cores.len())
-            },
+            if snapshot.cores.is_empty() { "unavailable".into() } else { format!("{:.0}% across {} logical cores", snapshot.cpu_usage, snapshot.cores.len()) },
         ),
     ];
     if let (Some(performance), Some(efficiency)) = (cpu.performance_cores, cpu.efficiency_cores) {
@@ -95,18 +82,8 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
 
     let mut memory = vec![
         row("Installed", format!("{} bytes", available(specs.memory.total_bytes))),
-        row(
-            "In use",
-            if snapshot.memory_total > 0 {
-                format!("{} / {} bytes", snapshot.memory_used, snapshot.memory_total)
-            } else {
-                "unavailable".into()
-            },
-        ),
-        row(
-            "Slots (used / total)",
-            format!("{} / {}", available(specs.memory.slots_used.map(u64::from)), available(specs.memory.slots_total.map(u64::from))),
-        ),
+        row("In use", if snapshot.memory_total > 0 { format!("{} / {} bytes", snapshot.memory_used, snapshot.memory_total) } else { "unavailable".into() }),
+        row("Slots (used / total)", format!("{} / {}", available(specs.memory.slots_used.map(u64::from)), available(specs.memory.slots_total.map(u64::from)))),
         row("Maximum capacity", format!("{} bytes", available(specs.memory.max_capacity_bytes))),
         row("Channel topology", value(&specs.memory.channel_mode)),
         row(
@@ -328,13 +305,7 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
     for disk in &snapshot.disks {
         storage.push(row(
             "Live volume",
-            format!(
-                "{} used / {} total bytes · read {} · written {}",
-                disk.total.saturating_sub(disk.available),
-                disk.total,
-                disk.read,
-                disk.written
-            ),
+            format!("{} used / {} total bytes · read {} · written {}", disk.total.saturating_sub(disk.available), disk.total, disk.read, disk.written),
         ));
     }
 
@@ -417,12 +388,7 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
     for network in &snapshot.networks {
         connectivity.push(row(
             "Interface",
-            format!(
-                "{} · received {} · sent {} bytes",
-                if redact { "redacted".into() } else { network.name.clone() },
-                network.received,
-                network.transmitted
-            ),
+            format!("{} · received {} · sent {} bytes", if redact { "redacted".into() } else { network.name.clone() }, network.received, network.transmitted),
         ));
     }
 
@@ -463,8 +429,7 @@ pub fn render(specs: &SystemSpecs, snapshot: &Snapshot, format: Format, redact: 
             map.insert("app_version".into(), serde_json::json!(env!("CARGO_PKG_VERSION")));
             map.insert("unix_time".into(), serde_json::json!(stamp));
             for (heading, rows) in &sections {
-                let values: serde_json::Map<String, serde_json::Value> =
-                    rows.iter().map(|item| (item.label.clone(), serde_json::json!(item.value))).collect();
+                let values: serde_json::Map<String, serde_json::Value> = rows.iter().map(|item| (item.label.clone(), serde_json::json!(item.value))).collect();
                 map.insert(heading.to_string(), serde_json::json!(values));
             }
             serde_json::to_vec_pretty(&serde_json::Value::Object(map)).unwrap_or_else(|_| b"{\"error\":\"serialisation failed\"}".to_vec())
@@ -509,11 +474,8 @@ mod tests {
 
     #[test]
     fn report_exports_specs_and_never_overwrites() {
-        let dir = std::env::temp_dir().join(format!(
-            "hub-system-report-{}-{}",
-            std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("hub-system-report-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir(&dir).unwrap();
         let mut specs = SystemSpecs::default();
         specs.cpu.name = "Test CPU".into();
@@ -555,11 +517,7 @@ mod tests {
     #[test]
     fn redaction_removes_identifiers() {
         let mut specs = SystemSpecs::default();
-        specs.volumes.push(crate::specs::VolumeHealth {
-            mount: "C:\\Users\\loktoto".into(),
-            smart: "Healthy".into(),
-            ..Default::default()
-        });
+        specs.volumes.push(crate::specs::VolumeHealth { mount: "C:\\Users\\loktoto".into(), smart: "Healthy".into(), ..Default::default() });
         specs.memory.modules.push(crate::specs::MemoryModule { serial: "ABCD-1234".into(), ..Default::default() });
         let text = String::from_utf8(render(&specs, &Snapshot::default(), Format::Text, true)).unwrap();
         assert!(!text.contains("ABCD-1234"));

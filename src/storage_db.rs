@@ -220,13 +220,7 @@ pub fn infer_chipset(board_model: &str) -> String {
 }
 
 /// Compact constructor for catalog entries in `lookup_storage`.
-fn m(
-    brand: &'static str,
-    nand_type: &'static str,
-    controller: &'static str,
-    dram_cache: &'static str,
-    form_factor: &'static str,
-) -> StorageCatalogMatch {
+fn m(brand: &'static str, nand_type: &'static str, controller: &'static str, dram_cache: &'static str, form_factor: &'static str) -> StorageCatalogMatch {
     StorageCatalogMatch { brand, nand_type, controller, dram_cache, form_factor }
 }
 
@@ -365,12 +359,7 @@ pub fn identify_storage_brand(model_upper: &str, vendor_upper: &str) -> &'static
         if text.contains("MICRON") || text.starts_with("MTFD") {
             return "Micron";
         }
-        if text.contains("ADATA")
-            || text.contains("XPG")
-            || text.starts_with("SX8200")
-            || text.starts_with("SU800")
-            || text.starts_with("SU650")
-        {
+        if text.contains("ADATA") || text.contains("XPG") || text.starts_with("SX8200") || text.starts_with("SU800") || text.starts_with("SU650") {
             return "ADATA / XPG";
         }
         if text.contains("WESTERN DIGITAL")
@@ -403,23 +392,13 @@ pub fn identify_storage_brand(model_upper: &str, vendor_upper: &str) -> &'static
         if text.contains("INTEL") || text.starts_with("SSDP") || text.starts_with("SSDSC") {
             return "Intel";
         }
-        if text.contains("KINGSTON")
-            || text.starts_with("SA400")
-            || text.starts_with("SKC")
-            || text.starts_with("SNV")
-            || text.starts_with("SFYR")
-        {
+        if text.contains("KINGSTON") || text.starts_with("SA400") || text.starts_with("SKC") || text.starts_with("SNV") || text.starts_with("SFYR") {
             return "Kingston";
         }
         if text.contains("KIOXIA") || text.starts_with("KBG") || text.starts_with("KXG") {
             return "Kioxia";
         }
-        if text.contains("TOSHIBA")
-            || text.starts_with("THNS")
-            || text.starts_with("DT01")
-            || text.starts_with("HDWD")
-            || text.starts_with("MG0")
-        {
+        if text.contains("TOSHIBA") || text.starts_with("THNS") || text.starts_with("DT01") || text.starts_with("HDWD") || text.starts_with("MG0") {
             return "Toshiba";
         }
         if text.contains("SEAGATE")

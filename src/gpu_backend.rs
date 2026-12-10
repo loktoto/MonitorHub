@@ -125,11 +125,9 @@ mod platform {
         data4: [u8; 8],
     }
 
-    const IID_IDXGI_FACTORY1: Guid =
-        Guid { data1: 0x770a_ae78, data2: 0xf26f, data3: 0x4dba, data4: [0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87] };
+    const IID_IDXGI_FACTORY1: Guid = Guid { data1: 0x770a_ae78, data2: 0xf26f, data3: 0x4dba, data4: [0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87] };
 
-    const IID_IDXGI_DEVICE: Guid =
-        Guid { data1: 0x54ec_77fa, data2: 0x1377, data3: 0x44e6, data4: [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c] };
+    const IID_IDXGI_DEVICE: Guid = Guid { data1: 0x54ec_77fa, data2: 0x1377, data3: 0x44e6, data4: [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c] };
 
     const DXGI_ADAPTER_FLAG_SOFTWARE: u32 = 2;
     const DXGI_ERROR_NOT_FOUND: i32 = 0x887A_0002u32 as i32;
@@ -270,18 +268,8 @@ mod platform {
     }
 
     type FnCreateDxgiFactory1 = unsafe extern "system" fn(*const Guid, *mut *mut c_void) -> i32;
-    type FnD3d11CreateDevice = unsafe extern "system" fn(
-        *mut c_void,
-        u32,
-        *mut c_void,
-        u32,
-        *const u32,
-        u32,
-        u32,
-        *mut *mut c_void,
-        *mut u32,
-        *mut *mut c_void,
-    ) -> i32;
+    type FnD3d11CreateDevice =
+        unsafe extern "system" fn(*mut c_void, u32, *mut c_void, u32, *const u32, u32, u32, *mut *mut c_void, *mut u32, *mut *mut c_void) -> i32;
     type FnD3dCompile = unsafe extern "system" fn(
         *const c_void,
         usize,
@@ -337,8 +325,7 @@ mod platform {
                 let adapter = ComPtr(adapter_ptr);
                 let mut desc: DxgiAdapterDesc1 = unsafe { std::mem::zeroed() };
                 let hr_desc = unsafe {
-                    let get_desc1: extern "system" fn(*mut c_void, *mut DxgiAdapterDesc1) -> i32 =
-                        std::mem::transmute(adapter.vtable_fn(10));
+                    let get_desc1: extern "system" fn(*mut c_void, *mut DxgiAdapterDesc1) -> i32 = std::mem::transmute(adapter.vtable_fn(10));
                     get_desc1(adapter.as_ptr(), &mut desc)
                 };
                 if hr_desc >= 0 {
@@ -587,12 +574,8 @@ void main(uint3 id : SV_DispatchThreadID) {
         let create_buffer = |desc: &D3d11BufferDesc, init: Option<&D3d11SubresourceData>| -> Result<ComPtr, ComputeError> {
             let mut buf_ptr: *mut c_void = std::ptr::null_mut();
             let hr = unsafe {
-                let create_fn: extern "system" fn(
-                    *mut c_void,
-                    *const D3d11BufferDesc,
-                    *const D3d11SubresourceData,
-                    *mut *mut c_void,
-                ) -> i32 = std::mem::transmute(device.vtable_fn(3));
+                let create_fn: extern "system" fn(*mut c_void, *const D3d11BufferDesc, *const D3d11SubresourceData, *mut *mut c_void) -> i32 =
+                    std::mem::transmute(device.vtable_fn(3));
                 create_fn(device.as_ptr(), desc, init.map_or(std::ptr::null(), |d| d as *const _), &mut buf_ptr)
             };
             if hr < 0 || buf_ptr.is_null() {
@@ -660,8 +643,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 
         // Bind compute shader, constant buffer, and UAV once.
         unsafe {
-            let cs_set_shader: extern "system" fn(*mut c_void, *mut c_void, *const *mut c_void, u32) =
-                std::mem::transmute(ctx.vtable_fn(69));
+            let cs_set_shader: extern "system" fn(*mut c_void, *mut c_void, *const *mut c_void, u32) = std::mem::transmute(ctx.vtable_fn(69));
             cs_set_shader(ctx.as_ptr(), cs.as_ptr(), std::ptr::null(), 0);
 
             let cb_arr = [const_buf.as_ptr()];
@@ -669,8 +651,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             cs_set_cb(ctx.as_ptr(), 0, 1, cb_arr.as_ptr());
 
             let uav_arr = [uav.as_ptr()];
-            let cs_set_uav: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void, *const u32) =
-                std::mem::transmute(ctx.vtable_fn(68));
+            let cs_set_uav: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void, *const u32) = std::mem::transmute(ctx.vtable_fn(68));
             cs_set_uav(ctx.as_ptr(), 0, 1, uav_arr.as_ptr(), std::ptr::null());
         }
 
@@ -704,9 +685,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                     break;
                 }
                 if hr != DXGI_ERROR_WAS_STILL_DRAWING {
-                    return Err(ComputeError::Failed(format!(
-                        "GPU readback failed (HRESULT {hr:#010x}) after {rounds} verified dispatches"
-                    )));
+                    return Err(ComputeError::Failed(format!("GPU readback failed (HRESULT {hr:#010x}) after {rounds} verified dispatches")));
                 }
                 if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
                     on_progress(rounds, error_count, intensity_label);
@@ -779,10 +758,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                     info.name, info.backend, intensity_label
                 )
             } else {
-                format!(
-                    "{rounds} verified compute dispatches on {} ({}) with {}; no mismatches detected",
-                    info.name, info.backend, intensity_label
-                )
+                format!("{rounds} verified compute dispatches on {} ({}) with {}; no mismatches detected", info.name, info.backend, intensity_label)
             },
             mismatch: first_mismatch,
             error_count,
@@ -853,9 +829,7 @@ mod platform {
     pub fn discover_adapters() -> Vec<crate::telemetry::Adapter> {
         std::panic::catch_unwind(|| {
             let preferred = preferred_backends();
-            let enumerate = |backend| {
-                wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: backend, ..Default::default() }).enumerate_adapters(backend)
-            };
+            let enumerate = |backend| wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: backend, ..Default::default() }).enumerate_adapters(backend);
             let mut found = enumerate(preferred);
             if wgpu::Instance::enabled_backend_features().contains(wgpu::Backends::GL)
                 && found.iter().all(|a| a.get_info().device_type == wgpu::DeviceType::Cpu)
@@ -924,10 +898,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
 }}
 "#
         );
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("verified compute"),
-            source: wgpu::ShaderSource::Wgsl(shader_source.into()),
-        });
+        let shader = device
+            .create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("verified compute"), source: wgpu::ShaderSource::Wgsl(shader_source.into()) });
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("verified compute"),
             layout: None,
@@ -1063,10 +1035,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
                     info.name, info.backend, intensity_label
                 )
             } else {
-                format!(
-                    "{rounds} verified compute dispatches on {} ({:?}) with {}; no mismatches detected",
-                    info.name, info.backend, intensity_label
-                )
+                format!("{rounds} verified compute dispatches on {} ({:?}) with {}; no mismatches detected", info.name, info.backend, intensity_label)
             },
             mismatch: first_mismatch,
             error_count,

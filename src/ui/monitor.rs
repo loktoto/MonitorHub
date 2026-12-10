@@ -151,9 +151,7 @@ impl Vital<'_> {
         let chart = self.page != Page::Gpu;
         let height = if dense { 74.0 } else { 126.0 };
         let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), egui::Sense::click());
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{} {}. {}", self.label, self.value, self.detail))
-        });
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{} {}. {}", self.label, self.value, self.detail)));
         if ui.is_rect_visible(rect) {
             let p = ui.painter_at(rect);
             let active = response.hovered() || response.has_focus();
@@ -194,10 +192,7 @@ impl Vital<'_> {
             p.line_segment([arrow, arrow + egui::vec2(-3.0, 3.0)], stroke);
             if let Some(badge) = self.badge.filter(|b| !b.is_empty() && *b != "—") {
                 let bg_galley = p.layout_no_wrap(badge.to_owned(), egui::FontId::monospace(8.5), self.color);
-                let br = egui::Rect::from_min_size(
-                    egui::pos2(arrow.x - bg_galley.size().x - 16.0, top - 7.5),
-                    egui::vec2(bg_galley.size().x + 8.0, 15.0),
-                );
+                let br = egui::Rect::from_min_size(egui::pos2(arrow.x - bg_galley.size().x - 16.0, top - 7.5), egui::vec2(bg_galley.size().x + 8.0, 15.0));
                 if br.left() > left + 70.0 {
                     p.rect_filled(br, 4.0, INPUT);
                     p.rect_stroke(br, 4.0, egui::Stroke::new(1.0_f32, tint_alpha(self.color, 80)), egui::StrokeKind::Inside);
@@ -275,12 +270,8 @@ impl App {
                     ui.spinner();
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new(self.locale.text(
-                            "Collecting initial hardware readings…",
-                            "正在收集初始硬件讀數…",
-                            "正在收集初始硬件读数…",
-                        ))
-                        .color(TEXT_DIM),
+                        RichText::new(self.locale.text("Collecting initial hardware readings…", "正在收集初始硬件讀數…", "正在收集初始硬件读数…"))
+                            .color(TEXT_DIM),
                     );
                 });
                 ui.label(
@@ -370,8 +361,7 @@ impl App {
             .and_then(|m| m.configured_mhz.or(m.speed_mhz))
             .map(|spd| format!(" · {spd} MT/s"))
             .unwrap_or_default();
-        let mem_sub =
-            if s.memory_total > 0 { format!("{:.1}/{:.1} GiB{mem_speed}", gib(s.memory_used), gib(s.memory_total)) } else { unavailable() };
+        let mem_sub = if s.memory_total > 0 { format!("{:.1}/{:.1} GiB{mem_speed}", gib(s.memory_used), gib(s.memory_total)) } else { unavailable() };
 
         let primary_gpu = s.gpu_telemetry.iter().find(|g| !g.software);
         let gpu_name = primary_gpu
@@ -445,12 +435,7 @@ impl App {
                 color: gpu_temp.map(|t| if t < 75.0 { CYAN } else { temperature_color(t) }).unwrap_or(CYAN),
             },
             Vital {
-                page: Page::Memory,
-                label: self.locale.text("MEMORY", "記憶體", "内存"),
-                value: &mem_pct,
-                detail: &mem_sub,
-                badge: None,
-                color: VIOLET,
+                page: Page::Memory, label: self.locale.text("MEMORY", "記憶體", "内存"), value: &mem_pct, detail: &mem_sub, badge: None, color: VIOLET
             },
             Vital {
                 page: Page::Thermal,
@@ -488,13 +473,8 @@ impl App {
 
         let busiest_disk = s.disks.iter().filter(|disk| disk.total > 0).max_by(|a, b| volume_fraction(a).total_cmp(&volume_fraction(b)));
         let disk_frac = busiest_disk.map(volume_fraction);
-        let hottest_drive_temp = s
-            .drive_health
-            .iter()
-            .filter_map(|d| d.temperature_c)
-            .max_by(f32::total_cmp)
-            .map(|c| format!(" · {c:.0} °C"))
-            .unwrap_or_default();
+        let hottest_drive_temp =
+            s.drive_health.iter().filter_map(|d| d.temperature_c).max_by(f32::total_cmp).map(|c| format!(" · {c:.0} °C")).unwrap_or_default();
         let disk_str = busiest_disk
             .map(|d| {
                 format!(
@@ -513,12 +493,7 @@ impl App {
             .filter(|interval| interval.is_finite() && *interval > 0.0)
             .zip(s.networks.iter().max_by_key(|n| n.received.saturating_add(n.transmitted)))
             .map(|(interval, link)| {
-                format!(
-                    "{} · {} RX / {} TX",
-                    truncate(&link.name, 12),
-                    transfer_rate(link.received, interval),
-                    transfer_rate(link.transmitted, interval)
-                )
+                format!("{} · {} RX / {} TX", truncate(&link.name, 12), transfer_rate(link.received, interval), transfer_rate(link.transmitted, interval))
             })
             .unwrap_or_else(unavailable);
 
@@ -585,9 +560,7 @@ impl App {
             compact_glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(self.locale.text("TEMPERATURE SENSORS", "溫度感測器", "温度传感器")).size(9.5).strong().color(MUTED),
-                    );
+                    ui.label(RichText::new(self.locale.text("TEMPERATURE SENSORS", "溫度感測器", "温度传感器")).size(9.5).strong().color(MUTED));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ghost_button(ui, self.locale.text("View all", "查看全部", "查看全部")).clicked() {
                             self.page = Page::Thermal;
@@ -597,16 +570,11 @@ impl App {
                 if temperatures.is_empty() {
                     empty_note(
                         ui,
-                        self.locale.text(
-                            "No temperature channels are available.",
-                            "目前沒有可用的溫度感測器通道。",
-                            "当前没有可用的温度传感器通道。",
-                        ),
+                        self.locale.text("No temperature channels are available.", "目前沒有可用的溫度感測器通道。", "当前没有可用的温度传感器通道。"),
                     );
                 } else {
                     let rows: Vec<_> = temperatures.into_iter().take(6).map(RowView::from).collect();
-                    let selection =
-                        sensor_table(ui, "overview-glance-temps", "", &rows, Some(&self.selected_temp_key), &self.pinned_sensors, true);
+                    let selection = sensor_table(ui, "overview-glance-temps", "", &rows, Some(&self.selected_temp_key), &self.pinned_sensors, true);
                     if let Some(key) = selection.clicked_key {
                         self.selected_temp_key = key;
                         self.focus_temperature_chart = true;
@@ -620,12 +588,7 @@ impl App {
             ui.add_space(6.0);
             self.liquid_cores_card(ui, s, specs, true);
             ui.add_space(6.0);
-            egui::CollapsingHeader::new(self.locale.text(
-                "All sensors, charts & drives",
-                "全部感測器、圖表與磁碟",
-                "全部传感器、图表与磁盘",
-            ))
-            .show(ui, |ui| {
+            egui::CollapsingHeader::new(self.locale.text("All sensors, charts & drives", "全部感測器、圖表與磁碟", "全部传感器、图表与磁盘")).show(ui, |ui| {
                 self.sensor_tree_card(ui, s, specs, true);
                 ui.add_space(6.0);
                 if !self.selected_temp_key.is_empty() {
@@ -682,15 +645,7 @@ impl App {
 
         if !volts.is_empty() {
             spacer(ui, &mut shown);
-            sensor_table(
-                ui,
-                &format!("{id_prefix}-volts"),
-                self.locale.text("Voltages", "電壓", "电压"),
-                &volts,
-                None,
-                &self.pinned_sensors,
-                dense,
-            );
+            sensor_table(ui, &format!("{id_prefix}-volts"), self.locale.text("Voltages", "電壓", "电压"), &volts, None, &self.pinned_sensors, dense);
         }
         if !temp_rows.is_empty() {
             spacer(ui, &mut shown);
@@ -718,15 +673,8 @@ impl App {
         }
         if !fan_rows.is_empty() {
             spacer(ui, &mut shown);
-            let out = sensor_table(
-                ui,
-                &format!("{id_prefix}-fans"),
-                self.locale.text("Fans", "風扇轉速", "风扇转速"),
-                fan_rows,
-                None,
-                &self.pinned_sensors,
-                dense,
-            );
+            let out =
+                sensor_table(ui, &format!("{id_prefix}-fans"), self.locale.text("Fans", "風扇轉速", "风扇转速"), fan_rows, None, &self.pinned_sensors, dense);
             if let Some(pin_key) = out.toggled_pin {
                 self.toggle_pin_sensor(&pin_key);
             }
@@ -745,39 +693,15 @@ impl App {
         }
         if !powers.is_empty() {
             spacer(ui, &mut shown);
-            sensor_table(
-                ui,
-                &format!("{id_prefix}-powers"),
-                self.locale.text("Powers", "功耗", "功耗"),
-                &powers,
-                None,
-                &self.pinned_sensors,
-                dense,
-            );
+            sensor_table(ui, &format!("{id_prefix}-powers"), self.locale.text("Powers", "功耗", "功耗"), &powers, None, &self.pinned_sensors, dense);
         }
         if !clocks.is_empty() {
             spacer(ui, &mut shown);
-            sensor_table(
-                ui,
-                &format!("{id_prefix}-clocks"),
-                self.locale.text("Clocks", "時脈", "频率"),
-                &clocks,
-                None,
-                &self.pinned_sensors,
-                dense,
-            );
+            sensor_table(ui, &format!("{id_prefix}-clocks"), self.locale.text("Clocks", "時脈", "频率"), &clocks, None, &self.pinned_sensors, dense);
         }
         if !utils.is_empty() {
             spacer(ui, &mut shown);
-            sensor_table(
-                ui,
-                &format!("{id_prefix}-util"),
-                self.locale.text("Utilization", "使用率", "使用率"),
-                &utils,
-                None,
-                &self.pinned_sensors,
-                dense,
-            );
+            sensor_table(ui, &format!("{id_prefix}-util"), self.locale.text("Utilization", "使用率", "使用率"), &utils, None, &self.pinned_sensors, dense);
         }
         if !limits.is_empty() {
             spacer(ui, &mut shown);
@@ -793,15 +717,7 @@ impl App {
         }
         if !other.is_empty() {
             spacer(ui, &mut shown);
-            sensor_table(
-                ui,
-                &format!("{id_prefix}-other"),
-                self.locale.text("Metrics", "其他指標", "其他指标"),
-                &other,
-                None,
-                &self.pinned_sensors,
-                dense,
-            );
+            sensor_table(ui, &format!("{id_prefix}-other"), self.locale.text("Metrics", "其他指標", "其他指标"), &other, None, &self.pinned_sensors, dense);
         }
     }
 
@@ -840,11 +756,7 @@ impl App {
                             .size(10.5)
                             .color(TEXT_DIM),
                         );
-                        if ghost_button(
-                            ui,
-                            self.locale.text("Unlock Ring-0 Sensors (Admin)", "以管理員開啟完整感測器", "以管理员开启完整传感器"),
-                        )
-                        .clicked()
+                        if ghost_button(ui, self.locale.text("Unlock Ring-0 Sensors (Admin)", "以管理員開啟完整感測器", "以管理员开启完整传感器")).clicked()
                         {
                             match monitor_hub::sensors::pawnio::relaunch_elevated() {
                                 Ok(()) => {
@@ -920,21 +832,11 @@ impl App {
             .map(RowView::from)
             .collect();
 
-        let fan_rows: Vec<RowView<'_>> = s
-            .fans
-            .iter()
-            .filter(|f| f.domain == domain)
-            .filter(|f| matches(&f.label, &f.key, f.source, &f.device))
-            .map(RowView::from)
-            .collect();
+        let fan_rows: Vec<RowView<'_>> =
+            s.fans.iter().filter(|f| f.domain == domain).filter(|f| matches(&f.label, &f.key, f.source, &f.device)).map(RowView::from).collect();
 
-        let mut metric_rows: Vec<RowView<'_>> = s
-            .metrics
-            .iter()
-            .filter(|m| m.domain == domain)
-            .filter(|m| matches(&m.label, &m.key, m.source, &m.device))
-            .map(RowView::from)
-            .collect();
+        let mut metric_rows: Vec<RowView<'_>> =
+            s.metrics.iter().filter(|m| m.domain == domain).filter(|m| matches(&m.label, &m.key, m.source, &m.device)).map(RowView::from).collect();
 
         if include_utilization && domain == HardwareDomain::Cpu {
             let cpu_load_row = RowView {
@@ -992,10 +894,7 @@ impl App {
                 if let Some(target_page) = domain_page(domain) {
                     if self.page != target_page {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .link(RichText::new(format!("{} >", target_page.localized(self.locale).nav_label)).size(10.0).color(color))
-                                .clicked()
-                            {
+                            if ui.link(RichText::new(format!("{} >", target_page.localized(self.locale).nav_label)).size(10.0).color(color)).clicked() {
                                 self.page = target_page;
                             }
                         });
@@ -1003,15 +902,7 @@ impl App {
                 }
             });
 
-            self.render_categorized_sensor_tables(
-                ui,
-                &format!("{id_prefix}-{domain:?}"),
-                &temp_rows,
-                &fan_rows,
-                &metric_rows,
-                dense,
-                jump_to_thermal_on_click,
-            );
+            self.render_categorized_sensor_tables(ui, &format!("{id_prefix}-{domain:?}"), &temp_rows, &fan_rows, &metric_rows, dense, jump_to_thermal_on_click);
         });
         ui.add_space(6.0);
         true
@@ -1027,11 +918,7 @@ impl App {
                 section_title(
                     ui,
                     self.locale.text("Sensor readings", "感測器讀數", "传感器读数"),
-                    show_subtitle.then_some(self.locale.text(
-                        "Grouped by hardware · select to plot",
-                        "依硬件分組 · 點擊繪製曲線",
-                        "按硬件分组 · 点击绘制曲线",
-                    )),
+                    show_subtitle.then_some(self.locale.text("Grouped by hardware · select to plot", "依硬件分組 · 點擊繪製曲線", "按硬件分组 · 点击绘制曲线")),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ghost_button(ui, self.locale.text("Reset statistics", "重設統計", "重置统计")).clicked() {
@@ -1068,8 +955,7 @@ impl App {
                 self.locale.text("Metrics", "指標", "指标"),
                 s.metrics.len()
             );
-            if collapsible_header(ui, self.locale.text("Hardware Sensors", "硬件感測器", "硬件传感器"), Some(&hint), open, |_| {})
-            {
+            if collapsible_header(ui, self.locale.text("Hardware Sensors", "硬件感測器", "硬件传感器"), Some(&hint), open, |_| {}) {
                 open = !open;
                 self.overview.sensors = open;
             }
@@ -1077,14 +963,10 @@ impl App {
                 ui.add_space(4.0);
                 let mut rendered_any = false;
                 for domain in HardwareDomain::ALL {
-                    rendered_any |=
-                        self.render_domain_sensors(ui, "overview-tree", domain, s, specs, &query, true, true, self.pro_density, false);
+                    rendered_any |= self.render_domain_sensors(ui, "overview-tree", domain, s, specs, &query, true, true, self.pro_density, false);
                 }
                 if !rendered_any {
-                    empty_note(
-                        ui,
-                        if query.is_empty() { sensor_unavailable_note() } else { "No hardware sensor matches the current filter." },
-                    );
+                    empty_note(ui, if query.is_empty() { sensor_unavailable_note() } else { "No hardware sensor matches the current filter." });
                 }
             }
 
@@ -1092,8 +974,7 @@ impl App {
             ui.add_space(4.0);
             let mut g_open = self.overview.graphics;
             let g_hint = s.gpus.len().to_string();
-            if collapsible_header(ui, self.locale.text("Graphics Adapters", "顯示卡裝置", "显卡设备"), Some(&g_hint), g_open, |_| {})
-            {
+            if collapsible_header(ui, self.locale.text("Graphics Adapters", "顯示卡裝置", "显卡设备"), Some(&g_hint), g_open, |_| {}) {
                 g_open = !g_open;
                 self.overview.graphics = g_open;
             }
@@ -1127,19 +1008,11 @@ impl App {
                 _ => format!("{} logical threads", s.cores.len()),
             };
             let mut open = self.overview.cores;
-            if collapsible_header(
-                ui,
-                self.locale.text("CPU Thread Activity", "CPU 執行緒動態", "CPU 线程活动"),
-                Some(&hint),
-                open,
-                |ui| {
-                    if !s.cores.is_empty() {
-                        ui.label(
-                            RichText::new(format!("{:.0}% avg", s.cpu_usage)).monospace().size(10.5).color(load_color(s.cpu_usage / 100.0)),
-                        );
-                    }
-                },
-            ) {
+            if collapsible_header(ui, self.locale.text("CPU Thread Activity", "CPU 執行緒動態", "CPU 线程活动"), Some(&hint), open, |ui| {
+                if !s.cores.is_empty() {
+                    ui.label(RichText::new(format!("{:.0}% avg", s.cpu_usage)).monospace().size(10.5).color(load_color(s.cpu_usage / 100.0)));
+                }
+            }) {
                 open = !open;
                 self.overview.cores = open;
             }
@@ -1168,9 +1041,7 @@ impl App {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(t) = live_temp {
                         if let Some(c) = t.celsius {
-                            ui.label(
-                                RichText::new(format!("{c:.1} °C")).family(display_font()).size(17.5).strong().color(temperature_color(c)),
-                            );
+                            ui.label(RichText::new(format!("{c:.1} °C")).family(display_font()).size(17.5).strong().color(temperature_color(c)));
                         }
                     }
                 });
@@ -1185,9 +1056,7 @@ impl App {
                     mono_badge(ui, t.source, CYAN);
                     mono_badge(ui, &t.key, MUTED);
                     if let Some((lo, hi, mean)) = stats {
-                        ui.label(
-                            RichText::new(format!("Min {lo:.0}° · Avg {mean:.0}° · Max {hi:.0}°")).monospace().size(10.0).color(TEXT_DIM),
-                        );
+                        ui.label(RichText::new(format!("Min {lo:.0}° · Avg {mean:.0}° · Max {hi:.0}°")).monospace().size(10.0).color(TEXT_DIM));
                     }
                 });
                 ui.add_space(6.0);
@@ -1237,19 +1106,13 @@ impl App {
             let count = self.history.len();
             let hint = if count == 1 { "1 sample".into() } else { format!("{count} samples") };
             let show_hint = !compact && ui.available_width() >= 420.0;
-            if collapsible_header(
-                ui,
-                self.locale.text("Recent activity", "即時趨勢", "实时趋势"),
-                show_hint.then_some(hint.as_str()),
-                open,
-                |ui| {
-                    if ghost_button(ui, self.locale.text("Reset", "重設", "重置")).clicked() {
-                        self.history.clear();
-                    }
-                    legend_dot(ui, "RAM", VIOLET);
-                    legend_dot(ui, "CPU", ACCENT);
-                },
-            ) {
+            if collapsible_header(ui, self.locale.text("Recent activity", "即時趨勢", "实时趋势"), show_hint.then_some(hint.as_str()), open, |ui| {
+                if ghost_button(ui, self.locale.text("Reset", "重設", "重置")).clicked() {
+                    self.history.clear();
+                }
+                legend_dot(ui, "RAM", VIOLET);
+                legend_dot(ui, "CPU", ACCENT);
+            }) {
                 open = !open;
                 self.overview.activity = open;
             }
@@ -1282,8 +1145,7 @@ impl App {
             ui.set_width(ui.available_width());
             let mut open = self.overview.storage;
             let hint = format!("{} {}", s.disks.len(), self.locale.text("volume(s)", "個磁碟區", "个卷"));
-            if collapsible_header(ui, self.locale.text("Storage Snapshot", "儲存空間概覽", "存储空间概览"), Some(&hint), open, |_| {})
-            {
+            if collapsible_header(ui, self.locale.text("Storage Snapshot", "儲存空間概覽", "存储空间概览"), Some(&hint), open, |_| {}) {
                 open = !open;
                 self.overview.storage = open;
             }
@@ -1299,10 +1161,7 @@ impl App {
                     let drive_temp = health.and_then(|h| {
                         s.drive_health
                             .iter()
-                            .find(|dh| {
-                                !h.drive_model.is_empty()
-                                    && (dh.model.eq_ignore_ascii_case(&h.drive_model) || h.drive_model.contains(&dh.model))
-                            })
+                            .find(|dh| !h.drive_model.is_empty() && (dh.model.eq_ignore_ascii_case(&h.drive_model) || h.drive_model.contains(&dh.model)))
                             .and_then(|dh| dh.temperature_c)
                     });
                     ui.horizontal_wrapped(|ui| {
@@ -1329,16 +1188,10 @@ impl App {
                     });
                     bar(ui, &format!("disk-{}", d.mount), fraction, if fraction > 0.9 { AMBER } else { ACCENT }, 5.0);
                     ui.label(
-                        RichText::new(format!(
-                            "{:.1} GiB free of {:.1} GiB · R {} / W {}",
-                            gib(d.available),
-                            gib(d.total),
-                            bytes(d.read),
-                            bytes(d.written)
-                        ))
-                        .monospace()
-                        .size(10.0)
-                        .color(MUTED),
+                        RichText::new(format!("{:.1} GiB free of {:.1} GiB · R {} / W {}", gib(d.available), gib(d.total), bytes(d.read), bytes(d.written)))
+                            .monospace()
+                            .size(10.0)
+                            .color(MUTED),
                     );
                     ui.add_space(6.0);
                 }
@@ -1366,12 +1219,7 @@ impl App {
                 let finishing = self.recorder.as_ref().is_some_and(|r| !r.active() && !r.status().closed);
                 ui.horizontal_wrapped(|ui| {
                     text_field_enabled(ui, !active && !finishing, &mut self.log_path, "New session CSV path", 280.0);
-                    if ui
-                        .add_enabled(
-                            !active && !finishing,
-                            egui::Button::new(self.locale.text("Record CSV", "開始記錄 CSV", "开始记录 CSV")),
-                        )
-                        .clicked()
+                    if ui.add_enabled(!active && !finishing, egui::Button::new(self.locale.text("Record CSV", "開始記錄 CSV", "开始记录 CSV"))).clicked()
                     {
                         match Recorder::start(std::path::Path::new(&self.log_path)) {
                             Ok(recorder) => {
@@ -1382,8 +1230,7 @@ impl App {
                             Err(error) => self.message = format!("Recording failed: {error}"),
                         }
                     }
-                    if active && danger_button(ui, self.locale.text("Stop recording", "停止記錄", "停止记录"), false, 26.0).clicked()
-                    {
+                    if active && danger_button(ui, self.locale.text("Stop recording", "停止記錄", "停止记录"), false, 26.0).clicked() {
                         if let Some(r) = &mut self.recorder {
                             r.stop();
                             self.message = "Stopping CSV recording…".into();
@@ -1415,8 +1262,7 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
                     text_field(ui, &mut self.history_path, "60-sample history CSV", 280.0);
-                    if ghost_button(ui, self.locale.text("Export 60-sample CSV", "匯出 60 筆歷史 CSV", "导出 60 条历史 CSV")).clicked()
-                    {
+                    if ghost_button(ui, self.locale.text("Export 60-sample CSV", "匯出 60 筆歷史 CSV", "导出 60 条历史 CSV")).clicked() {
                         self.message = match history::export_csv(std::path::Path::new(&self.history_path), &self.history, self.started) {
                             Ok(()) => format!("Saved {}", self.history_path),
                             Err(e) => format!("Export failed: {e}"),
@@ -1453,11 +1299,9 @@ impl App {
                 });
                 if self.hwinfo_gadget_enabled && snapshot.hwinfo_thermals != ExternalThermals::Connected {
                     ui.label(
-                        RichText::new(
-                            "Reads CPU core, die, fan, and motherboard channels published to local shared memory or sensor registry.",
-                        )
-                        .size(10.5)
-                        .color(MUTED),
+                        RichText::new("Reads CPU core, die, fan, and motherboard channels published to local shared memory or sensor registry.")
+                            .size(10.5)
+                            .color(MUTED),
                     );
                 }
                 ui.horizontal_wrapped(|ui| {
@@ -1474,12 +1318,9 @@ impl App {
                 });
                 if self.libre_monitor_enabled && snapshot.external_thermals != ExternalThermals::Connected {
                     ui.label(
-                        RichText::new(format!(
-                            "Polls a local hardware sensor HTTP JSON endpoint on 127.0.0.1:{}.",
-                            self.libre_monitor_port,
-                        ))
-                        .size(10.5)
-                        .color(MUTED),
+                        RichText::new(format!("Polls a local hardware sensor HTTP JSON endpoint on 127.0.0.1:{}.", self.libre_monitor_port,))
+                            .size(10.5)
+                            .color(MUTED),
                     );
                 }
             }
@@ -1496,11 +1337,7 @@ impl App {
                 return;
             }
             let sampled = snapshot.temperatures.iter().filter(|sensor| sensor.cpu_core && sensor.celsius.is_some()).count();
-            ui.label(
-                RichText::new(format!("{sampled} of {count} CPU thermal channels reporting · session statistics"))
-                    .size(10.5)
-                    .color(TEXT_DIM),
-            );
+            ui.label(RichText::new(format!("{sampled} of {count} CPU thermal channels reporting · session statistics")).size(10.5).color(TEXT_DIM));
             text_field(ui, &mut self.core_sensor_filter, "Filter by core name or sensor key…", f32::INFINITY);
             let query = self.core_sensor_filter.trim().to_ascii_lowercase();
             let rows: Vec<_> = snapshot
@@ -1564,11 +1401,7 @@ impl App {
                 }
                 ui.add_space(6.0);
                 use monitor_hub::settings::TempUnit;
-                if segmented(
-                    ui,
-                    &mut self.temp_unit,
-                    &[(TempUnit::Celsius, "°C"), (TempUnit::Fahrenheit, "°F"), (TempUnit::Both, "°C (°F)")],
-                ) {
+                if segmented(ui, &mut self.temp_unit, &[(TempUnit::Celsius, "°C"), (TempUnit::Fahrenheit, "°F"), (TempUnit::Both, "°C (°F)")]) {
                     set_temp_unit(ui.ctx(), self.temp_unit);
                 }
             });
@@ -1618,8 +1451,7 @@ impl App {
                             for key in keys.iter().filter(|key| *key != &self.selected_temp_key) {
                                 let index = self.compare_temp_keys.iter().position(|item| item == key);
                                 let enabled = index.is_some() || self.compare_temp_keys.len() < COMPARE_COLORS.len();
-                                let response =
-                                    ui.add_enabled_ui(enabled, |ui| ui.selectable_label(index.is_some(), display_name(key))).inner;
+                                let response = ui.add_enabled_ui(enabled, |ui| ui.selectable_label(index.is_some(), display_name(key))).inner;
                                 if response.clicked() {
                                     if let Some(index) = index {
                                         self.compare_temp_keys.remove(index);
@@ -1629,25 +1461,20 @@ impl App {
                                 }
                             }
                         });
-                        if !self.compare_temp_keys.is_empty()
-                            && ghost_button(ui, self.locale.text("Clear comparison", "清除比較", "清除对比")).clicked()
+                        if !self.compare_temp_keys.is_empty() && ghost_button(ui, self.locale.text("Clear comparison", "清除比較", "清除对比")).clicked()
                         {
                             self.compare_temp_keys.clear();
                         }
                     }
-                    if let Some((low, high, mean)) =
-                        history::range(&self.history, |sample| history::temperature_value(sample, &self.selected_temp_key))
-                    {
+                    if let Some((low, high, mean)) = history::range(&self.history, |sample| history::temperature_value(sample, &self.selected_temp_key)) {
                         ui.label(RichText::new(format!("{low:.1}–{high:.1} °C · avg {mean:.1} °C")).monospace().size(11.0).color(TEXT_DIM));
                     }
                 });
                 let selected = self.selected_temp_key.clone();
-                let series_keys: Vec<&str> =
-                    std::iter::once(selected.as_str()).chain(self.compare_temp_keys.iter().map(String::as_str)).collect();
+                let series_keys: Vec<&str> = std::iter::once(selected.as_str()).chain(self.compare_temp_keys.iter().map(String::as_str)).collect();
                 let names: Vec<_> = series_keys.iter().map(|key| display_name(key)).collect();
                 let colors = std::iter::once(CYAN).chain(COMPARE_COLORS);
-                let readers: Vec<_> =
-                    series_keys.iter().map(|&key| move |sample: &history::Sample| history::temperature_value(sample, key)).collect();
+                let readers: Vec<_> = series_keys.iter().map(|&key| move |sample: &history::Sample| history::temperature_value(sample, key)).collect();
                 let series: Vec<_> = names
                     .iter()
                     .zip(colors)
@@ -1676,62 +1503,35 @@ impl App {
                         (lo, hi.ceil())
                     })
                     .unwrap_or((20.0, 95.0));
-                telemetry_canvas(
-                    ui,
-                    "thermal-history-canvas",
-                    164.0,
-                    &self.history,
-                    self.history_gap(),
-                    (lo, hi),
-                    "°",
-                    limit.map(|lim| (lim, AMBER)),
-                    &series,
-                );
+                telemetry_canvas(ui, "thermal-history-canvas", 164.0, &self.history, self.history_gap(), (lo, hi), "°", limit.map(|lim| (lim, AMBER)), &series);
                 ui.add_space(6.0);
-                egui::CollapsingHeader::new(self.locale.text("Export sensors to CSV", "匯出感測器至 CSV", "导出传感器至 CSV")).show(
-                    ui,
-                    |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            text_field(
-                                ui,
-                                &mut self.sensor_log_path,
-                                self.locale.text("One-sensor CSV path", "單一感測器 CSV 路徑", "单个传感器 CSV 路径"),
-                                300.0,
-                            );
-                            if ghost_button(ui, self.locale.text("Export selected", "匯出已選", "导出所选")).clicked() {
-                                self.message = match history::export_sensor_csv(
-                                    std::path::Path::new(&self.sensor_log_path),
-                                    &self.history,
-                                    &selected,
-                                    self.started,
-                                ) {
-                                    Ok(()) => format!("Saved {}", self.sensor_log_path),
-                                    Err(error) => format!("Export failed: {error}"),
-                                };
-                            }
-                        });
-                        ui.add_space(4.0);
-                        ui.horizontal_wrapped(|ui| {
-                            text_field(
-                                ui,
-                                &mut self.all_sensor_log_path,
-                                self.locale.text("All-sensors wide CSV", "全部感測器寬表 CSV", "全部传感器宽表 CSV"),
-                                300.0,
-                            );
-                            if ghost_button(ui, self.locale.text("Export all sensors", "匯出全部感測器", "导出全部传感器")).clicked()
+                egui::CollapsingHeader::new(self.locale.text("Export sensors to CSV", "匯出感測器至 CSV", "导出传感器至 CSV")).show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        text_field(ui, &mut self.sensor_log_path, self.locale.text("One-sensor CSV path", "單一感測器 CSV 路徑", "单个传感器 CSV 路径"), 300.0);
+                        if ghost_button(ui, self.locale.text("Export selected", "匯出已選", "导出所选")).clicked() {
+                            self.message = match history::export_sensor_csv(std::path::Path::new(&self.sensor_log_path), &self.history, &selected, self.started)
                             {
-                                self.message = match history::export_all_sensors_csv(
-                                    std::path::Path::new(&self.all_sensor_log_path),
-                                    &self.history,
-                                    self.started,
-                                ) {
-                                    Ok(()) => format!("Saved {}", self.all_sensor_log_path),
-                                    Err(error) => format!("Export failed: {error}"),
-                                };
-                            }
-                        });
-                    },
-                );
+                                Ok(()) => format!("Saved {}", self.sensor_log_path),
+                                Err(error) => format!("Export failed: {error}"),
+                            };
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        text_field(
+                            ui,
+                            &mut self.all_sensor_log_path,
+                            self.locale.text("All-sensors wide CSV", "全部感測器寬表 CSV", "全部传感器宽表 CSV"),
+                            300.0,
+                        );
+                        if ghost_button(ui, self.locale.text("Export all sensors", "匯出全部感測器", "导出全部传感器")).clicked() {
+                            self.message = match history::export_all_sensors_csv(std::path::Path::new(&self.all_sensor_log_path), &self.history, self.started) {
+                                Ok(()) => format!("Saved {}", self.all_sensor_log_path),
+                                Err(error) => format!("Export failed: {error}"),
+                            };
+                        }
+                    });
+                });
             }
         });
         if std::mem::take(&mut self.focus_temperature_chart) {
@@ -1758,8 +1558,7 @@ impl App {
             } else {
                 let mut rendered_any = false;
                 for domain in HardwareDomain::ALL {
-                    rendered_any |=
-                        self.render_domain_sensors(ui, "thermal-domain", domain, snapshot, specs.as_deref(), "", false, false, true, false);
+                    rendered_any |= self.render_domain_sensors(ui, "thermal-domain", domain, snapshot, specs.as_deref(), "", false, false, true, false);
                 }
                 if !rendered_any {
                     empty_note(ui, "All active readings are shown in CPU core & die temperatures above.");
@@ -1782,10 +1581,9 @@ impl App {
             let target_label = if self.alert_sensor_key.is_empty() {
                 self.locale.text("Hottest available sensor", "最高溫度感測器", "最高温度传感器")
             } else {
-                target.map_or(
-                    self.locale.text("Selected sensor unavailable", "所選感測器暫時無法讀取", "所选传感器暂不可用"),
-                    |sensor| sensor.label.as_str(),
-                )
+                target.map_or(self.locale.text("Selected sensor unavailable", "所選感測器暫時無法讀取", "所选传感器暂不可用"), |sensor| {
+                    sensor.label.as_str()
+                })
             };
             ui.horizontal_wrapped(|ui| {
                 ui.label(self.locale.text("Watch", "監控目標", "监控目标"));
@@ -1819,15 +1617,11 @@ impl App {
                 segmented(
                     ui,
                     &mut self.alert_severity,
-                    &[
-                        (Severity::Warning, self.locale.text("Warning", "警告", "警告")),
-                        (Severity::Critical, self.locale.text("Critical", "嚴重", "严重")),
-                    ],
+                    &[(Severity::Warning, self.locale.text("Warning", "警告", "警告")), (Severity::Critical, self.locale.text("Critical", "嚴重", "严重"))],
                 );
             });
             ui.add_space(6.0);
-            let rule =
-                Threshold { celsius: self.alert_celsius, hold: Duration::from_secs(self.alert_hold_secs), severity: self.alert_severity };
+            let rule = Threshold { celsius: self.alert_celsius, hold: Duration::from_secs(self.alert_hold_secs), severity: self.alert_severity };
             if !rule.is_valid() {
                 ui.colored_label(AMBER, "Choose 30–125 °C held for 1–120 seconds.");
             } else if let Some(since) = self.alert.active_since() {

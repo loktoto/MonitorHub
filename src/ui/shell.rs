@@ -71,12 +71,7 @@ fn monitor_work_area(pixels_per_point: f32) -> Option<Rect> {
         fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MonitorInfo) -> i32;
     }
 
-    let mut info = MonitorInfo {
-        size: std::mem::size_of::<MonitorInfo>() as u32,
-        monitor: NativeRect::default(),
-        work: NativeRect::default(),
-        flags: 0,
-    };
+    let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, monitor: NativeRect::default(), work: NativeRect::default(), flags: 0 };
     // The mode button runs on the window thread. If there is no active
     // window, keep the ordinary viewport-centred placement.
     unsafe {
@@ -259,16 +254,14 @@ impl App {
             .unwrap_or_else(|| "Unavailable".into());
 
         let board_line = specs.as_ref().filter(|sp| !sp.board_model.is_empty()).map(|sp| {
-            let mut b =
-                if !sp.board_vendor.is_empty() { format!("{} {}", sp.board_vendor, sp.board_model) } else { sp.board_model.clone() };
+            let mut b = if !sp.board_vendor.is_empty() { format!("{} {}", sp.board_vendor, sp.board_model) } else { sp.board_model.clone() };
             if !sp.board_chipset.is_empty() {
                 b.push_str(&format!(" ({})", sp.board_chipset));
             }
             b
         });
 
-        let peak_line =
-            hottest_reading(s).map(|(sensor, c)| format!("{c:.1} °C ({})", sensor.label)).unwrap_or_else(|| "Unavailable".into());
+        let peak_line = hottest_reading(s).map(|(sensor, c)| format!("{c:.1} °C ({})", sensor.label)).unwrap_or_else(|| "Unavailable".into());
         let os_line = specs
             .as_ref()
             .filter(|sp| !sp.os_name.is_empty())
@@ -276,22 +269,19 @@ impl App {
             .or_else(sysinfo::System::long_os_version)
             .unwrap_or_else(|| std::env::consts::OS.to_owned());
 
-        let mut summary =
-            format!("Monitor Hub Summary\nCPU: {cpu_line}\nMemory: {ram_line}\nGraphics: {gpu_line}\nStorage: {storage_line}\n");
+        let mut summary = format!("Monitor Hub Summary\nCPU: {cpu_line}\nMemory: {ram_line}\nGraphics: {gpu_line}\nStorage: {storage_line}\n");
         if let Some(board) = board_line {
             summary.push_str(&format!("Mainboard: {board}\n"));
         }
         summary.push_str(&format!("Peak Temp: {peak_line}\nOS: {}", os_line.trim()));
         ctx.copy_text(summary);
-        self.message =
-            self.locale.text("Copied rig summary to clipboard.", "已將硬件摘要複製到剪貼簿。", "已将硬件摘要复制到剪贴板。").into();
+        self.message = self.locale.text("Copied rig summary to clipboard.", "已將硬件摘要複製到剪貼簿。", "已将硬件摘要复制到剪贴板。").into();
     }
 
     pub fn top_toolbar(&mut self, ctx: &egui::Context, s: &Snapshot) {
         let compact = self.compact_mode || ctx.screen_rect().width() < SECONDARY_NAV_MIN_WIDTH;
         let locale = self.locale;
-        let frame =
-            egui::Frame::NONE.fill(PANEL).inner_margin(egui::Margin::symmetric(if compact { 10 } else { 14 }, if compact { 5 } else { 7 }));
+        let frame = egui::Frame::NONE.fill(PANEL).inner_margin(egui::Margin::symmetric(if compact { 10 } else { 14 }, if compact { 5 } else { 7 }));
         egui::TopBottomPanel::top("top-toolbar").show_separator_line(false).frame(frame).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = if compact { 6.0 } else { 9.0 };
@@ -345,11 +335,7 @@ impl App {
                             }
                         }
                     });
-                    let mode = if self.compact_mode {
-                        locale.text("Expand", "展開", "展开")
-                    } else {
-                        locale.text("Compact", "精簡", "紧凑")
-                    };
+                    let mode = if self.compact_mode { locale.text("Expand", "展開", "展开") } else { locale.text("Compact", "精簡", "紧凑") };
                     if ghost_button(ui, mode).clicked() {
                         self.toggle_compact_mode(ctx);
                     }
@@ -443,11 +429,7 @@ impl App {
         let frame = egui::Frame::NONE.fill(RAIL).inner_margin(egui::Margin::symmetric(10, 8));
         egui::SidePanel::left("navigation").resizable(false).show_separator_line(false).exact_width(186.0).frame(frame).show(ctx, |ui| {
             let panel_rect = ui.max_rect();
-            ui.painter().vline(
-                panel_rect.right() + 10.0,
-                (panel_rect.top() - 8.0)..=(panel_rect.bottom() + 8.0),
-                Stroke::new(1.0_f32, HAIRLINE),
-            );
+            ui.painter().vline(panel_rect.right() + 10.0, (panel_rect.top() - 8.0)..=(panel_rect.bottom() + 8.0), Stroke::new(1.0_f32, HAIRLINE));
             let show_footer = ctx.screen_rect().height() >= 600.0;
             if show_footer {
                 egui::TopBottomPanel::bottom("nav-footer")
@@ -456,11 +438,7 @@ impl App {
                     .show_inside(ui, |ui| {
                         page_rule(ui);
                         ui.add_space(6.0);
-                        let backend = if s.gpu_backend.is_empty() {
-                            monitor_hub::gpu_backend::preferred_backend_label()
-                        } else {
-                            s.gpu_backend.as_str()
-                        };
+                        let backend = if s.gpu_backend.is_empty() { monitor_hub::gpu_backend::preferred_backend_label() } else { s.gpu_backend.as_str() };
                         ui.horizontal(|ui| {
                             mono_badge(ui, backend, CYAN);
                             ui.label(
@@ -478,9 +456,7 @@ impl App {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.add_space(5.0);
-                        ui.label(
-                            RichText::new(ws.localized_label(locale).to_uppercase()).monospace().size(TYPE_OVERLINE).strong().color(MUTED),
-                        );
+                        ui.label(RichText::new(ws.localized_label(locale).to_uppercase()).monospace().size(TYPE_OVERLINE).strong().color(MUTED));
                     });
                     ui.add_space(3.0);
                     for &page in ws.pages() {
@@ -496,11 +472,8 @@ impl App {
     /// Recessed optical workspace dock for Compact / narrow windows.
     pub fn workspace_tabs(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
-        let dock_frame = egui::Frame::NONE
-            .fill(INPUT)
-            .stroke(Stroke::new(1.0_f32, BORDER))
-            .corner_radius(CornerRadius::same(9))
-            .inner_margin(egui::Margin::same(3));
+        let dock_frame =
+            egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(9)).inner_margin(egui::Margin::same(3));
         dock_frame.show(ui, |ui| {
             ui.columns(4, |columns| {
                 for (ws, ui) in Workspace::ALL.into_iter().zip(columns) {
@@ -552,22 +525,12 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     for &p in pages {
                         let active = self.page == p;
-                        let btn = egui::Button::new(RichText::new(p.localized(locale).pill_label).size(11.0).color(if active {
-                            ACCENT
-                        } else {
-                            TEXT_DIM
-                        }))
-                        .fill(if active { ACCENT_SOFT } else { INPUT })
-                        .stroke(Stroke::new(1.0_f32, if active { tint_alpha(ACCENT, 130) } else { BORDER }))
-                        .corner_radius(CornerRadius::same(7))
-                        .min_size(Vec2::new(0.0, 23.0));
-                        if ui
-                            .add(btn)
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(p.localized(locale).nav_label)
-                            .clicked()
-                            && !active
-                        {
+                        let btn = egui::Button::new(RichText::new(p.localized(locale).pill_label).size(11.0).color(if active { ACCENT } else { TEXT_DIM }))
+                            .fill(if active { ACCENT_SOFT } else { INPUT })
+                            .stroke(Stroke::new(1.0_f32, if active { tint_alpha(ACCENT, 130) } else { BORDER }))
+                            .corner_radius(CornerRadius::same(7))
+                            .min_size(Vec2::new(0.0, 23.0));
+                        if ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(p.localized(locale).nav_label).clicked() && !active {
                             self.page = p;
                         }
                     }
@@ -586,13 +549,8 @@ impl App {
                 } else if !compact {
                     ui.label(RichText::new(std::env::consts::OS.to_uppercase()).monospace().size(10.5).color(MUTED));
                     if s.ready {
-                        let cpu =
-                            if s.cpu_usage.is_finite() && !s.cores.is_empty() { format!("{:.0}%", s.cpu_usage) } else { "—".into() };
-                        let ram = if s.memory_total > 0 {
-                            format!("{:.0}%", s.memory_used as f64 * 100.0 / s.memory_total as f64)
-                        } else {
-                            "—".into()
-                        };
+                        let cpu = if s.cpu_usage.is_finite() && !s.cores.is_empty() { format!("{:.0}%", s.cpu_usage) } else { "—".into() };
+                        let ram = if s.memory_total > 0 { format!("{:.0}%", s.memory_used as f64 * 100.0 / s.memory_total as f64) } else { "—".into() };
                         ui.label(RichText::new(format!("CPU {cpu}    RAM {ram}")).monospace().size(11.0).color(TEXT_DIM));
                     }
                 }
@@ -612,12 +570,7 @@ impl App {
                         ),
                         Some(at) => (
                             GREEN,
-                            format!(
-                                "{} · {:.1}{}",
-                                locale.text("Live", "即時", "实时"),
-                                at.elapsed().as_secs_f32(),
-                                locale.text("s ago", " 秒前", " 秒前")
-                            ),
+                            format!("{} · {:.1}{}", locale.text("Live", "即時", "实时"), at.elapsed().as_secs_f32(), locale.text("s ago", " 秒前", " 秒前")),
                         ),
                         None => (MUTED, locale.text("Waiting for readings…", "等候讀數…", "等待读数…").into()),
                     };
@@ -630,8 +583,11 @@ impl App {
                     } else {
                         format!("{status} · {}", self.message)
                     };
-                    ui.add(egui::Label::new(RichText::new(message).size(11.5).color(TEXT_DIM)).truncate())
-                        .on_hover_text(if self.message.is_empty() { status.clone() } else { format!("{status}\n{}", self.message) });
+                    ui.add(egui::Label::new(RichText::new(message).size(11.5).color(TEXT_DIM)).truncate()).on_hover_text(if self.message.is_empty() {
+                        status.clone()
+                    } else {
+                        format!("{status}\n{}", self.message)
+                    });
                 });
             });
         });
@@ -675,147 +631,133 @@ impl App {
             .corner_radius(CornerRadius::same(14))
             .inner_margin(egui::Margin::same(14))
             .shadow(egui::epaint::Shadow { offset: [0, 16], blur: 40, spread: 0, color: Color32::from_black_alpha(140) });
-        let modal = egui::Modal::new(egui::Id::new("quick-jump-palette")).backdrop_color(Color32::from_black_alpha(140)).frame(frame).show(
-            ctx,
-            |ui| {
-                ui.set_width((ctx.screen_rect().width() - 64.0).clamp(220.0, 440.0));
-                let edit = text_field(
-                    ui,
-                    &mut self.palette_query,
-                    locale.text(
-                        "Search pages, sensors, checks or processes…",
-                        "搜尋頁面、感測器、測試或程序…",
-                        "搜索页面、传感器、测试或进程…",
-                    ),
-                    ui.available_width(),
-                );
-                if self.palette_focus {
-                    edit.request_focus();
-                    self.palette_focus = false;
-                }
-                if edit.changed() {
-                    self.palette_index = 0;
-                }
-                ui.add_space(8.0);
+        let modal = egui::Modal::new(egui::Id::new("quick-jump-palette")).backdrop_color(Color32::from_black_alpha(140)).frame(frame).show(ctx, |ui| {
+            ui.set_width((ctx.screen_rect().width() - 64.0).clamp(220.0, 440.0));
+            let edit = text_field(
+                ui,
+                &mut self.palette_query,
+                locale.text("Search pages, sensors, checks or processes…", "搜尋頁面、感測器、測試或程序…", "搜索页面、传感器、测试或进程…"),
+                ui.available_width(),
+            );
+            if self.palette_focus {
+                edit.request_focus();
+                self.palette_focus = false;
+            }
+            if edit.changed() {
+                self.palette_index = 0;
+            }
+            ui.add_space(8.0);
 
-                let q = self.palette_query.trim().to_lowercase();
-                let mut results = Vec::new();
-                for page in Page::ALL {
-                    let localized = page.localized(locale);
-                    let rank = [page.nav_label(), page.label(), page.title(), page.keywords(), localized.nav_label, localized.pill_label]
-                        .into_iter()
-                        .filter_map(|name| search_rank(name, &q))
-                        .min();
+            let q = self.palette_query.trim().to_lowercase();
+            let mut results = Vec::new();
+            for page in Page::ALL {
+                let localized = page.localized(locale);
+                let rank = [page.nav_label(), page.label(), page.title(), page.keywords(), localized.nav_label, localized.pill_label]
+                    .into_iter()
+                    .filter_map(|name| search_rank(name, &q))
+                    .min();
+                if let Some(rank) = rank {
+                    results.push((rank, JumpTarget::Page(page), format!("{} · {}", localized.nav_label, page.workspace().localized_label(locale))));
+                }
+            }
+            let copy_label = locale.text("Copy Rig Summary · Clipboard", "複製硬件摘要 · 剪貼簿", "复制硬件摘要 · 剪贴板");
+            let copy_rank = ["copy rig summary specs clipboard", copy_label].into_iter().filter_map(|name| search_rank(name, &q)).min();
+            if let Some(rank) = copy_rank {
+                results.push((rank.saturating_add(1), JumpTarget::CopySummary, copy_label.into()));
+            }
+            if !q.is_empty() {
+                for sensor in &s.temperatures {
+                    let rank = [sensor.key.as_str(), sensor.label.as_str()].into_iter().filter_map(|name| search_rank(name, &q)).min();
                     if let Some(rank) = rank {
-                        results.push((
-                            rank,
-                            JumpTarget::Page(page),
-                            format!("{} · {}", localized.nav_label, page.workspace().localized_label(locale)),
-                        ));
+                        results.push((rank, JumpTarget::Temperature(&sensor.key), format!("{} · {}", sensor.label, sensor.key)));
                     }
                 }
-                let copy_label = locale.text("Copy Rig Summary · Clipboard", "複製硬件摘要 · 剪貼簿", "复制硬件摘要 · 剪贴板");
-                let copy_rank = ["copy rig summary specs clipboard", copy_label].into_iter().filter_map(|name| search_rank(name, &q)).min();
-                if let Some(rank) = copy_rank {
-                    results.push((rank.saturating_add(1), JumpTarget::CopySummary, copy_label.into()));
-                }
-                if !q.is_empty() {
-                    for sensor in &s.temperatures {
-                        let rank = [sensor.key.as_str(), sensor.label.as_str()].into_iter().filter_map(|name| search_rank(name, &q)).min();
-                        if let Some(rank) = rank {
-                            results.push((rank, JumpTarget::Temperature(&sensor.key), format!("{} · {}", sensor.label, sensor.key)));
-                        }
-                    }
-                    for (kind, label, _) in STRESS_KINDS {
-                        let match_text = format!("{label} check");
-                        let local_label = match kind {
-                            Kind::Cpu => locale.text(kind_label(kind), "CPU 運算測試", "CPU 计算测试"),
-                            Kind::Gpu => locale.text(kind_label(kind), "GPU 測試", "GPU 测试"),
-                            Kind::Memory => locale.text(kind_label(kind), "記憶體測試", "内存测试"),
-                            Kind::Disk => locale.text(kind_label(kind), "檔案讀寫測試", "文件读写测试"),
-                            Kind::Combined => locale.text(kind_label(kind), "CPU 與記憶體組合測試", "CPU 与内存组合测试"),
-                            Kind::Vram => locale.text(kind_label(kind), "VRAM 測試", "VRAM 测试"),
-                            Kind::Power => locale.text(kind_label(kind), "電源供應測試", "电源供应测试"),
+                for (kind, label, _) in STRESS_KINDS {
+                    let match_text = format!("{label} check");
+                    let local_label = match kind {
+                        Kind::Cpu => locale.text(kind_label(kind), "CPU 運算測試", "CPU 计算测试"),
+                        Kind::Gpu => locale.text(kind_label(kind), "GPU 測試", "GPU 测试"),
+                        Kind::Memory => locale.text(kind_label(kind), "記憶體測試", "内存测试"),
+                        Kind::Disk => locale.text(kind_label(kind), "檔案讀寫測試", "文件读写测试"),
+                        Kind::Combined => locale.text(kind_label(kind), "CPU 與記憶體組合測試", "CPU 与内存组合测试"),
+                        Kind::Vram => locale.text(kind_label(kind), "VRAM 測試", "VRAM 测试"),
+                        Kind::Power => locale.text(kind_label(kind), "電源供應測試", "电源供应测试"),
+                    };
+                    let rank = [match_text.as_str(), local_label].into_iter().filter_map(|name| search_rank(name, &q)).min();
+                    if let Some(rank) = rank {
+                        let result = if locale == Locale::English {
+                            format!("{local_label} check · Stress Lab")
+                        } else {
+                            format!("{local_label} · {}", Workspace::Stress.localized_label(locale))
                         };
-                        let rank = [match_text.as_str(), local_label].into_iter().filter_map(|name| search_rank(name, &q)).min();
-                        if let Some(rank) = rank {
-                            let result = if locale == Locale::English {
-                                format!("{local_label} check · Stress Lab")
-                            } else {
-                                format!("{local_label} · {}", Workspace::Stress.localized_label(locale))
-                            };
-                            results.push((rank, JumpTarget::Stress(kind), result));
-                        }
-                    }
-                    for process in &s.processes {
-                        if let Some(rank) = search_rank(&process.name, &q) {
-                            results.push((rank + 1, JumpTarget::Process(&process.name), format!("{} · PID {}", process.name, process.pid)));
-                        }
+                        results.push((rank, JumpTarget::Stress(kind), result));
                     }
                 }
-                results.sort_by(|a, b| (a.0, &a.2).cmp(&(b.0, &b.2)));
-                results.truncate(50);
-                if results.is_empty() {
-                    empty_note(ui, locale.text("No matches.", "找不到結果。", "找不到结果。"));
+                for process in &s.processes {
+                    if let Some(rank) = search_rank(&process.name, &q) {
+                        results.push((rank + 1, JumpTarget::Process(&process.name), format!("{} · PID {}", process.name, process.pid)));
+                    }
                 }
-                self.palette_index = self.palette_index.min(results.len().saturating_sub(1));
-                if up {
-                    self.palette_index = self.palette_index.saturating_sub(1);
-                } else if down {
-                    self.palette_index = (self.palette_index + 1).min(results.len().saturating_sub(1));
-                }
-                egui::ScrollArea::vertical()
-                    .id_salt("quick-jump-results")
-                    .max_height((ctx.screen_rect().height() - 138.0).max(112.0))
-                    .show(ui, |ui| {
-                        for (i, (_, target, label)) in results.into_iter().enumerate() {
-                            let selected = self.palette_index == i;
-                            let button = egui::Button::new(RichText::new(label).size(12.0).color(TEXT))
-                                .truncate()
-                                .fill(if selected { ACCENT_SOFT } else { Color32::TRANSPARENT })
-                                .min_size(Vec2::new(ui.available_width(), 28.0));
-                            let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
-                            if selected && (up || down) {
-                                response.scroll_to_me(None);
-                            }
-                            if response.clicked() || (selected && enter) {
-                                match target {
-                                    JumpTarget::Page(page) => self.page = page,
-                                    JumpTarget::Stress(kind) => {
-                                        if !self.state.lock().is_ok_and(|state| state.running) {
-                                            self.kind = kind;
-                                        }
-                                        self.page = Page::Tests;
-                                    }
-                                    JumpTarget::Temperature(key) => {
-                                        self.selected_temp_key = key.to_owned();
-                                        self.focus_temperature_chart = true;
-                                        self.page = Page::Thermal;
-                                    }
-                                    JumpTarget::Process(name) => {
-                                        self.process_query = name.to_owned();
-                                        self.page = Page::Processes;
-                                    }
-                                    JumpTarget::CopySummary => {
-                                        self.copy_rig_summary(ctx, s);
-                                    }
+            }
+            results.sort_by(|a, b| (a.0, &a.2).cmp(&(b.0, &b.2)));
+            results.truncate(50);
+            if results.is_empty() {
+                empty_note(ui, locale.text("No matches.", "找不到結果。", "找不到结果。"));
+            }
+            self.palette_index = self.palette_index.min(results.len().saturating_sub(1));
+            if up {
+                self.palette_index = self.palette_index.saturating_sub(1);
+            } else if down {
+                self.palette_index = (self.palette_index + 1).min(results.len().saturating_sub(1));
+            }
+            egui::ScrollArea::vertical().id_salt("quick-jump-results").max_height((ctx.screen_rect().height() - 138.0).max(112.0)).show(ui, |ui| {
+                for (i, (_, target, label)) in results.into_iter().enumerate() {
+                    let selected = self.palette_index == i;
+                    let button = egui::Button::new(RichText::new(label).size(12.0).color(TEXT))
+                        .truncate()
+                        .fill(if selected { ACCENT_SOFT } else { Color32::TRANSPARENT })
+                        .min_size(Vec2::new(ui.available_width(), 28.0));
+                    let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if selected && (up || down) {
+                        response.scroll_to_me(None);
+                    }
+                    if response.clicked() || (selected && enter) {
+                        match target {
+                            JumpTarget::Page(page) => self.page = page,
+                            JumpTarget::Stress(kind) => {
+                                if !self.state.lock().is_ok_and(|state| state.running) {
+                                    self.kind = kind;
                                 }
-                                self.show_palette = false;
+                                self.page = Page::Tests;
+                            }
+                            JumpTarget::Temperature(key) => {
+                                self.selected_temp_key = key.to_owned();
+                                self.focus_temperature_chart = true;
+                                self.page = Page::Thermal;
+                            }
+                            JumpTarget::Process(name) => {
+                                self.process_query = name.to_owned();
+                                self.page = Page::Processes;
+                            }
+                            JumpTarget::CopySummary => {
+                                self.copy_rig_summary(ctx, s);
                             }
                         }
-                    });
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(locale.text(
-                        "Up/Down to select · Enter to open · Esc to close",
-                        "↑/↓ 選擇 · Enter 開啟 · Esc 關閉",
-                        "↑/↓ 选择 · Enter 打开 · Esc 关闭",
-                    ))
-                    .size(10.0)
-                    .color(MUTED),
-                );
-            },
-        );
+                        self.show_palette = false;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(locale.text(
+                    "Up/Down to select · Enter to open · Esc to close",
+                    "↑/↓ 選擇 · Enter 開啟 · Esc 關閉",
+                    "↑/↓ 选择 · Enter 打开 · Esc 关闭",
+                ))
+                .size(10.0)
+                .color(MUTED),
+            );
+        });
         if modal.should_close() {
             self.show_palette = false;
         }
@@ -827,63 +769,55 @@ impl App {
             return;
         }
         let locale = self.locale;
-        let frame = egui::Frame::NONE
-            .fill(PANEL)
-            .stroke(Stroke::new(1.0_f32, BORDER))
-            .corner_radius(CornerRadius::same(14))
-            .inner_margin(egui::Margin::same(18));
-        let modal =
-            egui::Modal::new(egui::Id::new("help-modal")).backdrop_color(Color32::from_black_alpha(150)).frame(frame).show(ctx, |ui| {
-                ui.set_width((ctx.screen_rect().width() - 72.0).clamp(220.0, 450.0));
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(locale.text("Keyboard Shortcuts", "鍵盤快捷鍵", "键盘快捷键")).size(14.5).strong().color(TEXT));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ghost_button(ui, locale.text("Close", "關閉", "关闭")).clicked() {
-                            self.show_help = false;
-                        }
-                    });
-                });
-                ui.add_space(8.0);
-                page_rule(ui);
-                ui.add_space(10.0);
-                let rows = [
-                    ("Ctrl/Cmd K", locale.text("Open Quick Jump command palette", "開啟快速搜尋", "打开快速搜索")),
-                    (
-                        "Ctrl/Cmd 1-9",
-                        locale.text(
-                            "Overview, CPU, GPU, Memory, Storage, Thermals, Details, Processes, Reports",
-                            "總覽、CPU、GPU、記憶體、儲存、溫度、規格、程序、報告",
-                            "概览、CPU、GPU、内存、存储、温度、规格、进程、报告",
-                        ),
-                    ),
-                    (
-                        "Ctrl/Cmd Shift 1-6",
-                        locale.text(
-                            "Board, Drivers, Network, Bluetooth, Frames, Stress Lab",
-                            "主機板、驅動、網絡、藍牙、影格、壓測",
-                            "主板、驱动、网络、蓝牙、帧时间、压测",
-                        ),
-                    ),
-                    ("Esc", locale.text("Stop running check, or close overlay", "停止目前測試或關閉彈出視窗", "停止当前测试或关闭弹窗")),
-                    ("?  /  F1", locale.text("Toggle shortcuts help", "開啟或關閉快捷鍵說明", "打开或关闭快捷键帮助")),
-                ];
-                egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() - 160.0).max(135.0)).show(ui, |ui| {
-                    egui::Grid::new("help_grid")
-                        .max_col_width((ui.available_width() - 145.0).max(100.0))
-                        .num_columns(2)
-                        .spacing([14.0, 9.0])
-                        .show(ui, |ui| {
-                            for (k, desc) in rows {
-                                keycap(ui, k);
-                                ui.label(RichText::new(desc).size(11.5).color(TEXT_DIM));
-                                ui.end_row();
-                            }
-                        });
-                    ui.collapsing(locale.text("Inter font license", "Inter 字型授權條款", "Inter 字体许可证"), |ui| {
-                        ui.small(include_str!("../../assets/inter/OFL.txt"));
-                    });
+        let frame =
+            egui::Frame::NONE.fill(PANEL).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(14)).inner_margin(egui::Margin::same(18));
+        let modal = egui::Modal::new(egui::Id::new("help-modal")).backdrop_color(Color32::from_black_alpha(150)).frame(frame).show(ctx, |ui| {
+            ui.set_width((ctx.screen_rect().width() - 72.0).clamp(220.0, 450.0));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(locale.text("Keyboard Shortcuts", "鍵盤快捷鍵", "键盘快捷键")).size(14.5).strong().color(TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ghost_button(ui, locale.text("Close", "關閉", "关闭")).clicked() {
+                        self.show_help = false;
+                    }
                 });
             });
+            ui.add_space(8.0);
+            page_rule(ui);
+            ui.add_space(10.0);
+            let rows = [
+                ("Ctrl/Cmd K", locale.text("Open Quick Jump command palette", "開啟快速搜尋", "打开快速搜索")),
+                (
+                    "Ctrl/Cmd 1-9",
+                    locale.text(
+                        "Overview, CPU, GPU, Memory, Storage, Thermals, Details, Processes, Reports",
+                        "總覽、CPU、GPU、記憶體、儲存、溫度、規格、程序、報告",
+                        "概览、CPU、GPU、内存、存储、温度、规格、进程、报告",
+                    ),
+                ),
+                (
+                    "Ctrl/Cmd Shift 1-6",
+                    locale.text(
+                        "Board, Drivers, Network, Bluetooth, Frames, Stress Lab",
+                        "主機板、驅動、網絡、藍牙、影格、壓測",
+                        "主板、驱动、网络、蓝牙、帧时间、压测",
+                    ),
+                ),
+                ("Esc", locale.text("Stop running check, or close overlay", "停止目前測試或關閉彈出視窗", "停止当前测试或关闭弹窗")),
+                ("?  /  F1", locale.text("Toggle shortcuts help", "開啟或關閉快捷鍵說明", "打开或关闭快捷键帮助")),
+            ];
+            egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() - 160.0).max(135.0)).show(ui, |ui| {
+                egui::Grid::new("help_grid").max_col_width((ui.available_width() - 145.0).max(100.0)).num_columns(2).spacing([14.0, 9.0]).show(ui, |ui| {
+                    for (k, desc) in rows {
+                        keycap(ui, k);
+                        ui.label(RichText::new(desc).size(11.5).color(TEXT_DIM));
+                        ui.end_row();
+                    }
+                });
+                ui.collapsing(locale.text("Inter font license", "Inter 字型授權條款", "Inter 字体许可证"), |ui| {
+                    ui.small(include_str!("../../assets/inter/OFL.txt"));
+                });
+            });
+        });
         if modal.should_close() {
             self.show_help = false;
         }
@@ -900,11 +834,7 @@ fn channel_item(ui: &mut egui::Ui, active: bool, page: Page, locale: Locale) -> 
         if active {
             p.rect_filled(rect, CornerRadius::same(8), ACCENT_SOFT);
             p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, tint_alpha(ACCENT, 85)), egui::StrokeKind::Inside);
-            p.rect_filled(
-                Rect::from_min_size(rect.left_top() + Vec2::new(1.0, 6.0), Vec2::new(2.5, rect.height() - 12.0)),
-                CornerRadius::same(2),
-                ACCENT,
-            );
+            p.rect_filled(Rect::from_min_size(rect.left_top() + Vec2::new(1.0, 6.0), Vec2::new(2.5, rect.height() - 12.0)), CornerRadius::same(2), ACCENT);
         } else if response.hovered() {
             p.rect_filled(rect, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, 11));
         }
@@ -944,36 +874,25 @@ pub fn floating_hud(ui: &mut egui::Ui, s: &Snapshot, history: &History, gap: Dur
     ui.add_space(6.0);
     let peak_c = s.temperatures.iter().filter_map(|t| t.celsius).fold(None::<f32>, |acc, v| Some(acc.map_or(v, |p| p.max(v))));
     ui.columns(3, |cols| {
-        let pod = |col: &mut egui::Ui,
-                   title: &str,
-                   val: &str,
-                   color: Color32,
-                   bounds: (f64, f64),
-                   read: &dyn Fn(&monitor_hub::history::Sample) -> Option<f64>| {
-            let f = egui::Frame::NONE
-                .fill(INPUT)
-                .stroke(Stroke::new(1.0_f32, BORDER))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(egui::Margin::same(7));
-            f.show(col, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new(title).size(8.5).strong().color(MUTED));
-                ui.label(RichText::new(val).family(display_font()).size(16.5).strong().color(color));
-                let (spark_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(24.0), 18.0), egui::Sense::hover());
-                if ui.is_rect_visible(spark_rect) {
-                    smooth_history_trace(ui.painter(), spark_rect.shrink2(Vec2::new(1.0, 2.0)), history, gap, bounds, color, 48, read);
-                }
-            });
-        };
+        let pod =
+            |col: &mut egui::Ui, title: &str, val: &str, color: Color32, bounds: (f64, f64), read: &dyn Fn(&monitor_hub::history::Sample) -> Option<f64>| {
+                let f =
+                    egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::same(7));
+                f.show(col, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new(title).size(8.5).strong().color(MUTED));
+                    ui.label(RichText::new(val).family(display_font()).size(16.5).strong().color(color));
+                    let (spark_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(24.0), 18.0), egui::Sense::hover());
+                    if ui.is_rect_visible(spark_rect) {
+                        smooth_history_trace(ui.painter(), spark_rect.shrink2(Vec2::new(1.0, 2.0)), history, gap, bounds, color, 48, read);
+                    }
+                });
+            };
 
         let cpu_s = if s.ready && !s.cores.is_empty() && s.cpu_usage.is_finite() { format!("{:.0}%", s.cpu_usage) } else { "—".into() };
         pod(&mut cols[0], "CPU", &cpu_s, load_color(s.cpu_usage / 100.0), (0.0, 100.0), &|sample| sample.cpu);
 
-        let ram_s = if s.ready && s.memory_total > 0 {
-            format!("{:.0}%", s.memory_used as f64 * 100.0 / s.memory_total as f64)
-        } else {
-            "—".into()
-        };
+        let ram_s = if s.ready && s.memory_total > 0 { format!("{:.0}%", s.memory_used as f64 * 100.0 / s.memory_total as f64) } else { "—".into() };
         pod(&mut cols[1], "RAM", &ram_s, VIOLET, (0.0, 100.0), &|sample| sample.memory);
 
         let pk_s = peak_c.map(|v| format!("{v:.0}°C")).unwrap_or_else(|| "—".into());
@@ -989,9 +908,7 @@ pub fn floating_hud(ui: &mut egui::Ui, s: &Snapshot, history: &History, gap: Dur
                     ui.label(RichText::new(truncate(&t.label, 20)).size(10.5).color(TEXT_DIM));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let val = t.celsius.map(|v| format!("{v:.0} °C")).unwrap_or_else(|| "—".into());
-                        ui.label(
-                            RichText::new(val).monospace().size(11.0).strong().color(t.celsius.map(temperature_color).unwrap_or(MUTED)),
-                        );
+                        ui.label(RichText::new(val).monospace().size(11.0).strong().color(t.celsius.map(temperature_color).unwrap_or(MUTED)));
                     });
                 });
             } else if let Some(f) = s.fans.iter().find(|f| &f.key == key) {

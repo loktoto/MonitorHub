@@ -149,12 +149,7 @@ fn monitor_worker(
     let mut error_count = 0;
     loop {
         if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
-            return Ok(Outcome {
-                verified,
-                detail: format!("{verified} verified GPU dispatches. Pending work was stopped."),
-                errors: Vec::new(),
-                error_count,
-            });
+            return Ok(Outcome { verified, detail: format!("{verified} verified GPU dispatches. Pending work was stopped."), errors: Vec::new(), error_count });
         }
         match receive.recv_timeout(POLL) {
             Ok(Event::Progress { verified: count, errors, phase }) => {
@@ -207,8 +202,7 @@ pub fn run_gpu_worker() -> Result<(), String> {
     let live = Mutex::new(State::default());
     let result = thread::scope(|scope| {
         let task = scope.spawn(|| {
-            let mut matches =
-                crate::telemetry::discover_adapters().into_iter().filter(|a| !a.software && AdapterKey::from(&a.handle) == job.adapter);
+            let mut matches = crate::telemetry::discover_adapters().into_iter().filter(|a| !a.software && AdapterKey::from(&a.handle) == job.adapter);
             let first = matches.next().ok_or_else(|| TestError::Unavailable("Selected GPU was not available to the worker.".into()))?;
             if job.adapter.native_id.is_none() && matches.next().is_some() {
                 return Err(TestError::Unavailable("Multiple identical adapters matched the selected GPU.".into()));
@@ -222,9 +216,7 @@ pub fn run_gpu_worker() -> Result<(), String> {
             let progress = live.lock().map(|state| state.live.clone()).unwrap_or_default();
             if (progress.units, progress.errors) != last {
                 last = (progress.units, progress.errors);
-                if write_message(&mut output, &Event::Progress { verified: progress.units, errors: progress.errors, phase: progress.phase })
-                    .is_err()
-                {
+                if write_message(&mut output, &Event::Progress { verified: progress.units, errors: progress.errors, phase: progress.phase }).is_err() {
                     std::process::exit(1);
                 }
             }

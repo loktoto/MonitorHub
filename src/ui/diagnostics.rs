@@ -35,31 +35,22 @@ impl App {
                 if segmented(
                     ui,
                     &mut by_memory,
-                    &[
-                        (false, self.locale.text("Sort: CPU", "排序：CPU", "排序：CPU")),
-                        (true, self.locale.text("Sort: Memory", "排序：記憶體", "排序：内存")),
-                    ],
+                    &[(false, self.locale.text("Sort: CPU", "排序：CPU", "排序：CPU")), (true, self.locale.text("Sort: Memory", "排序：記憶體", "排序：内存"))],
                 ) {
                     self.process_sort_memory = by_memory;
                 }
             });
             ui.add_space(4.0);
             let query = self.process_query.to_lowercase();
-            let mut processes: Vec<_> = s
-                .processes
-                .iter()
-                .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query) || p.pid.to_string().contains(&query))
-                .collect();
+            let mut processes: Vec<_> =
+                s.processes.iter().filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query) || p.pid.to_string().contains(&query)).collect();
             if self.process_sort_memory {
                 processes.sort_by(|a, b| b.memory.cmp(&a.memory).then_with(|| a.pid.cmp(&b.pid)));
             } else {
                 processes.sort_by(|a, b| b.cpu_usage.total_cmp(&a.cpu_usage).then_with(|| a.pid.cmp(&b.pid)));
             }
             ui.label(
-                RichText::new(format!("{} matching process(es) · CPU % is relative to one logical core", processes.len()))
-                    .monospace()
-                    .size(10.0)
-                    .color(MUTED),
+                RichText::new(format!("{} matching process(es) · CPU % is relative to one logical core", processes.len())).monospace().size(10.0).color(MUTED),
             );
             ui.add_space(6.0);
             if processes.is_empty() {
@@ -90,12 +81,7 @@ impl App {
                 .color(MUTED),
             );
             ui.add_space(8.0);
-            text_field(
-                ui,
-                &mut self.frame_path,
-                self.locale.text("Path to frame-time CSV", "幀時間 CSV 檔案路徑", "帧时间 CSV 文件路径"),
-                f32::INFINITY,
-            );
+            text_field(ui, &mut self.frame_path, self.locale.text("Path to frame-time CSV", "幀時間 CSV 檔案路徑", "帧时间 CSV 文件路径"), f32::INFINITY);
             ui.add_space(8.0);
             let loading = self.frame_update.is_some();
             ui.horizontal_wrapped(|ui| {
@@ -104,8 +90,7 @@ impl App {
                     ui.label(self.locale.text("Analyzing capture…", "正在分析擷取檔…", "正在分析捕获文件…"));
                 } else {
                     ui.add_enabled_ui(!self.frame_path.trim().is_empty(), |ui| {
-                        if primary_button(ui, self.locale.text("Analyze capture", "分析擷取檔", "分析捕获文件"), false, 30.0).clicked()
-                        {
+                        if primary_button(ui, self.locale.text("Analyze capture", "分析擷取檔", "分析捕获文件"), false, 30.0).clicked() {
                             self.begin_frame_analysis(ui.ctx());
                         }
                     });
@@ -120,18 +105,8 @@ impl App {
             }
             if let Some(r) = &self.frame_summary {
                 ui.add_space(12.0);
-                ui.label(
-                    RichText::new(format!("{} · PID {} · swap chain {}", r.application, r.process_id, r.swap_chain))
-                        .size(12.5)
-                        .strong()
-                        .color(TEXT),
-                );
-                ui.label(
-                    RichText::new(format!("{} valid intervals · {} skipped · {}", r.valid, r.skipped, r.column))
-                        .monospace()
-                        .size(10.0)
-                        .color(MUTED),
-                );
+                ui.label(RichText::new(format!("{} · PID {} · swap chain {}", r.application, r.process_id, r.swap_chain)).size(12.5).strong().color(TEXT));
+                ui.label(RichText::new(format!("{} valid intervals · {} skipped · {}", r.valid, r.skipped, r.column)).monospace().size(10.0).color(MUTED));
                 ui.add_space(8.0);
                 let mut rows = vec![
                     ("Average displayed FPS".into(), format!("{:.1} FPS", r.average_fps)),
@@ -184,8 +159,7 @@ impl App {
 
     pub fn view_reports(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         // Only the most recent idle run owns the live peak. Earlier records do not store one.
-        let (records, peak) =
-            self.state.lock().map(|state| (state.results.clone(), if state.running { None } else { self.run_peak_c })).unwrap_or_default();
+        let (records, peak) = self.state.lock().map(|state| (state.results.clone(), if state.running { None } else { self.run_peak_c })).unwrap_or_default();
 
         if records.is_empty() {
             glass_card(ui, |ui| {
@@ -193,14 +167,10 @@ impl App {
                 ui.vertical_centered(|ui| {
                     ui.add_space(14.0);
                     ui.label(
-                        RichText::new(self.locale.text(
-                            "No stress checks recorded this session",
-                            "本次工作階段尚未執行壓力測試",
-                            "本次会话尚未执行压力测试",
-                        ))
-                        .size(13.0)
-                        .strong()
-                        .color(TEXT_DIM),
+                        RichText::new(self.locale.text("No stress checks recorded this session", "本次工作階段尚未執行壓力測試", "本次会话尚未执行压力测试"))
+                            .size(13.0)
+                            .strong()
+                            .color(TEXT_DIM),
                     );
                     ui.label(
                         RichText::new(self.locale.text(
@@ -226,14 +196,11 @@ impl App {
         let latest = records.len() - 1;
         self.run_report(ui, latest, &records[latest], peak);
         if latest > 0 {
-            egui::CollapsingHeader::new(format!("{} ({latest})", self.locale.text("Earlier checks", "較早的測試", "较早的测试"))).show(
-                ui,
-                |ui| {
-                    for (idx, record) in records[..latest].iter().enumerate().rev() {
-                        self.run_report(ui, idx, record, None);
-                    }
-                },
-            );
+            egui::CollapsingHeader::new(format!("{} ({latest})", self.locale.text("Earlier checks", "較早的測試", "较早的测试"))).show(ui, |ui| {
+                for (idx, record) in records[..latest].iter().enumerate().rev() {
+                    self.run_report(ui, idx, record, None);
+                }
+            });
         }
         if records.len() >= 2 {
             ui.add_space(10.0);
@@ -245,11 +212,8 @@ impl App {
                     Some(self.locale.text("side by side · this session", "並列比較 · 本次工作階段", "并排对比 · 本次会话")),
                 );
                 ui.add_space(6.0);
-                let labels: Vec<String> = records
-                    .iter()
-                    .enumerate()
-                    .map(|(i, r)| format!("{} · {} · {}", i + 1, kind_label(r.kind), timestamp_text(r.timestamp)))
-                    .collect();
+                let labels: Vec<String> =
+                    records.iter().enumerate().map(|(i, r)| format!("{} · {} · {}", i + 1, kind_label(r.kind), timestamp_text(r.timestamp))).collect();
                 self.compare_a = self.compare_a.min(records.len() - 1);
                 self.compare_b = self.compare_b.min(records.len() - 1);
                 ui.columns(2, |cols| {
@@ -257,14 +221,14 @@ impl App {
                         let w = cols[slot].available_width() - 24.0;
                         cols[slot].horizontal(|ui| {
                             ui.label(RichText::new(label).strong().color(MUTED));
-                            egui::ComboBox::from_id_salt(format!("cmp-{label}"))
-                                .width(w)
-                                .selected_text(RichText::new(&labels[*value]).size(10.5))
-                                .show_ui(ui, |ui| {
+                            egui::ComboBox::from_id_salt(format!("cmp-{label}")).width(w).selected_text(RichText::new(&labels[*value]).size(10.5)).show_ui(
+                                ui,
+                                |ui| {
                                     for (i, text) in labels.iter().enumerate() {
                                         ui.selectable_value(value, i, text);
                                     }
-                                });
+                                },
+                            );
                         });
                     }
                 });
@@ -364,12 +328,7 @@ impl App {
             });
             ui.push_id(idx, |ui| {
                 egui::CollapsingHeader::new("Evidence & system context").show(ui, |ui| {
-                    ui.label(format!(
-                        "{} · {} logical cores · {:.1} GiB RAM",
-                        r.context.cpu,
-                        r.context.logical_cpus,
-                        gib(r.context.memory_total)
-                    ));
+                    ui.label(format!("{} · {} logical cores · {:.1} GiB RAM", r.context.cpu, r.context.logical_cpus, gib(r.context.memory_total)));
                     ui.label(format!("OS: {}", r.context.os));
                     if r.kind == Kind::Disk {
                         ui.label(format!("Directory: {} · cap {} MiB", r.config.directory.display(), r.config.disk_write_limit_mib));
@@ -394,11 +353,7 @@ impl App {
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 let before = self.system_report_format;
-                segmented(
-                    ui,
-                    &mut self.system_report_format,
-                    &[(Format::Text, self.locale.text("Text", "純文字", "纯文本")), (Format::Json, "JSON")],
-                );
+                segmented(ui, &mut self.system_report_format, &[(Format::Text, self.locale.text("Text", "純文字", "纯文本")), (Format::Json, "JSON")]);
                 if self.system_report_format != before {
                     match self.system_report_format {
                         Format::Text if self.system_report_path.ends_with(".json") => {
@@ -411,11 +366,7 @@ impl App {
                     }
                 }
                 ui.add_space(8.0);
-                toggle(
-                    ui,
-                    &mut self.system_report_redact,
-                    self.locale.text("Redact serials & paths", "遮蔽序號與路徑", "隐藏序列号与路径"),
-                );
+                toggle(ui, &mut self.system_report_redact, self.locale.text("Redact serials & paths", "遮蔽序號與路徑", "隐藏序列号与路径"));
             });
             ui.add_space(8.0);
             text_field(
@@ -429,8 +380,7 @@ impl App {
                 f32::INFINITY,
             );
             ui.add_space(8.0);
-            if primary_button(ui, self.locale.text("Export System Report", "匯出系統報告", "导出系统报告"), false, 30.0).clicked()
-            {
+            if primary_button(ui, self.locale.text("Export System Report", "匯出系統報告", "导出系统报告"), false, 30.0).clicked() {
                 let specs = self.specs.lock().ok().and_then(|held| held.clone());
                 self.message = match specs {
                     Some(specs) => match system_report::export_from_gui(
@@ -494,13 +444,7 @@ fn frame_timeline(ui: &mut egui::Ui, capture: &frames::FrameSummary) {
             let col = if ms >= capture.p99_ms { AMBER } else { CYAN };
             painter.circle_filled(pos, 2.2_f32, col);
         }
-        painter.text(
-            Pos2::new(plot.center().x, rect.bottom() - 4.0),
-            egui::Align2::CENTER_BOTTOM,
-            "CSV data row",
-            egui::FontId::proportional(9.5),
-            MUTED,
-        );
+        painter.text(Pos2::new(plot.center().x, rect.bottom() - 4.0), egui::Align2::CENTER_BOTTOM, "CSV data row", egui::FontId::proportional(9.5), MUTED);
         if let Some(pointer) = response.hover_pos() {
             if let Some(&[row, ms]) = capture.timeline.iter().min_by(|a, b| {
                 let da = (to_pos(a[0], a[1]).x - pointer.x).abs();
@@ -550,15 +494,10 @@ mod tests {
         std::fs::remove_dir(dir).unwrap();
         assert_eq!(app.frame_summary.as_ref().expect(&app.frame_message).timeline, [[1.0, 10.0], [2.0, 25.0]]);
 
-        let output = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 550.0))),
-                ..Default::default()
-            },
-            |ctx| {
+        let output =
+            ctx.run(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 550.0))), ..Default::default() }, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| app.view_frames(ui));
-            },
-        );
+            });
         assert!(output.shapes.iter().any(|shape| match &shape.shape {
             egui::Shape::Text(text) => text.galley.job.text == "Frame-time timeline",
             _ => false,

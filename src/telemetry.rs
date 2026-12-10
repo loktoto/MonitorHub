@@ -232,11 +232,7 @@ fn match_nvapi_gpu<'a>(
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
-fn match_nvml_adapter(
-    pci_id: u32,
-    nvml_ids: impl Iterator<Item = Option<u32>>,
-    adapters: impl Iterator<Item = (usize, u32, u32)>,
-) -> Option<usize> {
+fn match_nvml_adapter(pci_id: u32, nvml_ids: impl Iterator<Item = Option<u32>>, adapters: impl Iterator<Item = (usize, u32, u32)>) -> Option<usize> {
     let vendor = pci_id & 0xffff;
     let device = pci_id >> 16;
     // A model ID can identify a card only when both inventories have one
@@ -274,11 +270,9 @@ fn describe_adapters(adapters: &[Adapter]) -> Vec<Gpu> {
         .enumerate()
         .map(|(index, adapter)| {
             #[cfg(target_os = "windows")]
-            let detail =
-                format!("DXGI device {index} · {}{} · native Direct3D", adapter.backend, if adapter.software { " · software" } else { "" });
+            let detail = format!("DXGI device {index} · {}{} · native Direct3D", adapter.backend, if adapter.software { " · software" } else { "" });
             #[cfg(not(target_os = "windows"))]
-            let detail =
-                format!("wgpu device {index} · {}{} · wgpu inventory", adapter.backend, if adapter.software { " · software" } else { "" });
+            let detail = format!("wgpu device {index} · {}{} · wgpu inventory", adapter.backend, if adapter.software { " · software" } else { "" });
             #[cfg(target_os = "windows")]
             let detail = if let Some((_, dedicated, shared)) = dxgi_adapter_details(&adapter.handle) {
                 let gib = (1024 * 1024 * 1024) as f64;
@@ -602,20 +596,13 @@ fn spawn_inner(
                 system.refresh_cpu_usage();
             }
             let wants_processes = process_wanted.load(Ordering::Relaxed);
-            if last_processes.is_none()
-                || (wants_processes && (!was_process_wanted || sample_due(last_processes, batch_started, Duration::from_secs(1))))
-            {
+            if last_processes.is_none() || (wants_processes && (!was_process_wanted || sample_due(last_processes, batch_started, Duration::from_secs(1)))) {
                 system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_memory());
                 process_cache = system
                     .processes()
                     .iter()
                     .filter(|(_, p)| should_include_process(p.thread_kind()))
-                    .map(|(pid, p)| Process {
-                        pid: pid.as_u32(),
-                        name: p.name().to_string_lossy().into_owned(),
-                        cpu_usage: p.cpu_usage(),
-                        memory: p.memory(),
-                    })
+                    .map(|(pid, p)| Process { pid: pid.as_u32(), name: p.name().to_string_lossy().into_owned(), cpu_usage: p.cpu_usage(), memory: p.memory() })
                     .collect();
                 last_processes = Some(batch_started);
             }
@@ -665,8 +652,7 @@ fn spawn_inner(
                             Some((device, pci))
                         })
                         .collect();
-                    let nvml_slots: Vec<_> =
-                        devices.iter().flatten().filter_map(|(_, pci)| pci.as_ref().map(|p| (p.bus, p.device))).collect();
+                    let nvml_slots: Vec<_> = devices.iter().flatten().filter_map(|(_, pci)| pci.as_ref().map(|p| (p.bus, p.device))).collect();
                     for (i, entry) in devices.iter().enumerate() {
                         if let Some((device, pci)) = entry {
                             let name = device.name().unwrap_or_else(|| format!("NVIDIA GPU {i}"));
@@ -714,8 +700,7 @@ fn spawn_inner(
                             let clk_max_gr = device.max_clock_info(nvl::CLOCK_GRAPHICS);
                             let clk_max_mem = device.max_clock_info(nvl::CLOCK_MEM);
                             let power_draw_w = device.power_usage().map(|mw| mw as f32 / 1000.0);
-                            let power_limit_w =
-                                device.enforced_power_limit().or_else(|| device.power_management_limit()).map(|mw| mw as f32 / 1000.0);
+                            let power_limit_w = device.enforced_power_limit().or_else(|| device.power_management_limit()).map(|mw| mw as f32 / 1000.0);
                             let power_default_limit_w = device.power_management_limit_default().map(|mw| mw as f32 / 1000.0);
                             let voltage_mv = nvapi_match.and_then(|n| n.voltage_mv);
 
@@ -797,10 +782,7 @@ fn spawn_inner(
                                 format!("{short_name} · Memory Used"),
                                 "NVML",
                                 &name,
-                                mem_info
-                                    .as_ref()
-                                    .filter(|m| m.total > 0)
-                                    .map(|m| ((m.used as f64 / m.total as f64) * 100.0).clamp(0.0, 100.0) as f32),
+                                mem_info.as_ref().filter(|m| m.total > 0).map(|m| ((m.used as f64 / m.total as f64) * 100.0).clamp(0.0, 100.0) as f32),
                                 Unit::Percent,
                             );
                             let vid = match (enc_util, dec_util) {
@@ -860,10 +842,8 @@ fn spawn_inner(
                             let vram_type = nvapi_match.map(|n| n.vram_type.to_owned()).unwrap_or_default();
                             let vram_bus_width = nvapi_match.and_then(|n| n.vram_bus_width);
                             let vram_vendor = nvapi_match.map(|n| n.vram_vendor.to_owned()).unwrap_or_default();
-                            let vram_bandwidth_gbps = clk_max_mem
-                                .or(clk_mem)
-                                .zip(vram_bus_width)
-                                .and_then(|(mhz, bits)| estimate_vram_bandwidth_gbps(mhz, bits, &vram_type));
+                            let vram_bandwidth_gbps =
+                                clk_max_mem.or(clk_mem).zip(vram_bus_width).and_then(|(mhz, bits)| estimate_vram_bandwidth_gbps(mhz, bits, &vram_type));
 
                             let pcie_gen_current = device.current_pcie_link_gen();
                             let pcie_gen_max = device.max_pcie_link_gen();
@@ -896,16 +876,16 @@ fn spawn_inner(
                             }
                             let vbios_version = device.vbios_version().unwrap_or_default();
                             let architecture = device.architecture().map(str::to_owned).unwrap_or_default();
-                            let cuda_compute =
-                                device.cuda_compute_capability().map(|(maj, min)| format!("{maj}.{min}")).unwrap_or_default();
+                            let cuda_compute = device.cuda_compute_capability().map(|(maj, min)| format!("{maj}.{min}")).unwrap_or_default();
 
                             let matched_index = pci.as_ref().and_then(|pci| {
                                 match_nvml_adapter(
                                     pci.pci_device_id,
                                     devices.iter().map(|entry| entry.as_ref()?.1.as_ref().map(|p| p.pci_device_id)),
-                                    adapters.iter().enumerate().filter_map(|(index, adapter)| {
-                                        (!adapter.software).then_some((index, adapter.vendor_id, adapter.device_id))
-                                    }),
+                                    adapters
+                                        .iter()
+                                        .enumerate()
+                                        .filter_map(|(index, adapter)| (!adapter.software).then_some((index, adapter.vendor_id, adapter.device_id))),
                                 )
                             });
                             let matched_adapter = matched_index.map(|index| {
@@ -913,8 +893,7 @@ fn spawn_inner(
                                 &adapters[index]
                             });
                             #[cfg(target_os = "windows")]
-                            let shared_memory_bytes =
-                                matched_adapter.and_then(|a| dxgi_adapter_details(&a.handle)).map(|(_, _, shared)| shared);
+                            let shared_memory_bytes = matched_adapter.and_then(|a| dxgi_adapter_details(&a.handle)).map(|(_, _, shared)| shared);
                             #[cfg(not(target_os = "windows"))]
                             let shared_memory_bytes = None;
 
@@ -927,12 +906,9 @@ fn spawn_inner(
                                 .unwrap_or_else(|| "temperature unavailable".into());
                             let mem_s = mem_info
                                 .as_ref()
-                                .map(|v| {
-                                    format!("{:.1} / {:.1} GiB VRAM", v.used as f64 / 1_073_741_824.0, v.total as f64 / 1_073_741_824.0)
-                                })
+                                .map(|v| format!("{:.1} / {:.1} GiB VRAM", v.used as f64 / 1_073_741_824.0, v.total as f64 / 1_073_741_824.0))
                                 .unwrap_or_else(|| "VRAM unavailable".into());
-                            let clk_s =
-                                clk_gr.map(|v| format!("{v} MHz graphics clock")).unwrap_or_else(|| "graphics clock unavailable".into());
+                            let clk_s = clk_gr.map(|v| format!("{v} MHz graphics clock")).unwrap_or_else(|| "graphics clock unavailable".into());
                             let pwr_s = power_draw_w.map(|v| format!("{v:.1} W")).unwrap_or_else(|| "power unavailable".into());
                             let fan_s = gpu_fans
                                 .first()
@@ -943,8 +919,7 @@ fn spawn_inner(
                                     (None, None) => None,
                                 })
                                 .unwrap_or_else(|| "fan speed unavailable".into());
-                            let drv_s =
-                                if driver_ver.is_empty() { "driver version unavailable".into() } else { format!("driver {driver_ver}") };
+                            let drv_s = if driver_ver.is_empty() { "driver version unavailable".into() } else { format!("driver {driver_ver}") };
                             nvidia.push(Gpu {
                                 name: name.clone(),
                                 detail: format!("NVML device {i} · {load} · {temp_s} · {mem_s} · {clk_s} · {pwr_s} · {fan_s} · {drv_s}"),
@@ -1005,8 +980,7 @@ fn spawn_inner(
             }
 
             let physical_cores = system.physical_core_count();
-            let cpu_brand_str =
-                system.cpus().first().map(|c| c.brand().trim().to_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| "CPU".into());
+            let cpu_brand_str = system.cpus().first().map(|c| c.brand().trim().to_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| "CPU".into());
 
             // Include non-NVML adapters (AMD, Intel, Apple Silicon, software) in gpu_telemetry too!
             #[cfg(target_os = "windows")]
@@ -1022,41 +996,24 @@ fn spawn_inner(
                     continue;
                 }
                 #[cfg(target_os = "windows")]
-                let (
-                    vram_total_bytes,
-                    vram_used_bytes,
-                    vram_free_bytes,
-                    shared_memory_bytes,
-                    mut util_gpu_pct,
-                    util_encoder_pct,
-                    util_decoder_pct,
-                ) = match dxgi_adapter_details(&adapter.handle) {
-                    Some((luid, dedicated, shared)) => {
-                        let perf = pdh_gpu_samples.get(&luid).copied().unwrap_or_default();
-                        let total = (dedicated > 0).then_some(dedicated);
-                        let used = perf.vram_used_bytes.filter(|&b| b > 0 || total.is_some());
-                        let free = total.zip(used).map(|(t, u)| t.saturating_sub(u));
-                        (total, used, free, (shared > 0).then_some(shared), perf.util_gpu_pct, perf.util_encoder_pct, perf.util_decoder_pct)
-                    }
-                    None => (None, None, None, None, None, None, None),
-                };
+                let (vram_total_bytes, vram_used_bytes, vram_free_bytes, shared_memory_bytes, mut util_gpu_pct, util_encoder_pct, util_decoder_pct) =
+                    match dxgi_adapter_details(&adapter.handle) {
+                        Some((luid, dedicated, shared)) => {
+                            let perf = pdh_gpu_samples.get(&luid).copied().unwrap_or_default();
+                            let total = (dedicated > 0).then_some(dedicated);
+                            let used = perf.vram_used_bytes.filter(|&b| b > 0 || total.is_some());
+                            let free = total.zip(used).map(|(t, u)| t.saturating_sub(u));
+                            (total, used, free, (shared > 0).then_some(shared), perf.util_gpu_pct, perf.util_encoder_pct, perf.util_decoder_pct)
+                        }
+                        None => (None, None, None, None, None, None, None),
+                    };
                 #[cfg(not(target_os = "windows"))]
-                let (
-                    vram_total_bytes,
-                    vram_used_bytes,
-                    vram_free_bytes,
-                    shared_memory_bytes,
-                    util_gpu_pct,
-                    util_encoder_pct,
-                    util_decoder_pct,
-                ) = (None, None, None, None, None, None::<u32>, None::<u32>);
+                let (vram_total_bytes, vram_used_bytes, vram_free_bytes, shared_memory_bytes, util_gpu_pct, util_encoder_pct, util_decoder_pct) =
+                    (None, None, None, None, None, None::<u32>, None::<u32>);
 
                 #[cfg(target_os = "windows")]
                 let amd_match = if adapter.vendor_id == 0x1002 && !adapter.software {
-                    let matched = amd_adl_samples
-                        .iter()
-                        .find(|a| a.name.eq_ignore_ascii_case(&adapter.name))
-                        .or_else(|| amd_adl_samples.get(amd_adl_cursor));
+                    let matched = amd_adl_samples.iter().find(|a| a.name.eq_ignore_ascii_case(&adapter.name)).or_else(|| amd_adl_samples.get(amd_adl_cursor));
                     if matched.is_some() {
                         amd_adl_cursor += 1;
                     }
@@ -1373,19 +1330,13 @@ fn spawn_inner(
             }
 
             let cpu_range = if cores.is_empty() { Range::default() } else { observe(&mut cpu_bounds, cpu_usage) };
-            let memory_range = if memory_total == 0 {
-                Range::default()
-            } else {
-                observe(&mut memory_bounds, memory_used as f32 * 100.0 / memory_total as f32)
-            };
+            let memory_range = if memory_total == 0 { Range::default() } else { observe(&mut memory_bounds, memory_used as f32 * 100.0 / memory_total as f32) };
             let readings = sensors.as_mut().map(|reader| reader.readings());
             // Logical CPU tiles use only the platform reader's topology mapping.
             // Provider-labelled thermal channels are published independently below.
             #[allow(unused_mut)]
-            let mut core_celsius = sensors
-                .as_ref()
-                .zip(readings.as_ref())
-                .map_or_else(Vec::new, |(reader, readings)| reader.core_temperatures(readings, system.cpus()));
+            let mut core_celsius =
+                sensors.as_ref().zip(readings.as_ref()).map_or_else(Vec::new, |(reader, readings)| reader.core_temperatures(readings, system.cpus()));
 
             #[cfg(target_os = "windows")]
             let pawnio_status = if let Some(engine) = pawnio_engine.as_mut() {
@@ -1507,20 +1458,13 @@ fn spawn_inner(
             fans.sort_by(|a, b| a.domain.cmp(&b.domain).then_with(|| a.key.cmp(&b.key)));
             metrics.sort_by(|a, b| a.domain.cmp(&b.domain).then_with(|| a.key.cmp(&b.key)));
 
-            let mut network_list: Vec<Network> = networks
-                .iter()
-                .map(|(name, data)| Network { name: name.clone(), received: data.received(), transmitted: data.transmitted() })
-                .collect();
+            let mut network_list: Vec<Network> =
+                networks.iter().map(|(name, data)| Network { name: name.clone(), received: data.received(), transmitted: data.transmitted() }).collect();
             network_list.sort_by(|a, b| a.name.cmp(&b.name));
             let mut gpus = merge_gpu_lists(adapter_inventory.clone(), nvidia);
             gpus.extend(mac_gpu_sample.iter().cloned());
             let snapshot = Snapshot {
-                cpu_name: system
-                    .cpus()
-                    .first()
-                    .map(|c| c.brand().trim().to_owned())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "Unavailable".into()),
+                cpu_name: system.cpus().first().map(|c| c.brand().trim().to_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Unavailable".into()),
                 gpu_backend: backend_label().to_owned(),
                 cpu_usage,
                 cores,
@@ -1636,16 +1580,7 @@ fn track_temperature(session: &mut HashMap<String, TemperatureStats>, sensor: Se
 
 fn track_fan(bounds: &mut HashMap<String, (f32, f32)>, sensor: Sensor) -> Fan {
     let (min, max) = note(bounds, &sensor.key, sensor.value);
-    Fan {
-        key: sensor.key,
-        label: sensor.label,
-        source: sensor.source,
-        domain: sensor.domain,
-        device: sensor.device,
-        rpm: sensor.value,
-        min,
-        max,
-    }
+    Fan { key: sensor.key, label: sensor.label, source: sensor.source, domain: sensor.domain, device: sensor.device, rpm: sensor.value, min, max }
 }
 
 /// Push a GPU-domain sensor only when a reading exists (provider blocks all

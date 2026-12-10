@@ -33,10 +33,7 @@ pub struct Threshold {
 impl Threshold {
     /// Rejects values that cannot represent a useful, sustained temperature limit.
     pub fn is_valid(self) -> bool {
-        self.celsius.is_finite()
-            && (30.0..=125.0).contains(&self.celsius)
-            && self.hold >= Duration::from_secs(1)
-            && self.hold <= Duration::from_secs(120)
+        self.celsius.is_finite() && (30.0..=125.0).contains(&self.celsius) && self.hold >= Duration::from_secs(1) && self.hold <= Duration::from_secs(120)
     }
 }
 
@@ -175,9 +172,7 @@ mod tests {
     fn short_spikes_do_not_trigger_but_sustained_heat_does() {
         let now = Instant::now();
         let mut monitor = Monitor::default();
-        let mut observe = |second, temperature| {
-            monitor.observe(Some(now + Duration::from_secs(second)), Some(temperature), rule(), Duration::from_secs(2))
-        };
+        let mut observe = |second, temperature| monitor.observe(Some(now + Duration::from_secs(second)), Some(temperature), rule(), Duration::from_secs(2));
         assert!(!observe(0, 95.0));
         assert!(!observe(1, 20.0));
         assert!(!observe(2, 95.0));

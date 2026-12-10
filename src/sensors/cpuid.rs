@@ -294,17 +294,9 @@ pub fn decode_microarchitecture(vendor: &str, family: u32, model: u32, brand: &s
         "GenuineIntel" if family == 6 => match model {
             0x4E | 0x5E => ("Skylake", "14 nm"),
             0x8E | 0x9E => {
-                if brand_lower.contains("9900")
-                    || brand_lower.contains("9700")
-                    || brand_lower.contains("9600")
-                    || brand_lower.contains("9400")
-                {
+                if brand_lower.contains("9900") || brand_lower.contains("9700") || brand_lower.contains("9600") || brand_lower.contains("9400") {
                     ("Coffee Lake Refresh", "14 nm++")
-                } else if brand_lower.contains("8700")
-                    || brand_lower.contains("8600")
-                    || brand_lower.contains("8565")
-                    || brand_lower.contains("8250")
-                {
+                } else if brand_lower.contains("8700") || brand_lower.contains("8600") || brand_lower.contains("8565") || brand_lower.contains("8250") {
                     ("Kaby Lake / Coffee Lake", "14 nm+")
                 } else {
                     ("Kaby Lake / Coffee Lake", "14 nm")

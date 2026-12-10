@@ -66,9 +66,7 @@ pub fn parse_nvme_health_log(raw: &[u8], out: &mut DriveLiveHealth) -> bool {
         return false;
     }
     let u16_le = |off: usize| u16::from_le_bytes([raw[off], raw[off + 1]]);
-    let u64_le = |off: usize| {
-        u64::from_le_bytes([raw[off], raw[off + 1], raw[off + 2], raw[off + 3], raw[off + 4], raw[off + 5], raw[off + 6], raw[off + 7]])
-    };
+    let u64_le = |off: usize| u64::from_le_bytes([raw[off], raw[off + 1], raw[off + 2], raw[off + 3], raw[off + 4], raw[off + 5], raw[off + 6], raw[off + 7]]);
 
     out.critical_warning = Some(raw[0]);
     let comp_k = u16_le(1);
@@ -163,8 +161,8 @@ fn parse_storage_temperature_descriptor(raw: &[u8], out: &mut DriveLiveHealth) -
 #[cfg(target_os = "windows")]
 mod imp {
     use super::{
-        parse_nvme_health_descriptor, parse_storage_temperature_descriptor, DriveLiveHealth, NVME_DATA_TYPE_LOG_PAGE, NVME_HEALTH_LOG_SIZE,
-        PROTOCOL_TYPE_NVME, STORAGE_PROTOCOL_DATA_SIZE, STORAGE_PROTOCOL_HEADER_SIZE,
+        parse_nvme_health_descriptor, parse_storage_temperature_descriptor, DriveLiveHealth, NVME_DATA_TYPE_LOG_PAGE, NVME_HEALTH_LOG_SIZE, PROTOCOL_TYPE_NVME,
+        STORAGE_PROTOCOL_DATA_SIZE, STORAGE_PROTOCOL_HEADER_SIZE,
     };
     use std::ffi::c_void;
 
@@ -180,15 +178,7 @@ mod imp {
 
     #[link(name = "kernel32")]
     extern "system" {
-        fn CreateFileW(
-            name: *const u16,
-            access: u32,
-            share: u32,
-            sec: *const c_void,
-            disp: u32,
-            flags: u32,
-            tmpl: *mut c_void,
-        ) -> *mut c_void;
+        fn CreateFileW(name: *const u16, access: u32, share: u32, sec: *const c_void, disp: u32, flags: u32, tmpl: *mut c_void) -> *mut c_void;
         fn DeviceIoControl(
             handle: *mut c_void,
             code: u32,
@@ -372,9 +362,7 @@ mod tests {
         let offset = 48u32;
         let start = STORAGE_PROTOCOL_HEADER_SIZE + offset as usize;
         let mut raw = vec![0u8; start + NVME_HEALTH_LOG_SIZE];
-        for (field, value) in
-            [(0, 48), (4, 48), (8, PROTOCOL_TYPE_NVME), (12, NVME_DATA_TYPE_LOG_PAGE), (24, offset), (28, NVME_HEALTH_LOG_SIZE as u32)]
-        {
+        for (field, value) in [(0, 48), (4, 48), (8, PROTOCOL_TYPE_NVME), (12, NVME_DATA_TYPE_LOG_PAGE), (24, offset), (28, NVME_HEALTH_LOG_SIZE as u32)] {
             raw[field..field + 4].copy_from_slice(&value.to_le_bytes());
         }
         raw[start + 1..start + 3].copy_from_slice(&322u16.to_le_bytes());

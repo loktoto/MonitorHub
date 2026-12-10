@@ -19,11 +19,9 @@ struct Guid {
     data4: [u8; 8],
 }
 
-const CLSID_WBEM_LOCATOR: Guid =
-    Guid { data1: 0x4590_f811, data2: 0x1d3a, data3: 0x11d0, data4: [0x89, 0x1f, 0x00, 0xaa, 0x00, 0x4b, 0x2e, 0x24] };
+const CLSID_WBEM_LOCATOR: Guid = Guid { data1: 0x4590_f811, data2: 0x1d3a, data3: 0x11d0, data4: [0x89, 0x1f, 0x00, 0xaa, 0x00, 0x4b, 0x2e, 0x24] };
 
-const IID_IWBEM_LOCATOR: Guid =
-    Guid { data1: 0xdc12_a687, data2: 0x737f, data3: 0x11cf, data4: [0x88, 0x4d, 0x00, 0xaa, 0x00, 0x4b, 0x2e, 0x24] };
+const IID_IWBEM_LOCATOR: Guid = Guid { data1: 0xdc12_a687, data2: 0x737f, data3: 0x11cf, data4: [0x88, 0x4d, 0x00, 0xaa, 0x00, 0x4b, 0x2e, 0x24] };
 
 const COINIT_MULTITHREADED: u32 = 0x0;
 const CLSCTX_INPROC_SERVER: u32 = 0x1;
@@ -197,8 +195,7 @@ impl WmiRow {
         let wide: Vec<u16> = property.encode_utf16().chain(std::iter::once(0)).collect();
         let mut val = Variant::empty();
         let hr = unsafe {
-            let get_fn: extern "system" fn(*mut c_void, *const u16, i32, *mut Variant, *mut i32, *mut i32) -> i32 =
-                std::mem::transmute(self.obj.vtable_fn(4));
+            let get_fn: extern "system" fn(*mut c_void, *const u16, i32, *mut Variant, *mut i32, *mut i32) -> i32 = std::mem::transmute(self.obj.vtable_fn(4));
             get_fn(self.obj.as_ptr(), wide.as_ptr(), 0, &mut val, std::ptr::null_mut(), std::ptr::null_mut())
         };
         (hr >= 0).then_some(val)
@@ -223,9 +220,7 @@ impl WmiNamespace {
             let _ = CoInitializeEx(std::ptr::null_mut(), COINIT_MULTITHREADED);
         }
         let mut locator_ptr: *mut c_void = std::ptr::null_mut();
-        let hr = unsafe {
-            CoCreateInstance(&CLSID_WBEM_LOCATOR, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_IWBEM_LOCATOR, &mut locator_ptr)
-        };
+        let hr = unsafe { CoCreateInstance(&CLSID_WBEM_LOCATOR, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_IWBEM_LOCATOR, &mut locator_ptr) };
         if hr < 0 || locator_ptr.is_null() {
             return None;
         }
@@ -295,8 +290,7 @@ impl WmiNamespace {
             return None;
         }
         let enumerator = ComPtr(enum_ptr);
-        let next_fn: extern "system" fn(*mut c_void, i32, u32, *mut *mut c_void, *mut u32) -> i32 =
-            unsafe { std::mem::transmute(enumerator.vtable_fn(4)) };
+        let next_fn: extern "system" fn(*mut c_void, i32, u32, *mut *mut c_void, *mut u32) -> i32 = unsafe { std::mem::transmute(enumerator.vtable_fn(4)) };
         let mut rows = Vec::new();
         for _ in 0..4096 {
             let mut obj_ptr: *mut c_void = std::ptr::null_mut();

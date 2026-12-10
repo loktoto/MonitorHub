@@ -12,10 +12,8 @@ pub fn export(path: &Path, format: Format, records: &[ResultRecord]) -> Result<(
         return Err("No test results to export.".into());
     }
     let data = match format {
-        Format::Json => {
-            serde_json::to_vec_pretty(&serde_json::json!({"schema_version":1,"app_version":env!("CARGO_PKG_VERSION"),"results":records}))
-                .map_err(|e| e.to_string())?
-        }
+        Format::Json => serde_json::to_vec_pretty(&serde_json::json!({"schema_version":1,"app_version":env!("CARGO_PKG_VERSION"),"results":records}))
+            .map_err(|e| e.to_string())?,
         Format::Text => {
             let mut out = format!("Monitor Hub report · version {}\n\n", env!("CARGO_PKG_VERSION"));
             for r in records {
@@ -23,12 +21,9 @@ pub fn export(path: &Path, format: Format, records: &[ResultRecord]) -> Result<(
                     crate::stress::Kind::Cpu => format!("workers {}, workload {}", r.config.workers, r.config.cpu_workload.label()),
                     crate::stress::Kind::Gpu => format!("GPU {}", r.config.gpu_adapter.as_deref().unwrap_or("not selected")),
                     crate::stress::Kind::Memory => format!("memory {} MiB", r.config.mib),
-                    crate::stress::Kind::Disk => format!(
-                        "file {} MiB, write cap {} MiB, directory {}",
-                        r.config.mib,
-                        r.config.disk_write_limit_mib,
-                        r.config.directory.display()
-                    ),
+                    crate::stress::Kind::Disk => {
+                        format!("file {} MiB, write cap {} MiB, directory {}", r.config.mib, r.config.disk_write_limit_mib, r.config.directory.display())
+                    }
                     crate::stress::Kind::Combined => {
                         format!("workers {}, memory {} MiB, pattern {}", r.config.workers, r.config.mib, r.config.mem_pattern.label())
                     }
@@ -83,12 +78,9 @@ pub fn render_certificate(record: &ResultRecord, peak_c: Option<f32>) -> String 
         crate::stress::Kind::Disk => {
             format!("File: {} MiB, write cap {} MiB (directory omitted)", record.config.mib, record.config.disk_write_limit_mib)
         }
-        crate::stress::Kind::Combined => format!(
-            "CPU workers: {}, memory {} MiB, pattern {}",
-            record.config.workers,
-            record.config.mib,
-            record.config.mem_pattern.label()
-        ),
+        crate::stress::Kind::Combined => {
+            format!("CPU workers: {}, memory {} MiB, pattern {}", record.config.workers, record.config.mib, record.config.mem_pattern.label())
+        }
         crate::stress::Kind::Vram => format!("VRAM: {} MiB pattern check", record.config.mib),
         crate::stress::Kind::Power => format!("CPU workers: {}, GPU power load", record.config.workers),
     };
@@ -153,11 +145,8 @@ mod tests {
     };
     #[test]
     fn exports_json_with_relevant_configuration_and_never_overwrites() {
-        let dir = std::env::temp_dir().join(format!(
-            "hub-report-test-{}-{}",
-            std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("hub-report-test-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir(&dir).unwrap();
         let path = dir.join("report.json");
         let record = ResultRecord {
@@ -200,11 +189,8 @@ mod tests {
 
     #[test]
     fn certificate_is_shareable_and_honest_about_scope() {
-        let dir = std::env::temp_dir().join(format!(
-            "hub-cert-test-{}-{}",
-            std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("hub-cert-test-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir(&dir).unwrap();
         let record = ResultRecord {
             kind: Kind::Disk,

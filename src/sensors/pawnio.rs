@@ -220,13 +220,7 @@ mod imp {
         let mut elevated: u32 = 0;
         let mut ret_len: u32 = 0;
         let ok = unsafe {
-            GetTokenInformation(
-                token,
-                TOKEN_ELEVATION,
-                (&mut elevated as *mut u32).cast::<c_void>(),
-                std::mem::size_of::<u32>() as u32,
-                &mut ret_len,
-            )
+            GetTokenInformation(token, TOKEN_ELEVATION, (&mut elevated as *mut u32).cast::<c_void>(), std::mem::size_of::<u32>() as u32, &mut ret_len)
         };
         unsafe { CloseHandle(token) };
         ok != 0 && elevated != 0
@@ -304,8 +298,8 @@ mod imp {
         fn load_dll() -> Option<Self> {
             let mut candidates: Vec<PathBuf> = Vec::new();
             // 1. Registry InstallLocation (official PawnIO installer)
-            if let Ok(key) = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
-                .open_subkey(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO")
+            if let Ok(key) =
+                winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE).open_subkey(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO")
             {
                 if let Ok(dir) = key.get_value::<String, _>("InstallLocation") {
                     candidates.push(PathBuf::from(dir).join("PawnIOLib.dll"));
@@ -685,8 +679,7 @@ mod imp {
                     let blob = find_module_blob("AMDFamily17.bin")?;
                     let handle = lib.load_module(&blob).ok()?;
                     let mut out = [0u64; 1];
-                    let energy_unit =
-                        lib.exec(handle, b"ioctl_read_msr\0", &[0xC001_0299], &mut out).then(|| decode_rapl_energy_unit(out[0])).flatten();
+                    let energy_unit = lib.exec(handle, b"ioctl_read_msr\0", &[0xC001_0299], &mut out).then(|| decode_rapl_energy_unit(out[0])).flatten();
                     return Some(CpuBackend::AmdZen(AmdZenBackend {
                         handle,
                         family: info.family,
@@ -708,8 +701,7 @@ mod imp {
                         .then(|| ((out[0] >> 16) & 0xFF) as f32)
                         .filter(|t| (60.0..=125.0).contains(t))
                         .unwrap_or(100.0);
-                    let energy_unit =
-                        lib.exec(handle, b"ioctl_read_msr\0", &[0x606], &mut out).then(|| decode_rapl_energy_unit(out[0])).flatten();
+                    let energy_unit = lib.exec(handle, b"ioctl_read_msr\0", &[0x606], &mut out).then(|| decode_rapl_energy_unit(out[0])).flatten();
                     return Some(CpuBackend::Intel(IntelMsrBackend {
                         handle,
                         brand: cpu_brand.to_owned(),
@@ -741,10 +733,7 @@ mod imp {
             let product_low = product.to_ascii_lowercase();
             let gigabyte_board = vendor_low.contains("gigabyte");
             let gigabyte_x570_profile = gigabyte_board
-                && (product_low.contains("x570")
-                    || product_low.contains("b550")
-                    || product_low.contains("b450")
-                    || product_low.contains("aorus"));
+                && (product_low.contains("x570") || product_low.contains("b550") || product_low.contains("b450") || product_low.contains("aorus"));
 
             let _guard = GlobalMutex::lock(r"Global\Access_ISABUS.HTP.Method", 50);
 
@@ -964,9 +953,7 @@ mod imp {
                         ));
                     }
                 }
-                if ((tfn & 0x02) == 0 || matches!(amd.model, 0x11 | 0x21 | 0x31 | 0x71))
-                    && lib.exec(amd.handle, b"ioctl_read_smn\0", &[p1_off], &mut smn)
-                {
+                if ((tfn & 0x02) == 0 || matches!(amd.model, 0x11 | 0x21 | 0x31 | 0x71)) && lib.exec(amd.handle, b"ioctl_read_smn\0", &[p1_off], &mut smn) {
                     if let Some(v) = decode_amd_svi2_voltage(smn[0] as u32) {
                         out.metrics.push(Sensor::new(
                             "pawnio:amd:vdd_soc".into(),

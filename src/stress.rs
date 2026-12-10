@@ -742,9 +742,7 @@ pub fn start(
     context: ReportContext,
 ) -> Result<(), String> {
     let gpu_adapter = adapter.clone();
-    start_with(config, state, cancel, context, adapter, move |config, cancel, deadline, state| {
-        gpu(config, gpu_adapter.as_ref(), cancel, deadline, state)
-    })
+    start_with(config, state, cancel, context, adapter, move |config, cancel, deadline, state| gpu(config, gpu_adapter.as_ref(), cancel, deadline, state))
 }
 
 pub fn start_gpu_in_worker(
@@ -796,10 +794,7 @@ fn start_with(
             "Limits: timed 1–{MAX_TIMED_SECONDS}s (24h) or Continuous/Passes; CPU 1–{MAX_WORKERS} workers; memory 1–{MAX_MEMORY_MIB} MiB; disk file 1–{MAX_DISK_FILE_MIB} MiB (cap >= file size, max {MAX_DISK_WRITE_CAP_MIB} MiB); VRAM 1–{MAX_VRAM_MIB} MiB; delayed start 0–{MAX_DELAY_START_SECS}s."
         ));
     }
-    if config.kind == Kind::Disk
-        && config.run_mode == RunMode::Passes
-        && config.target_passes * config.mib as u64 > config.disk_write_limit_mib
-    {
+    if config.kind == Kind::Disk && config.run_mode == RunMode::Passes && config.target_passes * config.mib as u64 > config.disk_write_limit_mib {
         return Err(format!(
             "{} passes of {} MiB require a write cap of at least {} MiB.",
             config.target_passes,
@@ -822,13 +817,7 @@ fn start_with(
             Kind::Cpu | Kind::Combined | Kind::Power => config.workers,
             _ => 1,
         };
-        s.live = Progress {
-            units: 0,
-            unit_label: config.kind.unit(),
-            errors: 0,
-            phase: "Preparing…".into(),
-            worker_ok: vec![true; worker_count],
-        };
+        s.live = Progress { units: 0, unit_label: config.kind.unit(), errors: 0, phase: "Preparing…".into(), worker_ok: vec![true; worker_count] };
     }
     thread::spawn(move || {
         // Delayed start: wait (cancellably) before any load or timer begins.
@@ -1113,10 +1102,7 @@ fn cpu(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mutex<
                 let mut linpack_c = if workload == CpuWorkload::Linpack { vec![0.0f64; linpack_n * linpack_n] } else { Vec::new() };
                 let mut n = 0u64;
                 let mut bad = 0u64;
-                while !reached_deadline(deadline)
-                    && !cancel.load(Ordering::Relaxed)
-                    && !halt.load(Ordering::Relaxed)
-                    && target_per_worker.is_none_or(|t| n < t)
+                while !reached_deadline(deadline) && !cancel.load(Ordering::Relaxed) && !halt.load(Ordering::Relaxed) && target_per_worker.is_none_or(|t| n < t)
                 {
                     let ok = match workload {
                         CpuWorkload::IntegerVerify => cpu_result_is_correct(calculation(0)),
@@ -1142,13 +1128,7 @@ fn cpu(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mutex<
                                 *next = Instant::now() + Duration::from_millis(200);
                                 drop(next);
                                 let health: Vec<bool> = worker_health.iter().map(|f| f.load(Ordering::Relaxed)).collect();
-                                publish_workers(
-                                    live,
-                                    published_rounds.load(Ordering::Relaxed),
-                                    published_errors.load(Ordering::Relaxed),
-                                    phase_label,
-                                    health,
-                                );
+                                publish_workers(live, published_rounds.load(Ordering::Relaxed), published_errors.load(Ordering::Relaxed), phase_label, health);
                             }
                         }
                     }
@@ -1187,9 +1167,7 @@ fn memory(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mut
     let requested = c.mib as u64 * 1024 * 1024;
     let allowed_mib = safe_max_memory_mib(sys.available_memory());
     if c.mib > allowed_mib {
-        return Err(
-            format!("Requested {} MiB exceeds safe available memory limit ({allowed_mib} MiB, preserving OS headroom).", c.mib,).into()
-        );
+        return Err(format!("Requested {} MiB exceeds safe available memory limit ({allowed_mib} MiB, preserving OS headroom).", c.mib,).into());
     }
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(requested as usize).map_err(|e| format!("Allocation failed: {e}"))?;
@@ -1233,11 +1211,7 @@ fn memory(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mut
                 note_error(
                     &mut errors,
                     &mut error_count,
-                    ErrorDetail::new(
-                        format!("pass {} · offset {index} ({:#x})", passes + 1, index),
-                        format!("{expected:#04x}"),
-                        format!("{actual:#04x}"),
-                    ),
+                    ErrorDetail::new(format!("pass {} · offset {index} ({:#x})", passes + 1, index), format!("{expected:#04x}"), format!("{actual:#04x}")),
                 );
                 if error_count >= MAX_STORED_ERRORS as u64 {
                     break 'verify;
@@ -1263,19 +1237,12 @@ fn memory(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mut
     if error_count > 0 {
         return Ok(Outcome {
             verified: passes,
-            detail: format!(
-                "{passes} complete write/read passes over {} MiB with {}; {error_count} mismatch(es) recorded",
-                c.mib,
-                pattern.label()
-            ),
+            detail: format!("{passes} complete write/read passes over {} MiB with {}; {error_count} mismatch(es) recorded", c.mib, pattern.label()),
             errors,
             error_count,
         });
     }
-    Ok(Outcome::new(
-        passes,
-        format!("{passes} complete write/read passes over {} MiB with {}; no mismatches detected", c.mib, pattern.label()),
-    ))
+    Ok(Outcome::new(passes, format!("{passes} complete write/read passes over {} MiB with {}; no mismatches detected", c.mib, pattern.label())))
 }
 
 pub(crate) struct Scratch(PathBuf);
@@ -1309,13 +1276,7 @@ pub(crate) fn scratch_with_options(dir: &Path, options: &OpenOptions) -> Result<
 fn disk(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mutex<State>) -> Result<Outcome, TestError> {
     disk_with_cap(c, cancel, deadline, c.disk_write_limit_mib, live)
 }
-fn disk_with_cap(
-    c: &Config,
-    cancel: &AtomicBool,
-    deadline: Option<Instant>,
-    cap_mib: u64,
-    live: &Mutex<State>,
-) -> Result<Outcome, TestError> {
+fn disk_with_cap(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, cap_mib: u64, live: &Mutex<State>) -> Result<Outcome, TestError> {
     let (_scratch, mut file) = scratch(&c.directory)?;
     let pattern = c.disk_pattern;
     let block: Vec<u8> = (0..1024 * 1024).map(|i| pattern.byte(i)).collect();
@@ -1324,11 +1285,7 @@ fn disk_with_cap(
     let mut written = 0u64;
     let mut errors: Vec<ErrorDetail> = Vec::new();
     let mut error_count = 0u64;
-    while !reached_deadline(deadline)
-        && !cancel.load(Ordering::Relaxed)
-        && written + c.mib as u64 <= cap_mib
-        && target_passes.is_none_or(|t| passes < t)
-    {
+    while !reached_deadline(deadline) && !cancel.load(Ordering::Relaxed) && written + c.mib as u64 <= cap_mib && target_passes.is_none_or(|t| passes < t) {
         let errors_before = error_count;
         file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
         for _ in 0..c.mib {
@@ -1345,12 +1302,7 @@ fn disk_with_cap(
         for chunk_index in 0..c.mib {
             if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
                 publish(live, passes, error_count, pattern.label());
-                return Ok(Outcome {
-                    verified: passes,
-                    detail: format!("{passes} verified passes; {written} MiB written"),
-                    errors,
-                    error_count,
-                });
+                return Ok(Outcome { verified: passes, detail: format!("{passes} verified passes; {written} MiB written"), errors, error_count });
             }
             file.read_exact(&mut read).map_err(|e| format!("Read failed: {e}"))?;
             if read != block {
@@ -1382,10 +1334,7 @@ fn disk_with_cap(
     if error_count > 0 {
         return Ok(Outcome {
             verified: passes,
-            detail: format!(
-                "{passes} verified passes; {written} MiB written with {}; {error_count} mismatch(es) recorded",
-                pattern.label()
-            ),
+            detail: format!("{passes} verified passes; {written} MiB written with {}; {error_count} mismatch(es) recorded", pattern.label()),
             errors,
             error_count,
         });
@@ -1396,12 +1345,7 @@ fn disk_with_cap(
 /// Merge two sub-check outcomes (combined / power): sums verified work and
 /// errors, keeps the first mismatch details, preserves Unavailable, and
 /// joins any hard failures.
-fn merge_pair(
-    prefix: &str,
-    phase: &str,
-    parts: [(&str, Result<Outcome, TestError>); 2],
-    live: &Mutex<State>,
-) -> Result<Outcome, TestError> {
+fn merge_pair(prefix: &str, phase: &str, parts: [(&str, Result<Outcome, TestError>); 2], live: &Mutex<State>) -> Result<Outcome, TestError> {
     let (mut verified, mut errors, mut error_count) = (0u64, Vec::new(), 0u64);
     let (mut details, mut failures) = (Vec::new(), Vec::new());
     for (name, result) in parts {
@@ -1458,8 +1402,7 @@ fn combined(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &M
             }
         });
         let cpu_result = cpu_handle.join().unwrap_or_else(|_| Err(TestError::Failed("CPU worker panicked during combined check".into())));
-        let mem_result =
-            mem_handle.join().unwrap_or_else(|_| Err(TestError::Failed("Memory worker panicked during combined check".into())));
+        let mem_result = mem_handle.join().unwrap_or_else(|_| Err(TestError::Failed("Memory worker panicked during combined check".into())));
         done.store(true, Ordering::Relaxed);
         let _ = merger.join();
         (cpu_result, mem_result)
@@ -1586,18 +1529,14 @@ mod tests {
     }
     #[test]
     fn disk_writes_verifies_and_cleans_up_without_touching_existing_files() {
-        let dir = std::env::temp_dir().join(format!(
-            "monitor-hub-test-{}-{}",
-            std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("monitor-hub-test-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir(&dir).unwrap();
         let sentinel = dir.join("keep.txt");
         fs::write(&sentinel, b"keep").unwrap();
         let mut config = test_config(Kind::Disk);
         config.directory = dir.clone();
-        let result =
-            disk_with_cap(&config, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(10)), 1, &dummy_live()).unwrap();
+        let result = disk_with_cap(&config, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(10)), 1, &dummy_live()).unwrap();
         assert!(result.detail.starts_with("1 verified passes"), "{result:?}");
         assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
@@ -1605,9 +1544,7 @@ mod tests {
     }
     #[test]
     fn memory_completes_a_pattern_pass() {
-        let result =
-            memory(&test_config(Kind::Memory), &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(2)), &dummy_live())
-                .unwrap();
+        let result = memory(&test_config(Kind::Memory), &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(2)), &dummy_live()).unwrap();
         assert!(!result.detail.starts_with("0 "), "{result:?}");
     }
     #[test]
@@ -1659,8 +1596,7 @@ mod tests {
         cfg.dataset = DatasetSize::Small;
         cfg.gpu_intensity = GpuIntensity::Light;
         cfg.seconds = 2;
-        let result =
-            power(&cfg, Some(&adapter.handle), &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(3)), &dummy_live());
+        let result = power(&cfg, Some(&adapter.handle), &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(3)), &dummy_live());
         match result {
             Ok(outcome) => {
                 assert!(outcome.verified > 0, "{}", outcome.detail);
@@ -1719,14 +1655,7 @@ mod tests {
     }
     #[test]
     fn cancelled_disk_test_does_not_write() {
-        let result = disk_with_cap(
-            &test_config(Kind::Disk),
-            &AtomicBool::new(true),
-            Some(Instant::now() + Duration::from_secs(1)),
-            1,
-            &dummy_live(),
-        )
-        .unwrap();
+        let result = disk_with_cap(&test_config(Kind::Disk), &AtomicBool::new(true), Some(Instant::now() + Duration::from_secs(1)), 1, &dummy_live()).unwrap();
         assert!(result.detail.contains("0 MiB written"));
     }
     #[test]
@@ -1745,8 +1674,7 @@ mod tests {
     #[test]
     fn mismatch_evidence_survives_cancellation_and_report_classification() {
         let evidence = ErrorDetail::new("offset 7", "0x55", "0x54");
-        let (status, result) =
-            classify(Ok(Outcome { verified: 3, detail: "Readback mismatch".into(), errors: vec![evidence.clone()], error_count: 1 }), true);
+        let (status, result) = classify(Ok(Outcome { verified: 3, detail: "Readback mismatch".into(), errors: vec![evidence.clone()], error_count: 1 }), true);
         assert_eq!(status, Status::Failed);
         assert_eq!(result.verified, 3);
         assert_eq!(result.error_count, 1);
@@ -1776,17 +1704,10 @@ mod tests {
             let state = Arc::new(Mutex::new(State::default()));
             let cancel = Arc::new(AtomicBool::new(false));
             let (finish, worker) = std::sync::mpsc::channel();
-            start_with(
-                test_config(Kind::Gpu),
-                Arc::clone(&state),
-                Arc::clone(&cancel),
-                ReportContext::default(),
-                None,
-                move |_, _, _, _| {
-                    worker.recv_timeout(Duration::from_secs(2)).map_err(|_| TestError::Failed("mock worker wait timed out".into()))?;
-                    Ok(Outcome::new(0, "Fixture finished.".into()))
-                },
-            )
+            start_with(test_config(Kind::Gpu), Arc::clone(&state), Arc::clone(&cancel), ReportContext::default(), None, move |_, _, _, _| {
+                worker.recv_timeout(Duration::from_secs(2)).map_err(|_| TestError::Failed("mock worker wait timed out".into()))?;
+                Ok(Outcome::new(0, "Fixture finished.".into()))
+            })
             .unwrap();
             {
                 let mut run = state.lock().unwrap();
@@ -1856,10 +1777,7 @@ mod tests {
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
-        assert!(matches!(
-            disk(&c, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(1)), &dummy_live(),),
-            Err(TestError::Failed(_))
-        ));
+        assert!(matches!(disk(&c, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(1)), &dummy_live(),), Err(TestError::Failed(_))));
     }
     #[test]
     fn patterns_are_deterministic_and_distinct() {
@@ -1892,8 +1810,7 @@ mod tests {
             config.mem_pattern = pattern;
             config.run_mode = RunMode::Passes;
             config.target_passes = 1;
-            let result = memory(&config, &AtomicBool::new(false), None, &dummy_live())
-                .unwrap_or_else(|e| panic!("{} failed: {e:?}", pattern.label()));
+            let result = memory(&config, &AtomicBool::new(false), None, &dummy_live()).unwrap_or_else(|e| panic!("{} failed: {e:?}", pattern.label()));
             assert_eq!(result.verified, 1, "{result:?}");
             assert_eq!(result.error_count, 0, "{result:?}");
             assert!(result.detail.contains(pattern.label()));

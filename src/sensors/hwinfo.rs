@@ -72,17 +72,7 @@ fn decode(rows: impl IntoIterator<Item = (String, String, String)>) -> Vec<Senso
         let domain = classify_domain(device, label, &key);
         let cpu_core = unit == Unit::Celsius && is_cpu_core_label(device, label);
         let hot_spot = unit == Unit::Celsius && is_hotspot_label(label);
-        let sensor = Sensor {
-            key: key.clone(),
-            label: label.to_owned(),
-            source: SOURCE,
-            domain,
-            device: device.to_owned(),
-            value,
-            unit,
-            cpu_core,
-            hot_spot,
-        };
+        let sensor = Sensor { key: key.clone(), label: label.to_owned(), source: SOURCE, domain, device: device.to_owned(), value, unit, cpu_core, hot_spot };
         sensors.entry(key).and_modify(|row| *row = None).or_insert(Some(sensor));
     }
     sensors.into_values().flatten().collect()
@@ -246,8 +236,7 @@ fn read_key(key: &winreg::RegKey) -> Option<Vec<Sensor>> {
 
     const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
     const TICKS_PER_SECOND: u64 = 10_000_000;
-    let ticks =
-        |info: &RegKeyMetadata| (u64::from(info.last_write_time.dwHighDateTime) << 32) | u64::from(info.last_write_time.dwLowDateTime);
+    let ticks = |info: &RegKeyMetadata| (u64::from(info.last_write_time.dwHighDateTime) << 32) | u64::from(info.last_write_time.dwLowDateTime);
     let initial = key.query_info().ok()?;
     let written = ticks(&initial).checked_sub(UNIX_EPOCH_TICKS)?;
     let now = UNIX_EPOCH.elapsed().ok()?.as_nanos() / 100;

@@ -402,10 +402,7 @@ mod tests {
     #[test]
     fn parses_dxgi_luid_and_engine_type_from_pdh_names() {
         assert_eq!(parse_luid_from_instance("luid_0x00000000_0x00011555_phys_0"), Some(0x0001_1555));
-        assert_eq!(
-            parse_luid_from_instance("pid_1132_luid_0x00000001_0x00011555_phys_0_eng_0_engtype_3D"),
-            Some((1u64 << 32) | 0x0001_1555)
-        );
+        assert_eq!(parse_luid_from_instance("pid_1132_luid_0x00000001_0x00011555_phys_0_eng_0_engtype_3D"), Some((1u64 << 32) | 0x0001_1555));
         assert_eq!(parse_engine_type("pid_1132_luid_0x00000000_0x00011555_phys_0_eng_2_engtype_VideoDecode"), Some("VideoDecode"));
     }
 }

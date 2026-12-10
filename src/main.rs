@@ -20,10 +20,7 @@ use monitor_hub::{
     settings::{Locale, OverviewOpen, Settings},
     smart::SmartReport,
     specs::{self, SystemSpecs},
-    stress::{
-        CpuWorkload, DatasetSize, DiskPattern, GpuIntensity, Kind, MemPattern, RunMode, State, MAX_DISK_WRITE_CAP_MIB, MAX_TIMED_SECONDS,
-        MAX_WORKERS,
-    },
+    stress::{CpuWorkload, DatasetSize, DiskPattern, GpuIntensity, Kind, MemPattern, RunMode, State, MAX_DISK_WRITE_CAP_MIB, MAX_TIMED_SECONDS, MAX_WORKERS},
     telemetry::{self, SamplingControl, Snapshot},
 };
 use std::{
@@ -438,10 +435,7 @@ impl App {
         );
 
         let cache_path = Settings::inventory_path();
-        let cached = cache_path
-            .as_deref()
-            .and_then(specs::load_cache)
-            .filter(|(specs, _)| !specs.cpu.name.is_empty() || !specs.model_name.is_empty());
+        let cached = cache_path.as_deref().and_then(specs::load_cache).filter(|(specs, _)| !specs.cpu.name.is_empty() || !specs.model_name.is_empty());
         if let Ok(mut slot) = app.specs.lock() {
             *slot = cached.map(|(specs, _)| Arc::new(specs));
         }
@@ -519,11 +513,7 @@ impl App {
             delay_start_secs: 0,
             mib: settings.mib.clamp(1, 16_384),
             disk_write_limit_mib: settings.disk_write_limit_mib.clamp(settings.mib.clamp(1, 16_384) as u64, MAX_DISK_WRITE_CAP_MIB),
-            directory: if settings.directory.trim().is_empty() {
-                std::env::temp_dir().to_string_lossy().into_owned()
-            } else {
-                settings.directory.clone()
-            },
+            directory: if settings.directory.trim().is_empty() { std::env::temp_dir().to_string_lossy().into_owned() } else { settings.directory.clone() },
             disk_benchmark: None,
             disk_bench_mount: String::new(),
             disk_bench_mib: 16,
@@ -738,8 +728,7 @@ impl App {
             })
             .flatten();
 
-        if running && fresh_until.is_some() && snapshot.updated_at.zip(run_started).is_some_and(|(sample_at, started)| sample_at >= started)
-        {
+        if running && fresh_until.is_some() && snapshot.updated_at.zip(run_started).is_some_and(|(sample_at, started)| sample_at >= started) {
             if let Some(value) = hottest {
                 self.run_peak_c = Some(self.run_peak_c.map_or(value, |peak| peak.max(value)));
             }
@@ -754,17 +743,12 @@ impl App {
             }
         }
 
-        let rule =
-            Threshold { celsius: self.alert_celsius, hold: Duration::from_secs(self.alert_hold_secs), severity: self.alert_severity };
+        let rule = Threshold { celsius: self.alert_celsius, hold: Duration::from_secs(self.alert_hold_secs), severity: self.alert_severity };
         let advisory_temperature = snapshot.advisory_temperature(&self.alert_sensor_key, hottest);
         if self.alert.observe(snapshot.updated_at.filter(|_| fresh_until.is_some()), advisory_temperature, rule, fresh_for) {
-            let source = snapshot
-                .temperatures
-                .iter()
-                .find(|sensor| sensor.key == self.alert_sensor_key)
-                .map_or("Hottest sensor", |sensor| sensor.label.as_str());
-            self.message =
-                format!("{} · {source} stayed at or above {:.0} °C for {} s.", rule.severity.label(), rule.celsius, self.alert_hold_secs);
+            let source =
+                snapshot.temperatures.iter().find(|sensor| sensor.key == self.alert_sensor_key).map_or("Hottest sensor", |sensor| sensor.label.as_str());
+            self.message = format!("{} · {source} stayed at or above {:.0} °C for {} s.", rule.severity.label(), rule.celsius, self.alert_hold_secs);
         }
         if let Some(stale_at) = fresh_until {
             // Wake once to show STALE if sampling stalls.
@@ -780,9 +764,7 @@ impl App {
         // A modifier can be released before this frame processes the keypress.
         let shortcut_modifiers = |input: &egui::InputState, shortcut| {
             input.events.iter().find_map(|event| match event {
-                egui::Event::Key { key, pressed: true, modifiers, .. } if *key == shortcut && (modifiers.command || modifiers.ctrl) => {
-                    Some(*modifiers)
-                }
+                egui::Event::Key { key, pressed: true, modifiers, .. } if *key == shortcut && (modifiers.command || modifiers.ctrl) => Some(*modifiers),
                 _ => None,
             })
         };
@@ -875,11 +857,7 @@ impl App {
         let narrow = self.compact_mode || ctx.screen_rect().width() < SECONDARY_NAV_MIN_WIDTH;
         let pad_x = if narrow { 10 } else { 20 };
         let pad_top = if narrow { 8 } else { 15 };
-        let frame = egui::Frame {
-            fill: BG,
-            inner_margin: egui::Margin { left: pad_x, right: pad_x, top: pad_top, bottom: 0 },
-            ..Default::default()
-        };
+        let frame = egui::Frame { fill: BG, inner_margin: egui::Margin { left: pad_x, right: pad_x, top: pad_top, bottom: 0 }, ..Default::default() };
 
         let inline_nav = narrow || !self.sidebar_open;
         let locale = self.locale;
@@ -893,9 +871,7 @@ impl App {
                 ui.add_space(5.0);
             }
             ui.horizontal(|ui| {
-                ui.heading(
-                    RichText::new(self.page.localized(locale).title).size(if narrow { 19.5 } else { TYPE_TITLE }).strong().color(TEXT),
-                );
+                ui.heading(RichText::new(self.page.localized(locale).title).size(if narrow { 19.5 } else { TYPE_TITLE }).strong().color(TEXT));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let pages = self.page.workspace().pages();
                     if inline_nav && pages.len() == 2 {
@@ -904,9 +880,7 @@ impl App {
                             self.page = other;
                         }
                     }
-                    if self.page == Page::Overview
-                        && !inline_nav
-                        && ghost_button(ui, locale.text("Open Stress Lab", "開啟壓力測試", "打开压力测试")).clicked()
+                    if self.page == Page::Overview && !inline_nav && ghost_button(ui, locale.text("Open Stress Lab", "開啟壓力測試", "打开压力测试")).clicked()
                     {
                         self.page = Page::Tests;
                     }
@@ -941,14 +915,9 @@ impl App {
                 match self.page {
                     Page::Overview => self.view_overview(ui, &snapshot),
                     Page::Thermal => self.view_thermal(ui, &snapshot),
-                    Page::Cpu
-                    | Page::Gpu
-                    | Page::Memory
-                    | Page::Storage
-                    | Page::Motherboard
-                    | Page::Drivers
-                    | Page::Network
-                    | Page::Bluetooth => self.view_hardware_page(ui, &snapshot),
+                    Page::Cpu | Page::Gpu | Page::Memory | Page::Storage | Page::Motherboard | Page::Drivers | Page::Network | Page::Bluetooth => {
+                        self.view_hardware_page(ui, &snapshot)
+                    }
                     Page::Details => self.view_details(ui, &snapshot),
                     Page::Processes => self.view_processes(ui, &snapshot),
                     Page::Frames => self.view_frames(ui),
@@ -1004,8 +973,7 @@ impl App {
         self.text_focus_last_frame = ctx.wants_keyboard_input();
 
         // Switch collection on the frame that handles navigation.
-        self.process_wanted
-            .store(self.page == Page::Processes || (self.show_palette && !self.palette_query.trim().is_empty()), Ordering::Relaxed);
+        self.process_wanted.store(self.page == Page::Processes || (self.show_palette && !self.palette_query.trim().is_empty()), Ordering::Relaxed);
         if self.last_page != self.page {
             ctx.request_repaint();
         }
@@ -1022,8 +990,7 @@ impl App {
         if paused != previous_pause || port != previous_port || self.hwinfo_gadget_enabled != previous_hwinfo {
             self.sampling_control.wake();
         }
-        let pending_recorder_notice =
-            self.recorder.as_ref().is_some_and(|recorder| recorder.status().closed) && !self.recorder_closed_noticed;
+        let pending_recorder_notice = self.recorder.as_ref().is_some_and(|recorder| recorder.status().closed) && !self.recorder_closed_noticed;
         if pending_recorder_notice {
             ctx.request_repaint();
         } else if running || recording {
@@ -1083,17 +1050,10 @@ mod tests {
             ..Snapshot::default()
         });
         let inventory = Arc::new(SystemSpecs {
-            drivers: (0..350)
-                .map(|n| specs::DriverSpec { name: format!("Driver {n}"), class_name: "Display".into(), ..Default::default() })
-                .collect(),
+            drivers: (0..350).map(|n| specs::DriverSpec { name: format!("Driver {n}"), class_name: "Display".into(), ..Default::default() }).collect(),
             memory: specs::MemoryProfile {
                 modules: (0..16)
-                    .map(|n| specs::MemoryModule {
-                        slot: format!("DIMM{n}"),
-                        kind: "DDR5".into(),
-                        size_bytes: Some(2 << 30),
-                        ..Default::default()
-                    })
+                    .map(|n| specs::MemoryModule { slot: format!("DIMM{n}"), kind: "DDR5".into(), size_bytes: Some(2 << 30), ..Default::default() })
                     .collect(),
                 ..Default::default()
             },
@@ -1110,16 +1070,10 @@ mod tests {
             *app.specs.lock().unwrap() = Some(Arc::clone(&inventory));
             for page in Page::ALL {
                 app.page = page;
-                let input = egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
-                    ..Default::default()
-                };
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))), ..Default::default() };
                 let output = ctx.run(input, |ctx| app.render(ctx));
                 assert!(!output.shapes.is_empty(), "{page:?} did not render at {width}×{height}");
-                assert!(
-                    output.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)),
-                    "{page:?} reused a widget ID at {width}×{height}"
-                );
+                assert!(output.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)), "{page:?} reused a widget ID at {width}×{height}");
             }
         }
     }
@@ -1175,13 +1129,10 @@ mod tests {
             }],
             ..Default::default()
         });
-        let output = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 520.0))),
-                ..Default::default()
-            },
-            |ctx| app.render(ctx),
-        );
+        let output = ctx
+            .run(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 520.0))), ..Default::default() }, |ctx| {
+                app.render(ctx)
+            });
         let mut rendered = Vec::new();
         for shape in &output.shapes {
             walk(&shape.shape, &mut rendered);
@@ -1193,10 +1144,8 @@ mod tests {
 
     #[test]
     fn advisory_alert_tracks_the_selected_sensor_and_never_substitutes_a_hotter_one() {
-        let snapshot = Snapshot {
-            temperatures: vec![telemetry::Temperature { key: "core-0".into(), celsius: Some(52.0), ..Default::default() }],
-            ..Default::default()
-        };
+        let snapshot =
+            Snapshot { temperatures: vec![telemetry::Temperature { key: "core-0".into(), celsius: Some(52.0), ..Default::default() }], ..Default::default() };
         let hottest = Some(93.0);
         assert_eq!(snapshot.advisory_temperature("", hottest), hottest);
         assert_eq!(snapshot.advisory_temperature("core-0", hottest), Some(52.0));
@@ -1228,20 +1177,10 @@ mod tests {
         for events in [
             vec![],
             vec![egui::Event::Text("tz01".into())],
-            vec![egui::Event::Key {
-                key: egui::Key::Enter,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
+            vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }],
         ] {
             let _ = ctx.run(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 520.0))),
-                    events,
-                    ..Default::default()
-                },
+                egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 520.0))), events, ..Default::default() },
                 |ctx| app.render(ctx),
             );
         }
@@ -1268,11 +1207,7 @@ mod tests {
             app.page = Page::Overview;
             let mut frame = |events| {
                 ctx.run(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 520.0))),
-                        events,
-                        ..Default::default()
-                    },
+                    egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 520.0))), events, ..Default::default() },
                     |ctx| app.render(ctx),
                 )
             };
@@ -1299,8 +1234,7 @@ mod tests {
         let mut app = App::from_settings(Settings::default(), true);
         app.dark_titlebar_ticks = 3;
         app.show_widget = false;
-        for (minimized, running, expected_pause) in [(false, false, false), (true, false, true), (true, true, false), (false, false, false)]
-        {
+        for (minimized, running, expected_pause) in [(false, false, false), (true, false, true), (true, true, false), (false, false, false)] {
             app.state.lock().unwrap().running = running;
             let mut input = egui::RawInput::default();
             input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().minimized = Some(minimized);
@@ -1405,30 +1339,18 @@ mod tests {
         app.page = Page::Cpu;
         let mut frame = |events| {
             ctx.run(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(416.0, 650.0))),
-                    events,
-                    ..Default::default()
-                },
+                egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(416.0, 650.0))), events, ..Default::default() },
                 |ctx| app.render(ctx),
             )
         };
         let _ = frame(vec![]);
         let output = frame(vec![]);
-        let storage_pill = output
-            .shapes
-            .iter()
-            .find_map(|s| text_center(&s.shape, "Storage"))
-            .expect("Storage pill must be visible on compact Hardware ribbon");
+        let storage_pill =
+            output.shapes.iter().find_map(|s| text_center(&s.shape, "Storage")).expect("Storage pill must be visible on compact Hardware ribbon");
         for pressed in [true, false] {
             let _ = frame(vec![
                 egui::Event::PointerMoved(storage_pill),
-                egui::Event::PointerButton {
-                    pos: storage_pill,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
+                egui::Event::PointerButton { pos: storage_pill, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE },
             ]);
         }
         assert_eq!(app.page, Page::Storage);
@@ -1448,12 +1370,7 @@ mod tests {
             memory_used: 10 << 30,
             memory_available: 22 << 30,
             processes: (0..200)
-                .map(|pid| Process {
-                    name: format!("qa-process-{pid}"),
-                    pid,
-                    cpu_usage: (pid % 17) as f32,
-                    memory: ((pid + 1) as u64) << 20,
-                })
+                .map(|pid| Process { name: format!("qa-process-{pid}"), pid, cpu_usage: (pid % 17) as f32, memory: ((pid + 1) as u64) << 20 })
                 .collect(),
             temperatures: (0..24)
                 .map(|n| Temperature {
@@ -1486,17 +1403,10 @@ mod tests {
 
     fn qa_specs() -> Arc<SystemSpecs> {
         Arc::new(SystemSpecs {
-            drivers: (0..80)
-                .map(|n| specs::DriverSpec { name: format!("QA Driver {n}"), class_name: "Display".into(), ..Default::default() })
-                .collect(),
+            drivers: (0..80).map(|n| specs::DriverSpec { name: format!("QA Driver {n}"), class_name: "Display".into(), ..Default::default() }).collect(),
             memory: specs::MemoryProfile {
                 modules: (0..4)
-                    .map(|n| specs::MemoryModule {
-                        slot: format!("DIMM{n}"),
-                        kind: "DDR5".into(),
-                        size_bytes: Some(8 << 30),
-                        ..Default::default()
-                    })
+                    .map(|n| specs::MemoryModule { slot: format!("DIMM{n}"), kind: "DDR5".into(), size_bytes: Some(8 << 30), ..Default::default() })
                     .collect(),
                 ..Default::default()
             },
@@ -1515,15 +1425,7 @@ mod tests {
             verified_unit: "passes",
             elapsed: 0.25,
             timestamp: 1_700_000_000,
-            config: Config {
-                kind,
-                seconds: 1,
-                target_passes: 1,
-                workers: 1,
-                cpu_workload: CpuWorkload::Blend,
-                mib: 64,
-                ..Config::default()
-            },
+            config: Config { kind, seconds: 1, target_passes: 1, workers: 1, cpu_workload: CpuWorkload::Blend, mib: 64, ..Config::default() },
             context: ReportContext {
                 cpu: "QA fixture CPU".into(),
                 logical_cpus: 8,
@@ -1558,11 +1460,7 @@ mod tests {
 
     fn qa_frame(ctx: &egui::Context, app: &mut App, width: f32, height: f32, events: Vec<egui::Event>) -> egui::FullOutput {
         ctx.run(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
-                events,
-                ..Default::default()
-            },
+            egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))), events, ..Default::default() },
             |ctx| app.render(ctx),
         )
     }
@@ -1711,10 +1609,7 @@ mod tests {
                     assert!(clicked.is_some(), "could not click {label:?} on {page:?}");
                     let after = qa_frame(&ctx, &mut app, width, height, vec![]);
                     assert!(!after.shapes.is_empty(), "{page:?} went blank after clicking {label:?}");
-                    assert!(
-                        after.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)),
-                        "{page:?} reused a widget ID after clicking {label:?}"
-                    );
+                    assert!(after.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)), "{page:?} reused a widget ID after clicking {label:?}");
                     app.page = page;
                     let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
                 }
@@ -1802,10 +1697,7 @@ mod tests {
         app.system_report_path = system_json.to_string_lossy().into_owned();
         app.system_report_format = Format::Json;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Export System Report").is_some(),
-            "Export System Report control missing for JSON"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Export System Report").is_some(), "Export System Report control missing for JSON");
         assert!(system_json.exists(), "JSON system report was not written");
 
         let copy = qa_click_label(&ctx, &mut app, width, height, "Copy Summary").expect("Copy Summary control missing");
@@ -1833,9 +1725,7 @@ mod tests {
         app.workers = 1;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
 
-        for (label, kind) in
-            [("GPU", Kind::Gpu), ("Memory", Kind::Memory), ("File I/O", Kind::Disk), ("CPU + RAM", Kind::Combined), ("CPU", Kind::Cpu)]
-        {
+        for (label, kind) in [("GPU", Kind::Gpu), ("Memory", Kind::Memory), ("File I/O", Kind::Disk), ("CPU + RAM", Kind::Combined), ("CPU", Kind::Cpu)] {
             assert!(qa_click_label(&ctx, &mut app, width, height, label).is_some(), "stress kind {label:?} missing");
             assert_eq!(app.kind, kind, "stress kind {label:?} did not select");
         }
@@ -1920,13 +1810,7 @@ mod tests {
             }
         }
         let state = result.expect("TCP check did not finish");
-        assert!(
-            state.succeeded > 0,
-            "TCP check did not connect: {}/{} succeeded, error: {:?}",
-            state.succeeded,
-            state.attempted,
-            state.last_error
-        );
+        assert!(state.succeeded > 0, "TCP check did not connect: {}/{} succeeded, error: {:?}", state.succeeded, state.attempted, state.last_error);
         assert!(state.last_error.is_none(), "TCP check reported an error");
         let _ = accept.join();
 
@@ -2012,13 +1896,7 @@ mod tests {
             &mut app,
             width,
             height,
-            vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
+            vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }],
         );
         assert!(!app.show_help, "Escape did not close help");
 
@@ -2033,13 +1911,7 @@ mod tests {
             &mut app,
             width,
             height,
-            vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
+            vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }],
         );
         assert!(!app.show_palette, "Escape did not close the palette");
     }
@@ -2078,10 +1950,7 @@ mod tests {
         let compact = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![]);
         let labels = qa_labels(&compact);
         for expected in ["系統總覽", "監控", "溫度與警報", "展開"] {
-            assert!(
-                labels.iter().any(|(text, pos)| text == expected && (0.0..=360.0).contains(&pos.x)),
-                "{expected} missing or outside the compact window"
-            );
+            assert!(labels.iter().any(|(text, pos)| text == expected && (0.0..=360.0).contains(&pos.x)), "{expected} missing or outside the compact window");
         }
         assert!(qa_click_label(&ctx, &mut app, 360.0, 520.0, "檢視").is_some());
         assert!(qa_click_label(&ctx, &mut app, 360.0, 520.0, "简体中文").is_some());
@@ -2120,13 +1989,7 @@ mod tests {
         app.show_widget = false;
         app.open_palette();
         let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![]);
-        let _ = qa_frame(
-            &ctx,
-            &mut app,
-            360.0,
-            520.0,
-            vec![egui::Event::Ime(egui::ImeEvent::Enabled), egui::Event::Ime(egui::ImeEvent::Preedit("儲".into()))],
-        );
+        let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![egui::Event::Ime(egui::ImeEvent::Enabled), egui::Event::Ime(egui::ImeEvent::Preedit("儲".into()))]);
         let enter = qa_key(egui::Key::Enter, egui::Modifiers::NONE);
         let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![egui::Event::Ime(egui::ImeEvent::Commit("儲存".into())), enter.clone()]);
         assert!(app.show_palette);
@@ -2450,21 +2313,14 @@ mod tests {
         assert!(!app.message.contains("Recording to "), "footer still claimed Recording after stop: {:?}", app.message);
         assert!(app.message.contains("Stopped CSV recording"), "footer did not confirm stopped CSV recording: {:?}", app.message);
         assert!(stopped_labels.iter().all(|(text, _)| !text.contains("Recording to ")), "rendered footer still contained 'Recording to'");
-        assert!(
-            stopped_labels.iter().any(|(text, _)| text.contains("Stopped CSV recording")),
-            "rendered footer did not display stopped summary"
-        );
+        assert!(stopped_labels.iter().any(|(text, _)| text.contains("Stopped CSV recording")), "rendered footer did not display stopped summary");
         let contents = std::fs::read_to_string(&record_path).unwrap();
         assert!(contents.starts_with("recorded_unix_ms,category,sensor_key,label,value,unit"));
         assert!(contents.lines().count() > 1, "recording file has no data rows");
 
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Record CSV").is_some());
-        assert!(
-            app.message.to_ascii_lowercase().contains("recording failed"),
-            "re-recording did not refuse to overwrite: {:?}",
-            app.message
-        );
+        assert!(app.message.to_ascii_lowercase().contains("recording failed"), "re-recording did not refuse to overwrite: {:?}", app.message);
         assert_eq!(std::fs::read_to_string(&record_path).unwrap(), contents);
 
         app.history.record(&fresh, Instant::now());
@@ -2650,10 +2506,7 @@ mod tests {
                     app.page = page;
                     let output = qa_frame(&ctx, &mut app, width, height, vec![]);
                     assert!(!output.shapes.is_empty(), "{page:?} blank at scale {scale}, {width}x{height}");
-                    assert!(
-                        output.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)),
-                        "{page:?} reused a widget ID at scale {scale}"
-                    );
+                    assert!(output.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)), "{page:?} reused a widget ID at scale {scale}");
                 }
                 if index == 0 {
                     app.page = Page::Processes;
@@ -3034,10 +2887,7 @@ mod tests {
         assert!(texts.iter().any(|t| t == "Fans PWM"), "missing Fans PWM section");
         assert!(texts.iter().any(|t| t == "Performance Limits"), "missing Performance Limits section");
         assert!(texts.iter().any(|t| t.contains("°F")), "missing dual Fahrenheit rendering when TempUnit::Both");
-        assert!(
-            texts.iter().any(|t| t.contains("Unlock Ring-0 Sensors")),
-            "missing Ring-0 UAC elevation button when PawnIoStatus::NeedsElevation"
-        );
+        assert!(texts.iter().any(|t| t.contains("Unlock Ring-0 Sensors")), "missing Ring-0 UAC elevation button when PawnIoStatus::NeedsElevation");
     }
 
     #[test]
@@ -3091,10 +2941,7 @@ mod tests {
 
         // Details page: does NOT duplicate SMART diagnostics scanner
         let det_text = render_page_text(&mut app, Page::Details);
-        assert!(
-            !det_text.iter().any(|t| t.contains("Deep S.M.A.R.T. Attribute Reader")),
-            "Details page must not duplicate the Storage S.M.A.R.T. reader"
-        );
+        assert!(!det_text.iter().any(|t| t.contains("Deep S.M.A.R.T. Attribute Reader")), "Details page must not duplicate the Storage S.M.A.R.T. reader");
     }
 
     #[test]

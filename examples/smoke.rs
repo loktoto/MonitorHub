@@ -28,8 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err(format!("Unknown smoke option: {}", arg.to_string_lossy()).into());
         }
     }
-    let root =
-        std::env::temp_dir().join(format!("hub-smoke-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()));
+    let root = std::env::temp_dir().join(format!("hub-smoke-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()));
     fs::create_dir(&root)?;
     let snapshot = Arc::new(Mutex::new(Arc::new(Snapshot::default())));
     let stop = Arc::new(AtomicBool::new(false));
@@ -67,10 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("The telemetry process list did not include the smoke process".into());
     }
     println!("Process telemetry: own PID found among {} reported processes", sample.processes.len());
-    println!(
-        "CPU range: {:?}-{:?}% · memory range: {:?}-{:?}%",
-        sample.cpu_range.min, sample.cpu_range.max, sample.memory_range.min, sample.memory_range.max
-    );
+    println!("CPU range: {:?}-{:?}% · memory range: {:?}-{:?}%", sample.cpu_range.min, sample.cpu_range.max, sample.memory_range.min, sample.memory_range.max);
     let state = Arc::new(Mutex::new(State::default()));
     let cancel = Arc::new(AtomicBool::new(false));
     let context = ReportContext {
@@ -125,14 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Config::default()
         };
         if let (Some(adapter), Some(executable)) = (adapter, worker_executable.as_ref()) {
-            stress::start_gpu_in_worker(
-                cfg,
-                state.clone(),
-                cancel.clone(),
-                Some(adapter.handle.clone()),
-                context.clone(),
-                executable.clone(),
-            )?;
+            stress::start_gpu_in_worker(cfg, state.clone(), cancel.clone(), Some(adapter.handle.clone()), context.clone(), executable.clone())?;
         } else {
             stress::start(cfg, state.clone(), cancel.clone(), adapter.map(|a| a.handle.clone()), context.clone())?;
         }
