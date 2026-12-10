@@ -1426,17 +1426,15 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
 
         // `Win32_Processor` reports cache sizes in KiB and the rated clock.
         let cache = |key: &str| v.get(key).and_then(Value::as_u64).filter(|kb| *kb > 0).map(|kb| kb.saturating_mul(1024));
-        if specs.cpu.l1_data_bytes.is_none() {
-            specs.cpu.l1_data_bytes = cache("cpu_l1_data_kb");
-        }
-        if specs.cpu.l1_instruction_bytes.is_none() {
-            specs.cpu.l1_instruction_bytes = cache("cpu_l1_instruction_kb");
-        }
-        if specs.cpu.l2_bytes.is_none() {
-            specs.cpu.l2_bytes = cache("cpu_l2_kb");
-        }
-        if specs.cpu.l3_bytes.is_none() {
-            specs.cpu.l3_bytes = cache("cpu_l3_kb");
+        for (slot, key) in [
+            (&mut specs.cpu.l1_data_bytes, "cpu_l1_data_kb"),
+            (&mut specs.cpu.l1_instruction_bytes, "cpu_l1_instruction_kb"),
+            (&mut specs.cpu.l2_bytes, "cpu_l2_kb"),
+            (&mut specs.cpu.l3_bytes, "cpu_l3_kb"),
+        ] {
+            if slot.is_none() {
+                *slot = cache(key);
+            }
         }
         // `sysinfo` reports the current clock, not the rated one, so the sheet
         // uses the firmware's rated clock for the base row instead.

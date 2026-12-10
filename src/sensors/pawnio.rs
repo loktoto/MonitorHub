@@ -1211,17 +1211,7 @@ mod imp {
                 continue;
             }
             let label = if ite.gigabyte_board { gbt_label.to_owned() } else { format!("Board Temp #{}", i + 1) };
-            out.temps.push(Sensor {
-                key: format!("pawnio:sio:temp{i}"),
-                label,
-                source: "Super-I/O",
-                domain: HardwareDomain::Motherboard,
-                device: dev.clone(),
-                value: Some(c),
-                unit: Unit::Celsius,
-                cpu_core: false,
-                hot_spot: false,
-            });
+            out.temps.push(Sensor::new(format!("pawnio:sio:temp{i}"), label, "Super-I/O", HardwareDomain::Motherboard, dev.clone(), Some(c), Unit::Celsius));
         }
 
         const FAN_LO: [u8; 6] = [0x0D, 0x0E, 0x0F, 0x80, 0x82, 0x4C];

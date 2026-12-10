@@ -504,29 +504,15 @@ mod clipboard {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "windows"))]
     pub fn set_text(text: &str) {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        if let Ok(mut child) = Command::new("pbcopy").stdin(Stdio::piped()).spawn() {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            let _ = child.wait();
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn get_text() -> Option<String> {
-        let out = std::process::Command::new("pbpaste").output().ok()?;
-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    pub fn set_text(text: &str) {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        for (bin, args) in [("wl-copy", &[][..]), ("xclip", &["-selection", "clipboard"][..]), ("xsel", &["--clipboard", "--input"][..])] {
+        #[cfg(target_os = "macos")]
+        const TOOLS: &[(&str, &[&str])] = &[("pbcopy", &[])];
+        #[cfg(not(target_os = "macos"))]
+        const TOOLS: &[(&str, &[&str])] = &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"]), ("xsel", &["--clipboard", "--input"])];
+        for &(bin, args) in TOOLS {
             if let Ok(mut child) = Command::new(bin).args(args).stdin(Stdio::piped()).spawn() {
                 if let Some(mut stdin) = child.stdin.take() {
                     let _ = stdin.write_all(text.as_bytes());
@@ -538,10 +524,14 @@ mod clipboard {
         }
     }
 
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(not(target_os = "windows"))]
     pub fn get_text() -> Option<String> {
-        for (bin, args) in [("wl-paste", &["--no-newline"][..]), ("xclip", &["-selection", "clipboard", "-o"][..]), ("xsel", &["--clipboard", "--output"][..])]
-        {
+        #[cfg(target_os = "macos")]
+        const TOOLS: &[(&str, &[&str])] = &[("pbpaste", &[])];
+        #[cfg(not(target_os = "macos"))]
+        const TOOLS: &[(&str, &[&str])] =
+            &[("wl-paste", &["--no-newline"]), ("xclip", &["-selection", "clipboard", "-o"]), ("xsel", &["--clipboard", "--output"])];
+        for &(bin, args) in TOOLS {
             if let Ok(out) = std::process::Command::new(bin).args(args).output() {
                 if out.status.success() {
                     return Some(String::from_utf8_lossy(&out.stdout).into_owned());
