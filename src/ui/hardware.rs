@@ -674,16 +674,20 @@ impl App {
                     );
                     spec_row_opt(&mut right_rows, "Video clock", gpu.clock_video_mhz.map(|clk| format!("{clk} MHz")));
                     spec_row_opt(&mut right_rows, "Core voltage", gpu.voltage_mv.map(|mv| format!("{mv:.1} mV ({:.3} V)", mv / 1000.0)));
-                    if let Some(w) = gpu.power_draw_w {
-                        let mut p = format!("{w:.1} W");
-                        if let Some(lim) = gpu.power_limit_w {
-                            p.push_str(&format!(" / {lim:.0} W limit"));
-                        }
-                        if let Some(def) = gpu.power_default_limit_w {
-                            p.push_str(&format!(" (default {def:.0} W)"));
-                        }
-                        spec_row(&mut right_rows, "Power draw", p);
-                    }
+                    spec_row_opt(
+                        &mut right_rows,
+                        "Power draw",
+                        gpu.power_draw_w.map(|w| {
+                            let mut p = format!("{w:.1} W");
+                            if let Some(lim) = gpu.power_limit_w {
+                                p.push_str(&format!(" / {lim:.0} W limit"));
+                            }
+                            if let Some(def) = gpu.power_default_limit_w {
+                                p.push_str(&format!(" (default {def:.0} W)"));
+                            }
+                            p
+                        }),
+                    );
                     spec_row_opt(&mut right_rows, "Memory temp", gpu.temp_memory_c.map(|mc| format!("{mc:.1} °C")));
                     spec_row_opt(
                         &mut right_rows,

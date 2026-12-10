@@ -679,45 +679,18 @@ impl App {
                 self.toggle_pin_sensor(&pin_key);
             }
         }
-        if !fan_pwms.is_empty() {
-            spacer(ui, &mut shown);
-            sensor_table(
-                ui,
-                &format!("{id_prefix}-fanpwm"),
-                self.locale.text("Fans PWM", "風扇 PWM", "风扇 PWM"),
-                &fan_pwms,
-                None,
-                &self.pinned_sensors,
-                dense,
-            );
-        }
-        if !powers.is_empty() {
-            spacer(ui, &mut shown);
-            sensor_table(ui, &format!("{id_prefix}-powers"), self.locale.text("Powers", "功耗", "功耗"), &powers, None, &self.pinned_sensors, dense);
-        }
-        if !clocks.is_empty() {
-            spacer(ui, &mut shown);
-            sensor_table(ui, &format!("{id_prefix}-clocks"), self.locale.text("Clocks", "時脈", "频率"), &clocks, None, &self.pinned_sensors, dense);
-        }
-        if !utils.is_empty() {
-            spacer(ui, &mut shown);
-            sensor_table(ui, &format!("{id_prefix}-util"), self.locale.text("Utilization", "使用率", "使用率"), &utils, None, &self.pinned_sensors, dense);
-        }
-        if !limits.is_empty() {
-            spacer(ui, &mut shown);
-            sensor_table(
-                ui,
-                &format!("{id_prefix}-limits"),
-                self.locale.text("Performance Limits", "效能限制狀態", "性能限制状态"),
-                &limits,
-                None,
-                &self.pinned_sensors,
-                dense,
-            );
-        }
-        if !other.is_empty() {
-            spacer(ui, &mut shown);
-            sensor_table(ui, &format!("{id_prefix}-other"), self.locale.text("Metrics", "其他指標", "其他指标"), &other, None, &self.pinned_sensors, dense);
+        for (suffix, en, zh_hant, zh_hans, rows) in [
+            ("fanpwm", "Fans PWM", "風扇 PWM", "风扇 PWM", &fan_pwms),
+            ("powers", "Powers", "功耗", "功耗", &powers),
+            ("clocks", "Clocks", "時脈", "频率", &clocks),
+            ("util", "Utilization", "使用率", "使用率", &utils),
+            ("limits", "Performance Limits", "效能限制狀態", "性能限制状态", &limits),
+            ("other", "Metrics", "其他指標", "其他指标", &other),
+        ] {
+            if !rows.is_empty() {
+                spacer(ui, &mut shown);
+                sensor_table(ui, &format!("{id_prefix}-{suffix}"), self.locale.text(en, zh_hant, zh_hans), rows, None, &self.pinned_sensors, dense);
+            }
         }
     }
 
