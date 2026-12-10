@@ -1458,6 +1458,23 @@ mod tests {
         (ctx, app)
     }
 
+    /// Pump frames until `done` reports completion or the timeout elapses.
+    fn qa_wait_frames<F: FnMut(&App) -> bool>(ctx: &egui::Context, app: &mut App, width: f32, height: f32, timeout: Duration, mut done: F) {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline && !done(app) {
+            let _ = qa_frame(ctx, app, width, height, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Sleep-poll until `done` or timeout (no frames pumped).
+    fn qa_wait<F: FnMut(&App) -> bool>(app: &App, timeout: Duration, mut done: F) {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline && !done(app) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn qa_frame(ctx: &egui::Context, app: &mut App, width: f32, height: f32, events: Vec<egui::Event>) -> egui::FullOutput {
         ctx.run(
             egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))), events, ..Default::default() },
@@ -1649,15 +1666,10 @@ mod tests {
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some(), "Start control missing");
         assert!(app.state.lock().unwrap().running, "clicking Start did not launch a check");
-        let deadline = Instant::now() + Duration::from_secs(15);
-        while Instant::now() < deadline {
-            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-            std::thread::sleep(Duration::from_millis(20));
+        qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(15), |app| {
             let state = app.state.lock().unwrap();
-            if !state.running && !state.results.is_empty() {
-                break;
-            }
-        }
+            !state.running && !state.results.is_empty()
+        });
         let result = app.state.lock().unwrap().results.last().cloned().expect("stress check did not record a result");
         assert_eq!(result.kind, Kind::Cpu);
         assert_eq!(result.status, Status::Completed);
@@ -1798,18 +1810,12 @@ mod tests {
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Start check").is_some(), "TCP start control missing");
 
-        let deadline = Instant::now() + Duration::from_secs(8);
-        let mut result = None;
-        while Instant::now() < deadline {
-            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-            std::thread::sleep(Duration::from_millis(20));
-            let state = app.network_check.lock().unwrap().clone();
-            if !state.running && state.attempted > 0 {
-                result = Some(state);
-                break;
-            }
-        }
-        let state = result.expect("TCP check did not finish");
+        qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(8), |app| {
+            let state = app.network_check.lock().unwrap();
+            !state.running && state.attempted > 0
+        });
+        let state = app.network_check.lock().unwrap().clone();
+        assert!(!state.running && state.attempted > 0, "TCP check did not finish");
         assert!(state.succeeded > 0, "TCP check did not connect: {}/{} succeeded, error: {:?}", state.succeeded, state.attempted, state.last_error);
         assert!(state.last_error.is_none(), "TCP check reported an error");
         let _ = accept.join();
@@ -2098,11 +2104,7 @@ mod tests {
         app.auto_stop_on_heat = false;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some());
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline && !app.state.lock().unwrap().running {
-            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(5), |app| app.state.lock().unwrap().running);
         assert!(app.state.lock().unwrap().running, "continuous check did not start");
 
         app.page = Page::Processes;
@@ -2145,19 +2147,11 @@ mod tests {
         app.page = Page::Tests;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some(), "restart control missing after a stop");
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline && !app.state.lock().unwrap().running {
-            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(5), |app| app.state.lock().unwrap().running);
         assert!(app.state.lock().unwrap().running, "a check could not restart after stopping");
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Stop Check (Esc)").is_some(), "Stop control is missing while a check runs");
-        let deadline = Instant::now() + Duration::from_secs(15);
-        while Instant::now() < deadline && app.state.lock().unwrap().running {
-            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(15), |app| !app.state.lock().unwrap().running);
         assert!(!app.state.lock().unwrap().running, "the restarted check did not stop");
     }
 
@@ -2236,11 +2230,7 @@ mod tests {
         // error instead of hanging, and it must never panic.
         let _ = qa_frame(&ctx, &mut app, 1120.0, 2400.0, vec![]);
         assert!(qa_click_label(&ctx, &mut app, 1120.0, 2400.0, "Find drives").is_some());
-        let deadline = Instant::now() + Duration::from_secs(15);
-        while Instant::now() < deadline && app.smart_update.is_some() {
-            let _ = qa_frame(&ctx, &mut app, 1120.0, 2400.0, vec![]);
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        qa_wait_frames(&ctx, &mut app, 1120.0, 2400.0, Duration::from_secs(15), |app| app.smart_update.is_none());
         assert!(app.smart_update.is_none(), "SMART discovery never finished");
         assert!(!app.smart_message.is_empty() || !app.smart_devices.is_empty(), "SMART discovery produced neither a result nor an error");
 
@@ -2254,11 +2244,7 @@ mod tests {
         app.frame_path = capture.to_string_lossy().into_owned();
         let _ = qa_frame(&ctx, &mut app, 1120.0, 900.0, vec![]);
         assert!(qa_click_label(&ctx, &mut app, 1120.0, 900.0, "Analyze capture").is_some());
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline && app.frame_summary.is_none() {
-            let _ = qa_frame(&ctx, &mut app, 1120.0, 900.0, vec![]);
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        qa_wait_frames(&ctx, &mut app, 1120.0, 900.0, Duration::from_secs(10), |app| app.frame_summary.is_some());
         let summary = app.frame_summary.as_ref().expect("frame analysis did not return a summary");
         assert_eq!(summary.application, "QA Game");
         assert_eq!(summary.valid, 2);
@@ -2292,20 +2278,14 @@ mod tests {
         assert!(qa_click_label(&ctx, &mut app, width, height, "Record CSV").is_some());
         assert!(app.recorder.is_some(), "recording did not start");
         assert!(app.message.starts_with("Recording to "));
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline && app.recorder.as_ref().is_none_or(|recorder| recorder.status().batches == 0) {
-            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(5), |app| {
+            app.recorder.as_ref().is_some_and(|recorder| recorder.status().batches > 0)
+        });
         assert!(app.recorder.as_ref().is_some_and(|recorder| recorder.status().batches > 0), "recording wrote no batches");
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Stop recording").is_some());
         assert!(!app.message.contains("Recording to "), "footer still showed active recording immediately after stop: {:?}", app.message);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline && !app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed) {
-            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(5), |app| app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed));
         assert!(app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed));
         let stopped_out = qa_frame(&ctx, &mut app, width, height, vec![]);
         let stopped_labels = qa_labels(&stopped_out);
@@ -2388,10 +2368,7 @@ mod tests {
         let _ = tx.send(());
         app.recorder.as_mut().unwrap().stop();
         app.message = "Stopping CSV recording…".into();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline && !app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        qa_wait(&app, Duration::from_secs(5), |app| app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed));
         let _ = qa_frame(&ctx, &mut app, 1120.0, 4000.0, vec![]);
         assert!(
             app.message.contains("Stopped CSV recording") && !app.message.contains("0 dropped"),
@@ -2408,10 +2385,7 @@ mod tests {
         app.recorder = Some(failing_recorder);
         app.recorder_closed_noticed = false;
         app.message = "Recording to failing.csv".into();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline && !app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        qa_wait(&app, Duration::from_secs(5), |app| app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed));
         assert!(app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed));
         let err_out = qa_frame(&ctx, &mut app, 1120.0, 4000.0, vec![]);
         let err_labels = qa_labels(&err_out);
