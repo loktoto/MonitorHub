@@ -931,8 +931,17 @@ fn calculation(seed: u64) -> u64 {
 /// Deterministic FP64 multiply-add workload verified against a golden reference
 /// computed once on a clean path (exercises FPU/SIMD pipelines). Four
 /// independent accumulator chains keep the FMA units busy instead of waiting
-/// on one serial dependency chain.
+/// on one serial dependency chain. On AVX2/FMA CPUs the same 100k FMA
+/// operations run as a wide vector loop (runtime-detected), which is several
+/// times faster than the latency-bound scalar chains.
 fn fma_calculation() -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+            // SAFETY: both features were just detected on this CPU.
+            return unsafe { fma_avx2() };
+        }
+    }
     let (mut a0, mut b0) = (1.000_001_f64, 0.999_997_f64);
     let (mut a1, mut b1) = (1.000_001_f64, 0.999_997_f64);
     let (mut a2, mut b2) = (1.000_001_f64, 0.999_997_f64);
@@ -949,6 +958,28 @@ fn fma_calculation() -> u64 {
         b3 = b3.mul_add(1.000001, -k);
     }
     let c = (a0 + b0) * 0.5 + (a1 + b1) * 0.5 + (a2 + b2) * 0.5 + (a3 + b3) * 0.5;
+    std::hint::black_box(c).to_bits()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn fma_avx2() -> u64 {
+    // Two FMAs per slot per step (3125 × 16 × 2 = 100k ops, same work as the
+    // scalar path) keeps the vector units saturated better than one per slot.
+    let mut buf = [0.0f64; 16];
+    for (i, slot) in buf.iter_mut().enumerate() {
+        *slot = if i < 8 { 1.000_001 } else { 0.999_997 };
+    }
+    for step in 0..3_125u32 {
+        let k = (((step & 255) as f64) * 0.000_125 + 0.5) * 1e-6;
+        for slot in &mut buf[..8] {
+            *slot = slot.mul_add(0.999_999, k).mul_add(0.999_999, k);
+        }
+        for slot in &mut buf[8..] {
+            *slot = slot.mul_add(1.000_001, -k).mul_add(1.000_001, -k);
+        }
+    }
+    let c = (buf[..8].iter().sum::<f64>() + buf[8..].iter().sum::<f64>()) * 0.5;
     std::hint::black_box(c).to_bits()
 }
 
@@ -1025,33 +1056,40 @@ fn blend_calculation(buf: &mut [u64]) -> bool {
     fn step(acc: &mut u64, i: usize) {
         *acc = acc.wrapping_mul(6364136223846793005).wrapping_add((i as u64).wrapping_mul(1442695040888963407));
     }
-    let seeds = [0x9e37_79b9_7f4a_7c15u64; 4].map(|s| s.wrapping_mul(6364136223846793005).wrapping_add(0x243f_6a88_85a3_08d3));
-    let mut acc = seeds;
+    let seed = 0x9e37_79b9_7f4a_7c15u64.wrapping_mul(6364136223846793005).wrapping_add(0x243f_6a88_85a3_08d3);
+    let (mut a0, mut a1, mut a2, mut a3) = (seed, seed, seed, seed);
     let rem_start = buf.len() - buf.len() % 4;
     let (groups, rem) = buf.as_chunks_mut::<4>();
     for (gi, group) in groups.iter_mut().enumerate() {
-        for c in 0..4 {
-            step(&mut acc[c], gi * 4 + c);
-            group[c] = acc[c];
-        }
+        let i = gi * 4;
+        step(&mut a0, i);
+        step(&mut a1, i + 1);
+        step(&mut a2, i + 2);
+        step(&mut a3, i + 3);
+        group[0] = a0;
+        group[1] = a1;
+        group[2] = a2;
+        group[3] = a3;
     }
-    let mut tail = acc[0];
+    let mut tail = a0;
     for (j, slot) in rem.iter_mut().enumerate() {
         step(&mut tail, rem_start + j);
         *slot = tail;
     }
     std::hint::black_box(&*buf);
-    let mut verify = seeds;
+    let (mut v0, mut v1, mut v2, mut v3) = (seed, seed, seed, seed);
     let (groups, rem) = buf.as_chunks::<4>();
     for (gi, group) in groups.iter().enumerate() {
-        for c in 0..4 {
-            step(&mut verify[c], gi * 4 + c);
-            if group[c] != verify[c] {
-                return false;
-            }
+        let i = gi * 4;
+        step(&mut v0, i);
+        step(&mut v1, i + 1);
+        step(&mut v2, i + 2);
+        step(&mut v3, i + 3);
+        if group[0] != v0 || group[1] != v1 || group[2] != v2 || group[3] != v3 {
+            return false;
         }
     }
-    let mut tail_v = verify[0];
+    let mut tail_v = v0;
     for (j, slot) in rem.iter().enumerate() {
         step(&mut tail_v, rem_start + j);
         if *slot != tail_v {
@@ -1629,8 +1667,12 @@ mod tests {
             let mut cfg = test_config(Kind::Cpu);
             cfg.cpu_workload = workload;
             cfg.workers = 2;
-            let result = cpu(&cfg, &AtomicBool::new(false), Some(Instant::now() + Duration::from_millis(250)), &dummy_live()).unwrap();
+            // Generous window: in debug builds under full-suite parallel load
+            // a single round (esp. Linpack/AVX2) can take a large fraction of
+            // a short deadline before the first verified unit is published.
+            let result = cpu(&cfg, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(1)), &dummy_live()).unwrap();
             assert!(result.verified > 0, "{workload:?} verified 0 rounds");
+            assert_eq!(result.error_count, 0, "{workload:?} reported mismatches");
         }
         // Continuous mode runs until cancelled.
         let state = Arc::new(Mutex::new(State::default()));

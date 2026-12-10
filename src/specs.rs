@@ -1217,9 +1217,16 @@ $diskdrives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object { [pscustomobje
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'SilentlyContinue'
 $volumes = @(Get-Volume | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ letter = [string]$_.DriveLetter; fs = [string]$_.FileSystem; health = [string]$_.HealthStatus; size = [uint64]$_.Size; free = [uint64]$_.SizeRemaining } })
-$partitions = @(Get-Partition -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ disk = [string]$_.DiskNumber; letter = [string]$_.DriveLetter } })
 [pscustomobject]@{
   volumes = $volumes
+} | ConvertTo-Json -Depth 6 -Compress
+"#;
+
+    const SCRIPT_PARTITION: &str = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'SilentlyContinue'
+$partitions = @(Get-Partition -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ disk = [string]$_.DiskNumber; letter = [string]$_.DriveLetter } })
+[pscustomobject]@{
   partitions = $partitions
 } | ConvertTo-Json -Depth 6 -Compress
 "#;
@@ -1240,10 +1247,17 @@ $drivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue
 $ErrorActionPreference = 'SilentlyContinue'
 $network = @(Get-NetAdapter | ForEach-Object { [pscustomobject]@{ name = [string]$_.Name; description = [string]$_.InterfaceDescription; media = [string]$_.PhysicalMediaType; status = [string]$_.Status; speed = [string]$_.LinkSpeed; mac = [string]$_.MacAddress } })
 $audio = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | Where-Object { $_.Name } | ForEach-Object { [string]$_.Name })
-$bluetooth = @(Get-PnpDevice -Class Bluetooth | ForEach-Object { [pscustomobject]@{ name = [string]$_.FriendlyName; status = [string]$_.Status } })
 [pscustomobject]@{
   network = $network
   audio = $audio
+} | ConvertTo-Json -Depth 6 -Compress
+"#;
+
+    const SCRIPT_BLUETOOTH: &str = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'SilentlyContinue'
+$bluetooth = @(Get-PnpDevice -Class Bluetooth | ForEach-Object { [pscustomobject]@{ name = [string]$_.FriendlyName; status = [string]$_.Status } })
+[pscustomobject]@{
   bluetooth = $bluetooth
 } | ConvertTo-Json -Depth 6 -Compress
 "#;
@@ -1256,10 +1270,10 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
 "#;
 
     pub fn collect() -> SystemSpecs {
-        // Four independent PowerShell CIM queries and the zero-admin Storage
+        // Independent PowerShell CIM queries and the zero-admin Storage
         // IOCTL probe run concurrently with sysinfo; wall time is the slowest
-        // group instead of every query summed.
-        let pending: Vec<_> = [SCRIPT_BASE, SCRIPT_GPU, SCRIPT_STORAGE, SCRIPT_VOLUMES, SCRIPT_DRIVERS, SCRIPT_DEVICES]
+        // single query instead of every query summed.
+        let pending: Vec<_> = [SCRIPT_BASE, SCRIPT_GPU, SCRIPT_STORAGE, SCRIPT_VOLUMES, SCRIPT_PARTITION, SCRIPT_DRIVERS, SCRIPT_DEVICES, SCRIPT_BLUETOOTH]
             .into_iter()
             .map(|script| std::thread::spawn(move || query(script)))
             .collect();
