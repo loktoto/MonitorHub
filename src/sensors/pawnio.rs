@@ -878,6 +878,24 @@ mod imp {
         }
     }
 
+    /// Push a decoded reading only when the decode produced a value.
+    #[allow(clippy::too_many_arguments)]
+    fn push_sensor(
+        out: &mut Vec<Sensor>,
+        key: String,
+        label: String,
+        source: &'static str,
+        domain: HardwareDomain,
+        device: &str,
+        value: Option<f32>,
+        unit: Unit,
+        cpu_core: bool,
+    ) {
+        if let Some(v) = value {
+            out.push(Sensor::new(key, label, source, domain, device.to_owned(), Some(v), unit).with_cpu_core(cpu_core));
+        }
+    }
+
     fn sample_amd_zen(lib: &PawnLib, amd: &mut AmdZenBackend, out: &mut PawnIoSample) {
         let now = Instant::now();
         let dev = amd.brand.clone();
@@ -886,20 +904,17 @@ mod imp {
         if let Some(_pci_guard) = GlobalMutex::lock(r"Global\Access_PCI", 25) {
             let mut smn = [0u64; 1];
             if lib.exec(amd.handle, b"ioctl_read_smn\0", &[0x0005_9800], &mut smn) {
-                if let Some(c) = decode_amd_tctl_tdie(smn[0] as u32, &amd.brand) {
-                    out.temps.push(
-                        Sensor::new(
-                            "pawnio:amd:package".into(),
-                            "CPU Package (Tctl/Tdie)".into(),
-                            "SMU",
-                            HardwareDomain::Cpu,
-                            dev.clone(),
-                            Some(c),
-                            Unit::Celsius,
-                        )
-                        .with_cpu_core(true),
-                    );
-                }
+                push_sensor(
+                    &mut out.temps,
+                    "pawnio:amd:package".into(),
+                    "CPU Package (Tctl/Tdie)".into(),
+                    "SMU",
+                    HardwareDomain::Cpu,
+                    &dev,
+                    decode_amd_tctl_tdie(smn[0] as u32, &amd.brand),
+                    Unit::Celsius,
+                    true,
+                );
             }
 
             // CCD die temperatures
@@ -915,20 +930,17 @@ mod imp {
             if let Some(base) = ccd_base {
                 for idx in 0..8u64 {
                     if lib.exec(amd.handle, b"ioctl_read_smn\0", &[base + idx * 4], &mut smn) {
-                        if let Some(c) = decode_amd_ccd_temp(smn[0] as u32) {
-                            out.temps.push(
-                                Sensor::new(
-                                    format!("pawnio:amd:ccd{idx}"),
-                                    format!("CPU CCD{} (Tdie)", idx + 1),
-                                    "SMU",
-                                    HardwareDomain::Cpu,
-                                    dev.clone(),
-                                    Some(c),
-                                    Unit::Celsius,
-                                )
-                                .with_cpu_core(true),
-                            );
-                        }
+                        push_sensor(
+                            &mut out.temps,
+                            format!("pawnio:amd:ccd{idx}"),
+                            format!("CPU CCD{} (Tdie)", idx + 1),
+                            "SMU",
+                            HardwareDomain::Cpu,
+                            &dev,
+                            decode_amd_ccd_temp(smn[0] as u32),
+                            Unit::Celsius,
+                            true,
+                        );
                     }
                 }
             }
@@ -942,30 +954,22 @@ mod imp {
                     0x71 => (0x0005_A010u64, 0x0005_A00Cu64),
                     _ => (0x0005_A00Cu64, 0x0005_A010u64),
                 };
-                if (tfn & 0x01) == 0 && lib.exec(amd.handle, b"ioctl_read_smn\0", &[p0_off], &mut smn) {
-                    if let Some(v) = decode_amd_svi2_voltage(smn[0] as u32) {
-                        out.metrics.push(Sensor::new(
-                            "pawnio:amd:vdd_core".into(),
-                            "CPU VDD (Core SVI2)".into(),
+                for (reg, key, label, enabled) in [
+                    (p0_off, "pawnio:amd:vdd_core", "CPU VDD (Core SVI2)", (tfn & 0x01) == 0),
+                    (p1_off, "pawnio:amd:vdd_soc", "CPU SoC (SVI2)", (tfn & 0x02) == 0 || matches!(amd.model, 0x11 | 0x21 | 0x31 | 0x71)),
+                ] {
+                    if enabled && lib.exec(amd.handle, b"ioctl_read_smn\0", &[reg], &mut smn) {
+                        push_sensor(
+                            &mut out.metrics,
+                            key.into(),
+                            label.into(),
                             "SMU",
                             HardwareDomain::Cpu,
-                            dev.clone(),
-                            Some(v),
+                            &dev,
+                            decode_amd_svi2_voltage(smn[0] as u32),
                             Unit::Volts,
-                        ));
-                    }
-                }
-                if ((tfn & 0x02) == 0 || matches!(amd.model, 0x11 | 0x21 | 0x31 | 0x71)) && lib.exec(amd.handle, b"ioctl_read_smn\0", &[p1_off], &mut smn) {
-                    if let Some(v) = decode_amd_svi2_voltage(smn[0] as u32) {
-                        out.metrics.push(Sensor::new(
-                            "pawnio:amd:vdd_soc".into(),
-                            "CPU SoC (SVI2)".into(),
-                            "SMU",
-                            HardwareDomain::Cpu,
-                            dev.clone(),
-                            Some(v),
-                            Unit::Volts,
-                        ));
+                            false,
+                        );
                     }
                 }
             }
@@ -976,20 +980,18 @@ mod imp {
         if let Some(unit_j) = amd.energy_unit {
             if lib.exec(amd.handle, b"ioctl_read_msr\0", &[0xC001_029B], &mut msr) {
                 let raw = msr[0] as u32;
-                if let Some((prev, prev_at)) = amd.last_pkg_energy {
-                    let dt = now.duration_since(prev_at).as_secs_f64();
-                    if let Some(w) = decode_rapl_watts(prev, raw, unit_j, dt) {
-                        out.metrics.push(Sensor::new(
-                            "pawnio:amd:pwr_pkg".into(),
-                            "CPU Package Power".into(),
-                            "MSR",
-                            HardwareDomain::Cpu,
-                            dev.clone(),
-                            Some(w),
-                            Unit::Watts,
-                        ));
-                    }
-                }
+                let watts = amd.last_pkg_energy.and_then(|(prev, prev_at)| decode_rapl_watts(prev, raw, unit_j, now.duration_since(prev_at).as_secs_f64()));
+                push_sensor(
+                    &mut out.metrics,
+                    "pawnio:amd:pwr_pkg".into(),
+                    "CPU Package Power".into(),
+                    "MSR",
+                    HardwareDomain::Cpu,
+                    &dev,
+                    watts,
+                    Unit::Watts,
+                    false,
+                );
                 amd.last_pkg_energy = Some((raw, now));
             }
         }
@@ -1000,35 +1002,34 @@ mod imp {
             let _ = on_logical_cpu(logical, || {
                 let mut val = [0u64; 1];
                 if lib.exec(amd.handle, b"ioctl_read_msr\0", &[0xC001_0293], &mut val) {
-                    if let Some(vid) = decode_amd_pstate_vid(val[0]) {
-                        out.metrics.push(Sensor::new(
-                            format!("pawnio:amd:vid:{core_idx:03}"),
-                            format!("VID #{core_idx}"),
-                            "MSR",
-                            HardwareDomain::Cpu,
-                            dev.clone(),
-                            Some(vid),
-                            Unit::Volts,
-                        ));
-                    }
+                    push_sensor(
+                        &mut out.metrics,
+                        format!("pawnio:amd:vid:{core_idx:03}"),
+                        format!("VID #{core_idx}"),
+                        "MSR",
+                        HardwareDomain::Cpu,
+                        &dev,
+                        decode_amd_pstate_vid(val[0]),
+                        Unit::Volts,
+                        false,
+                    );
                 }
                 if let Some(unit_j) = amd.energy_unit {
                     if lib.exec(amd.handle, b"ioctl_read_msr\0", &[0xC001_029A], &mut val) {
                         let raw = val[0] as u32;
-                        if let Some((prev, prev_at)) = amd.last_core_energy[core_idx] {
-                            let dt = now.duration_since(prev_at).as_secs_f64();
-                            if let Some(w) = decode_rapl_watts(prev, raw, unit_j, dt) {
-                                out.metrics.push(Sensor::new(
-                                    format!("pawnio:amd:pwr_core:{core_idx:03}"),
-                                    format!("Core #{core_idx} Power"),
-                                    "MSR",
-                                    HardwareDomain::Cpu,
-                                    dev.clone(),
-                                    Some(w),
-                                    Unit::Watts,
-                                ));
-                            }
-                        }
+                        let watts = amd.last_core_energy[core_idx]
+                            .and_then(|(prev, prev_at)| decode_rapl_watts(prev, raw, unit_j, now.duration_since(prev_at).as_secs_f64()));
+                        push_sensor(
+                            &mut out.metrics,
+                            format!("pawnio:amd:pwr_core:{core_idx:03}"),
+                            format!("Core #{core_idx} Power"),
+                            "MSR",
+                            HardwareDomain::Cpu,
+                            &dev,
+                            watts,
+                            Unit::Watts,
+                            false,
+                        );
                         amd.last_core_energy[core_idx] = Some((raw, now));
                     }
                 }
@@ -1043,12 +1044,17 @@ mod imp {
 
         // Package temperature (0x1B1)
         if lib.exec(intel.handle, b"ioctl_read_msr\0", &[0x1B1], &mut msr) {
-            if let Some(c) = decode_intel_dts_temp(msr[0], intel.tjmax) {
-                out.temps.push(
-                    Sensor::new("pawnio:intel:package".into(), "CPU Package".into(), "MSR", HardwareDomain::Cpu, dev.clone(), Some(c), Unit::Celsius)
-                        .with_cpu_core(true),
-                );
-            }
+            push_sensor(
+                &mut out.temps,
+                "pawnio:intel:package".into(),
+                "CPU Package".into(),
+                "MSR",
+                HardwareDomain::Cpu,
+                &dev,
+                decode_intel_dts_temp(msr[0], intel.tjmax),
+                Unit::Celsius,
+                true,
+            );
         }
 
         // Per-physical-core DTS temperature (0x19C) + VID (0x198)
@@ -1060,32 +1066,31 @@ mod imp {
                 if lib.exec(intel.handle, b"ioctl_read_msr\0", &[0x19C], &mut val) {
                     if let Some(c) = decode_intel_dts_temp(val[0], intel.tjmax) {
                         out.physical_core_temps[core_idx] = Some(c);
-                        out.temps.push(
-                            Sensor::new(
-                                format!("pawnio:intel:core:{core_idx:03}"),
-                                format!("Core #{core_idx}"),
-                                "MSR",
-                                HardwareDomain::Cpu,
-                                dev.clone(),
-                                Some(c),
-                                Unit::Celsius,
-                            )
-                            .with_cpu_core(true),
+                        push_sensor(
+                            &mut out.temps,
+                            format!("pawnio:intel:core:{core_idx:03}"),
+                            format!("Core #{core_idx}"),
+                            "MSR",
+                            HardwareDomain::Cpu,
+                            &dev,
+                            Some(c),
+                            Unit::Celsius,
+                            true,
                         );
                     }
                 }
                 if lib.exec(intel.handle, b"ioctl_read_msr\0", &[0x198], &mut val) {
-                    if let Some(v) = decode_intel_vid(val[0]) {
-                        out.metrics.push(Sensor::new(
-                            format!("pawnio:intel:vid:{core_idx:03}"),
-                            format!("VID #{core_idx}"),
-                            "MSR",
-                            HardwareDomain::Cpu,
-                            dev.clone(),
-                            Some(v),
-                            Unit::Volts,
-                        ));
-                    }
+                    push_sensor(
+                        &mut out.metrics,
+                        format!("pawnio:intel:vid:{core_idx:03}"),
+                        format!("VID #{core_idx}"),
+                        "MSR",
+                        HardwareDomain::Cpu,
+                        &dev,
+                        decode_intel_vid(val[0]),
+                        Unit::Volts,
+                        false,
+                    );
                 }
             });
         }
@@ -1102,20 +1107,18 @@ mod imp {
             for (key, label, addr, slot) in rapl_domains {
                 if lib.exec(intel.handle, b"ioctl_read_msr\0", &[addr], &mut msr) {
                     let raw = msr[0] as u32;
-                    if let Some((prev, prev_at)) = *slot {
-                        let dt = now.duration_since(prev_at).as_secs_f64();
-                        if let Some(w) = decode_rapl_watts(prev, raw, unit_j, dt) {
-                            out.metrics.push(Sensor::new(
-                                key.into(),
-                                label.into(),
-                                "MSR",
-                                if addr == 0x619 { HardwareDomain::Memory } else { HardwareDomain::Cpu },
-                                dev.clone(),
-                                Some(w),
-                                Unit::Watts,
-                            ));
-                        }
-                    }
+                    let watts = (*slot).and_then(|(prev, prev_at)| decode_rapl_watts(prev, raw, unit_j, now.duration_since(prev_at).as_secs_f64()));
+                    push_sensor(
+                        &mut out.metrics,
+                        key.into(),
+                        label.into(),
+                        "MSR",
+                        if addr == 0x619 { HardwareDomain::Memory } else { HardwareDomain::Cpu },
+                        &dev,
+                        watts,
+                        Unit::Watts,
+                        false,
+                    );
                     *slot = Some((raw, now));
                 }
             }
