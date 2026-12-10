@@ -639,39 +639,39 @@ impl App {
                     spec_row_opt(&mut left_rows, "VRAM Free", gpu.vram_free_bytes.map(|free| format!("{:.2} GiB", gib(free))));
                     spec_row_opt(&mut left_rows, "Shared Memory", gpu.shared_memory_bytes.map(|shared| format!("{:.2} GiB", gib(shared))));
                     let drv = if !gpu.driver_version.is_empty() { gpu.driver_version.as_str() } else { os_spec.map_or("", |s| s.driver.as_str()) };
-                    if let Some(sp) = os_spec.filter(|s| !s.driver_date.is_empty()) {
-                        spec_row(&mut left_rows, "Driver", format!("{drv} ({})", sp.driver_date));
-                    } else {
-                        spec_row(&mut left_rows, "Driver", drv);
-                    }
+                    spec_row_opt(
+                        &mut left_rows,
+                        "Driver",
+                        Some(os_spec.filter(|s| !s.driver_date.is_empty()).map_or_else(|| drv.to_owned(), |sp| format!("{drv} ({})", sp.driver_date))),
+                    );
                     let vbios = if !gpu.vbios_version.is_empty() { gpu.vbios_version.as_str() } else { os_spec.map_or("", |s| s.bios.as_str()) };
-                    if let Some(sp) = os_spec.filter(|s| !s.bios_date.is_empty()) {
-                        spec_row(&mut left_rows, "Video BIOS", format!("{vbios} ({})", sp.bios_date));
-                    } else {
-                        spec_row(&mut left_rows, "Video BIOS", vbios);
-                    }
-                    if let Some(sp) = os_spec {
-                        spec_row(&mut left_rows, "Display mode", sp.current_mode.as_str());
-                        spec_row(&mut left_rows, "Refresh rate", sp.refresh.as_str());
-                        spec_row(&mut left_rows, "Status", sp.status.as_str());
-                    }
+                    spec_row_opt(
+                        &mut left_rows,
+                        "Video BIOS",
+                        Some(os_spec.filter(|s| !s.bios_date.is_empty()).map_or_else(|| vbios.to_owned(), |sp| format!("{vbios} ({})", sp.bios_date))),
+                    );
+                    spec_row_opt(&mut left_rows, "Display mode", os_spec.map(|sp| sp.current_mode.as_str()));
+                    spec_row_opt(&mut left_rows, "Refresh rate", os_spec.map(|sp| sp.refresh.as_str()));
+                    spec_row_opt(&mut left_rows, "Status", os_spec.map(|sp| sp.status.as_str()));
 
                     let mut right_rows = Vec::new();
-                    if let Some(clk) = gpu.clock_graphics_mhz {
-                        let s = match gpu.clock_max_graphics_mhz {
+                    spec_row_opt(
+                        &mut right_rows,
+                        "Graphics clock",
+                        gpu.clock_graphics_mhz.map(|clk| match gpu.clock_max_graphics_mhz {
                             Some(max) => format!("{clk} MHz (Max {max} MHz)"),
                             None => format!("{clk} MHz"),
-                        };
-                        spec_row(&mut right_rows, "Graphics clock", s);
-                    }
+                        }),
+                    );
                     spec_row_opt(&mut right_rows, "SM clock", gpu.clock_sm_mhz.map(|clk| format!("{clk} MHz")));
-                    if let Some(clk) = gpu.clock_memory_mhz {
-                        let s = match gpu.clock_max_memory_mhz {
+                    spec_row_opt(
+                        &mut right_rows,
+                        "Memory clock",
+                        gpu.clock_memory_mhz.map(|clk| match gpu.clock_max_memory_mhz {
                             Some(max) => format!("{clk} MHz (Max {max} MHz)"),
                             None => format!("{clk} MHz"),
-                        };
-                        spec_row(&mut right_rows, "Memory clock", s);
-                    }
+                        }),
+                    );
                     spec_row_opt(&mut right_rows, "Video clock", gpu.clock_video_mhz.map(|clk| format!("{clk} MHz")));
                     spec_row_opt(&mut right_rows, "Core voltage", gpu.voltage_mv.map(|mv| format!("{mv:.1} mV ({:.3} V)", mv / 1000.0)));
                     if let Some(w) = gpu.power_draw_w {
@@ -685,12 +685,16 @@ impl App {
                         spec_row(&mut right_rows, "Power draw", p);
                     }
                     spec_row_opt(&mut right_rows, "Memory temp", gpu.temp_memory_c.map(|mc| format!("{mc:.1} °C")));
-                    if let (Some(slow), Some(shut)) = (gpu.temp_slowdown_c, gpu.temp_shutdown_c) {
-                        spec_row(&mut right_rows, "Thermal limits", format!("Slowdown {slow} °C · Shutdown {shut} °C"));
-                    }
-                    if let (Some(tx), Some(rx)) = (gpu.pcie_tx_kbps, gpu.pcie_rx_kbps) {
-                        spec_row(&mut right_rows, "PCIe traffic", format!("TX {tx} KB/s · RX {rx} KB/s"));
-                    }
+                    spec_row_opt(
+                        &mut right_rows,
+                        "Thermal limits",
+                        gpu.temp_slowdown_c.zip(gpu.temp_shutdown_c).map(|(slow, shut)| format!("Slowdown {slow} °C · Shutdown {shut} °C")),
+                    );
+                    spec_row_opt(
+                        &mut right_rows,
+                        "PCIe traffic",
+                        gpu.pcie_tx_kbps.zip(gpu.pcie_rx_kbps).map(|(tx, rx)| format!("TX {tx} KB/s · RX {rx} KB/s")),
+                    );
                     for fan in &gpu.fans {
                         let desc = match (fan.rpm, fan.duty_pct) {
                             (Some(r), Some(p)) => format!("{r} RPM ({p}%)"),
