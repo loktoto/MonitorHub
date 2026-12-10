@@ -1111,14 +1111,7 @@ mod tests {
             disks: vec![telemetry::Disk { total: 100 << 30, available: 40 << 30, ..Default::default() }],
             networks: vec![telemetry::Network { received: 4096, transmitted: 2048, ..Default::default() }],
             network_interval_seconds: Some(2.0),
-            temperatures: vec![telemetry::Temperature {
-                key: "test-core-0".into(),
-                label: "Core 0".into(),
-                source: "fixture",
-                celsius: Some(63.0),
-                cpu_core: true,
-                ..Default::default()
-            }],
+            temperatures: vec![qa_temp("test-core-0", "Core 0", "fixture", telemetry::HardwareDomain::Other, "", 63.0, true, false)],
             fans: vec![telemetry::Fan {
                 key: "fan".into(),
                 label: "Fan".into(),
@@ -1162,15 +1155,7 @@ mod tests {
         *app.snapshot.lock().unwrap() = Arc::new(Snapshot {
             ready: true,
             updated_at: Some(Instant::now()),
-            temperatures: vec![telemetry::Temperature {
-                key: "TZ01".into(),
-                label: "ACPI zone TZ01".into(),
-                source: "ACPI",
-                celsius: Some(42.0),
-                min: None,
-                max: None,
-                ..telemetry::Temperature::default()
-            }],
+            temperatures: vec![qa_temp("TZ01", "ACPI zone TZ01", "ACPI", telemetry::HardwareDomain::Other, "", 42.0, false, false)],
             ..Snapshot::default()
         });
         app.open_palette();
@@ -1354,6 +1339,55 @@ mod tests {
             ]);
         }
         assert_eq!(app.page, Page::Storage);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn qa_temp(
+        key: &str,
+        label: &str,
+        source: &'static str,
+        domain: telemetry::HardwareDomain,
+        device: &str,
+        celsius: f32,
+        cpu_core: bool,
+        hot_spot: bool,
+    ) -> telemetry::Temperature {
+        telemetry::Temperature {
+            key: key.into(),
+            label: label.into(),
+            source,
+            domain,
+            device: device.into(),
+            celsius: Some(celsius),
+            cpu_core,
+            hot_spot,
+            ..Default::default()
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn qa_metric(
+        key: &str,
+        label: &str,
+        source: &'static str,
+        domain: telemetry::HardwareDomain,
+        device: &str,
+        value: f32,
+        min: f32,
+        max: f32,
+        unit: &'static str,
+    ) -> telemetry::MetricReading {
+        telemetry::MetricReading {
+            key: key.into(),
+            label: label.into(),
+            source,
+            domain,
+            device: device.into(),
+            value: Some(value),
+            min: Some(min),
+            max: Some(max),
+            unit,
+        }
     }
 
     fn qa_snapshot() -> Arc<Snapshot> {
@@ -2499,7 +2533,7 @@ mod tests {
 
     fn rich_hardware_fixture() -> (Arc<Snapshot>, Arc<SystemSpecs>) {
         use monitor_hub::sensors::win_storage::DriveLiveHealth;
-        use monitor_hub::telemetry::{Disk, Fan, GpuFanTelemetry, GpuTelemetry, HardwareDomain, MetricReading, Network, Temperature};
+        use monitor_hub::telemetry::{Disk, Fan, GpuFanTelemetry, GpuTelemetry, HardwareDomain, Network};
 
         let drive_health = DriveLiveHealth {
             device_index: 2,
@@ -2590,53 +2624,11 @@ mod tests {
                 ..Default::default()
             }],
             temperatures: vec![
-                Temperature {
-                    key: "cpu:core0".into(),
-                    label: "CPU Core 0".into(),
-                    source: "Sensor Bus",
-                    domain: HardwareDomain::Cpu,
-                    device: "AMD Ryzen 7 3700X".into(),
-                    celsius: Some(52.0),
-                    cpu_core: true,
-                    ..Default::default()
-                },
-                Temperature {
-                    key: "nvapi:0:core".into(),
-                    label: "RTX 2080 Ti Core".into(),
-                    source: "NVAPI",
-                    domain: HardwareDomain::Gpu,
-                    device: "NVIDIA GeForce RTX 2080 Ti".into(),
-                    celsius: Some(50.5),
-                    ..Default::default()
-                },
-                Temperature {
-                    key: "nvapi:0:hotspot".into(),
-                    label: "RTX 2080 Ti Hot Spot".into(),
-                    source: "NVAPI",
-                    domain: HardwareDomain::Gpu,
-                    device: "NVIDIA GeForce RTX 2080 Ti".into(),
-                    celsius: Some(64.2),
-                    hot_spot: true,
-                    ..Default::default()
-                },
-                Temperature {
-                    key: "nvme:2:temp".into(),
-                    label: "ADATA SX8200PNP".into(),
-                    source: "NVMe",
-                    domain: HardwareDomain::Storage,
-                    device: "ADATA SX8200PNP".into(),
-                    celsius: Some(48.9),
-                    ..Default::default()
-                },
-                Temperature {
-                    key: "TZ00".into(),
-                    label: "Board ACPI Thermal Zone".into(),
-                    source: "ACPI",
-                    domain: HardwareDomain::Motherboard,
-                    device: "X570 I AORUS PRO WIFI".into(),
-                    celsius: Some(32.0),
-                    ..Default::default()
-                },
+                qa_temp("cpu:core0", "CPU Core 0", "Sensor Bus", HardwareDomain::Cpu, "AMD Ryzen 7 3700X", 52.0, true, false),
+                qa_temp("nvapi:0:core", "RTX 2080 Ti Core", "NVAPI", HardwareDomain::Gpu, "NVIDIA GeForce RTX 2080 Ti", 50.5, false, false),
+                qa_temp("nvapi:0:hotspot", "RTX 2080 Ti Hot Spot", "NVAPI", HardwareDomain::Gpu, "NVIDIA GeForce RTX 2080 Ti", 64.2, false, true),
+                qa_temp("nvme:2:temp", "ADATA SX8200PNP", "NVMe", HardwareDomain::Storage, "ADATA SX8200PNP", 48.9, false, false),
+                qa_temp("TZ00", "Board ACPI Thermal Zone", "ACPI", HardwareDomain::Motherboard, "X570 I AORUS PRO WIFI", 32.0, false, false),
             ],
             fans: vec![Fan {
                 key: "nvapi:0:fan0".into(),
@@ -2647,17 +2639,7 @@ mod tests {
                 rpm: Some(1150.0),
                 ..Default::default()
             }],
-            metrics: vec![MetricReading {
-                key: "nvapi:0:volt".into(),
-                label: "GPU Core Voltage".into(),
-                source: "NVAPI",
-                domain: HardwareDomain::Gpu,
-                device: "NVIDIA GeForce RTX 2080 Ti".into(),
-                value: Some(0.706),
-                min: Some(0.680),
-                max: Some(1.050),
-                unit: "V",
-            }],
+            metrics: vec![qa_metric("nvapi:0:volt", "GPU Core Voltage", "NVAPI", HardwareDomain::Gpu, "NVIDIA GeForce RTX 2080 Ti", 0.706, 0.680, 1.050, "V")],
             ..Default::default()
         });
 
@@ -2825,28 +2807,28 @@ mod tests {
         {
             let snap = Arc::make_mut(&mut snapshot);
             snap.pawnio_status = monitor_hub::sensors::PawnIoStatus::NeedsElevation;
-            snap.metrics.push(telemetry::MetricReading {
-                key: "nvml:gpu0:limit_0".into(),
-                label: "RTX 2080 Ti · Power Limit".into(),
-                source: "NVML",
-                domain: telemetry::HardwareDomain::Gpu,
-                device: "NVIDIA GeForce RTX 2080 Ti".into(),
-                value: Some(0.0),
-                min: Some(0.0),
-                max: Some(1.0),
-                unit: "flag",
-            });
-            snap.metrics.push(telemetry::MetricReading {
-                key: "nvml:gpu0:fan_pwm_0".into(),
-                label: "RTX 2080 Ti · Fan 1 PWM".into(),
-                source: "NVML",
-                domain: telemetry::HardwareDomain::Gpu,
-                device: "NVIDIA GeForce RTX 2080 Ti".into(),
-                value: Some(47.0),
-                min: Some(30.0),
-                max: Some(60.0),
-                unit: "%",
-            });
+            snap.metrics.push(qa_metric(
+                "nvml:gpu0:limit_0",
+                "RTX 2080 Ti · Power Limit",
+                "NVML",
+                telemetry::HardwareDomain::Gpu,
+                "NVIDIA GeForce RTX 2080 Ti",
+                0.0,
+                0.0,
+                1.0,
+                "flag",
+            ));
+            snap.metrics.push(qa_metric(
+                "nvml:gpu0:fan_pwm_0",
+                "RTX 2080 Ti · Fan 1 PWM",
+                "NVML",
+                telemetry::HardwareDomain::Gpu,
+                "NVIDIA GeForce RTX 2080 Ti",
+                47.0,
+                30.0,
+                60.0,
+                "%",
+            ));
         }
         let ctx = egui::Context::default();
         install_theme(&ctx);
