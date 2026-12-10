@@ -1136,6 +1136,14 @@ pub fn spec_row(rows: &mut Vec<(String, String)>, label: impl Into<String>, valu
     }
 }
 
+/// `spec_row` for an optional value: the one-line form of the common
+/// `if let Some(v) = ... { spec_row(...) }` wrapper.
+pub fn spec_row_opt(rows: &mut Vec<(String, String)>, label: impl Into<String>, value: Option<impl Into<String>>) {
+    if let Some(value) = value {
+        spec_row(rows, label, value);
+    }
+}
+
 pub fn spec_grid(ui: &mut egui::Ui, id: &str, rows: &[(String, String)]) {
     if rows.is_empty() {
         return;

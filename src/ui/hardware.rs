@@ -327,36 +327,16 @@ impl App {
                             (Some(p), None) => spec_row(&mut rows, "Cores", p.to_string()),
                             (None, None) => {}
                         }
-                        if let Some(p) = cpu.performance_cores {
-                            spec_row(&mut rows, "Performance cores", p.to_string());
-                        }
-                        if let Some(e) = cpu.efficiency_cores {
-                            spec_row(&mut rows, "Efficiency cores", e.to_string());
-                        }
-                        if let Some(mhz) = cpu.base_mhz {
-                            spec_row(&mut rows, "Base clock", clock_text(mhz));
-                        }
-                        if let Some(mhz) = cpu.max_mhz {
-                            spec_row(&mut rows, "Max rated clock", clock_text(mhz));
-                        }
-                        if let Some(mhz) = avg_mhz {
-                            spec_row(&mut rows, "Live avg clock", clock_text(mhz));
-                        }
-                        if let Some(mhz) = peak_mhz {
-                            spec_row(&mut rows, "Live peak clock", clock_text(mhz));
-                        }
-                        if let Some(bclk) = cpu.ext_clock_mhz {
-                            spec_row(&mut rows, "External / BCLK", format!("{bclk} MHz"));
-                        }
-                        if let Some(mv) = cpu.rated_voltage_mv {
-                            spec_row(&mut rows, "Rated voltage", format!("{:.3} V", mv as f64 / 1000.0));
-                        }
-                        if let Some(v) = cpu.virtualization {
-                            spec_row(&mut rows, "Virtualization", if v { "Supported / Enabled" } else { "Disabled" });
-                        }
-                        if let Some(true) = cpu.hypervisor {
-                            spec_row(&mut rows, "Hypervisor", "Present (VBS / Hyper-V / VM)");
-                        }
+                        spec_row_opt(&mut rows, "Performance cores", cpu.performance_cores.map(|p| p.to_string()));
+                        spec_row_opt(&mut rows, "Efficiency cores", cpu.efficiency_cores.map(|e| e.to_string()));
+                        spec_row_opt(&mut rows, "Base clock", cpu.base_mhz.map(clock_text));
+                        spec_row_opt(&mut rows, "Max rated clock", cpu.max_mhz.map(clock_text));
+                        spec_row_opt(&mut rows, "Live avg clock", avg_mhz.map(clock_text));
+                        spec_row_opt(&mut rows, "Live peak clock", peak_mhz.map(clock_text));
+                        spec_row_opt(&mut rows, "External / BCLK", cpu.ext_clock_mhz.map(|bclk| format!("{bclk} MHz")));
+                        spec_row_opt(&mut rows, "Rated voltage", cpu.rated_voltage_mv.map(|mv| format!("{:.3} V", mv as f64 / 1000.0)));
+                        spec_row_opt(&mut rows, "Virtualization", cpu.virtualization.map(|v| if v { "Supported / Enabled" } else { "Disabled" }));
+                        spec_row_opt(&mut rows, "Hypervisor", cpu.hypervisor.and_then(|v| v.then_some("Present (VBS / Hyper-V / VM)")));
                         spec_row(&mut rows, "Processor ID", cpu.processor_id.as_str());
                         spec_grid(ui, "cpu-dive-id", &rows);
 
@@ -621,9 +601,7 @@ impl App {
                     // Detailed 2-column Specs + Live Clocks/Link/Power grid
                     ui.add_space(10.0);
                     let mut left_rows = Vec::new();
-                    if let Some(sp) = os_spec {
-                        spec_row(&mut left_rows, "Vendor", sp.vendor.as_str());
-                    }
+                    spec_row_opt(&mut left_rows, "Vendor", os_spec.map(|sp| sp.vendor.as_str()));
                     spec_row(&mut left_rows, "Architecture", gpu.architecture.as_str());
                     if let Some(cores) = gpu.cuda_cores {
                         let compute = if gpu.cuda_compute.is_empty() { cores.to_string() } else { format!("{cores} (Compute {})", gpu.cuda_compute) };
@@ -658,12 +636,8 @@ impl App {
                         }
                         spec_row(&mut left_rows, "VRAM Specs", vspec.join(" · "));
                     }
-                    if let Some(free) = gpu.vram_free_bytes {
-                        spec_row(&mut left_rows, "VRAM Free", format!("{:.2} GiB", gib(free)));
-                    }
-                    if let Some(shared) = gpu.shared_memory_bytes {
-                        spec_row(&mut left_rows, "Shared Memory", format!("{:.2} GiB", gib(shared)));
-                    }
+                    spec_row_opt(&mut left_rows, "VRAM Free", gpu.vram_free_bytes.map(|free| format!("{:.2} GiB", gib(free))));
+                    spec_row_opt(&mut left_rows, "Shared Memory", gpu.shared_memory_bytes.map(|shared| format!("{:.2} GiB", gib(shared))));
                     let drv = if !gpu.driver_version.is_empty() { gpu.driver_version.as_str() } else { os_spec.map_or("", |s| s.driver.as_str()) };
                     if let Some(sp) = os_spec.filter(|s| !s.driver_date.is_empty()) {
                         spec_row(&mut left_rows, "Driver", format!("{drv} ({})", sp.driver_date));
@@ -690,9 +664,7 @@ impl App {
                         };
                         spec_row(&mut right_rows, "Graphics clock", s);
                     }
-                    if let Some(clk) = gpu.clock_sm_mhz {
-                        spec_row(&mut right_rows, "SM clock", format!("{clk} MHz"));
-                    }
+                    spec_row_opt(&mut right_rows, "SM clock", gpu.clock_sm_mhz.map(|clk| format!("{clk} MHz")));
                     if let Some(clk) = gpu.clock_memory_mhz {
                         let s = match gpu.clock_max_memory_mhz {
                             Some(max) => format!("{clk} MHz (Max {max} MHz)"),
@@ -700,12 +672,8 @@ impl App {
                         };
                         spec_row(&mut right_rows, "Memory clock", s);
                     }
-                    if let Some(clk) = gpu.clock_video_mhz {
-                        spec_row(&mut right_rows, "Video clock", format!("{clk} MHz"));
-                    }
-                    if let Some(mv) = gpu.voltage_mv {
-                        spec_row(&mut right_rows, "Core voltage", format!("{mv:.1} mV ({:.3} V)", mv / 1000.0));
-                    }
+                    spec_row_opt(&mut right_rows, "Video clock", gpu.clock_video_mhz.map(|clk| format!("{clk} MHz")));
+                    spec_row_opt(&mut right_rows, "Core voltage", gpu.voltage_mv.map(|mv| format!("{mv:.1} mV ({:.3} V)", mv / 1000.0)));
                     if let Some(w) = gpu.power_draw_w {
                         let mut p = format!("{w:.1} W");
                         if let Some(lim) = gpu.power_limit_w {
@@ -716,9 +684,7 @@ impl App {
                         }
                         spec_row(&mut right_rows, "Power draw", p);
                     }
-                    if let Some(mc) = gpu.temp_memory_c {
-                        spec_row(&mut right_rows, "Memory temp", format!("{mc:.1} °C"));
-                    }
+                    spec_row_opt(&mut right_rows, "Memory temp", gpu.temp_memory_c.map(|mc| format!("{mc:.1} °C")));
                     if let (Some(slow), Some(shut)) = (gpu.temp_slowdown_c, gpu.temp_shutdown_c) {
                         spec_row(&mut right_rows, "Thermal limits", format!("Slowdown {slow} °C · Shutdown {shut} °C"));
                     }
@@ -795,9 +761,7 @@ impl App {
                         spec_row(&mut rows, "Chipset", gpu.chipset.as_str());
                         spec_row(&mut rows, "PCI vendor:device", gpu.device_id.as_str());
                         spec_row(&mut rows, "Bus location", gpu.bus.as_str());
-                        if let Some(vram) = gpu.vram_bytes {
-                            spec_row(&mut rows, "Dedicated memory", decimal_bytes(vram));
-                        }
+                        spec_row_opt(&mut rows, "Dedicated memory", gpu.vram_bytes.map(decimal_bytes));
                         spec_row(&mut rows, "Driver", gpu.driver.as_str());
                         spec_row(&mut rows, "Driver date", gpu.driver_date.as_str());
                         spec_row(&mut rows, "Video BIOS", gpu.bios.as_str());
@@ -990,12 +954,12 @@ impl App {
                                         };
                                         spec_row(&mut rows, "Rank", label);
                                     }
-                                    if let Some(speed) = module.speed_mhz {
-                                        spec_row(&mut rows, "Rated speed", format!("{speed} MT/s"));
-                                    }
-                                    if let Some(speed) = module.configured_mhz {
-                                        spec_row(&mut rows, "Configured speed", format!("{speed} MT/s ({} MHz bus)", speed / 2));
-                                    }
+                                    spec_row_opt(&mut rows, "Rated speed", module.speed_mhz.map(|speed| format!("{speed} MT/s")));
+                                    spec_row_opt(
+                                        &mut rows,
+                                        "Configured speed",
+                                        module.configured_mhz.map(|speed| format!("{speed} MT/s ({} MHz bus)", speed / 2)),
+                                    );
                                     if let Some(mv) = module.configured_voltage_mv {
                                         let v_str = match (module.min_voltage_mv, module.max_voltage_mv) {
                                             (Some(lo), Some(hi)) if lo != hi => {
@@ -1204,9 +1168,11 @@ impl App {
                         if !drive.link.is_empty() {
                             spec_row(&mut spec_rows, "Interface / Link", drive.link.as_str());
                         }
-                        if let Some(trim) = drive.trim.or_else(|| live.and_then(|h| h.trim_enabled)) {
-                            spec_row(&mut spec_rows, "TRIM", if trim { "Enabled" } else { "Disabled" });
-                        }
+                        spec_row_opt(
+                            &mut spec_rows,
+                            "TRIM",
+                            drive.trim.or_else(|| live.and_then(|h| h.trim_enabled)).map(|trim| if trim { "Enabled" } else { "Disabled" }),
+                        );
                         spec_row(&mut spec_rows, "Firmware", drive.firmware.as_str());
                         spec_row(&mut spec_rows, "Serial number", drive.serial.as_str());
                         spec_row(&mut spec_rows, "Location", drive.location.as_str());
@@ -1215,9 +1181,7 @@ impl App {
                         let mut smart_rows = Vec::new();
                         if live.and_then(|h| h.temperature_c).is_none() {
                             let temperature = drive.inventory_temperature_c.or_else(|| drive.health.as_ref().and_then(|h| h.temperature_c));
-                            if let Some(temperature) = temperature {
-                                spec_row(&mut smart_rows, "Inventory temperature", format!("{temperature:.1} °C"));
-                            }
+                            spec_row_opt(&mut smart_rows, "Inventory temperature", temperature.map(|temperature| format!("{temperature:.1} °C")));
                         }
                         if let Some((_, counters)) = drive.smart.split_once(" · ") {
                             spec_row(&mut smart_rows, "Inventory health counters", counters);
@@ -1233,9 +1197,11 @@ impl App {
                             for (name, val) in &h.extra_temps_c {
                                 spec_row(&mut smart_rows, format!("Thermal {name}"), format!("{val:.1} °C"));
                             }
-                            if let Some(used) = h.percentage_used {
-                                spec_row(&mut smart_rows, "Endurance / Wear", format!("{}% remaining ({used}% rated wear used)", 100u8.saturating_sub(used)));
-                            }
+                            spec_row_opt(
+                                &mut smart_rows,
+                                "Endurance / Wear",
+                                h.percentage_used.map(|used| format!("{}% remaining ({used}% rated wear used)", 100u8.saturating_sub(used))),
+                            );
                             if let Some(spare) = h.available_spare {
                                 let s = match h.available_spare_threshold {
                                     Some(th) => format!("{spare}% (Threshold {th}%)"),
@@ -1243,27 +1209,21 @@ impl App {
                                 };
                                 spec_row(&mut smart_rows, "Available spare", s);
                             }
-                            if let Some(written) = h.data_written_bytes {
-                                spec_row(&mut smart_rows, "Total written (TBW)", decimal_bytes(written));
-                            }
-                            if let Some(read) = h.data_read_bytes {
-                                spec_row(&mut smart_rows, "Total read", decimal_bytes(read));
-                            }
-                            if let Some(hours) = h.power_on_hours {
-                                spec_row(&mut smart_rows, "Power-on hours", format_hours_with_days(hours));
-                            }
-                            if let Some(cycles) = h.power_cycles {
-                                spec_row(&mut smart_rows, "Power cycles", cycles.to_string());
-                            }
-                            if let Some(unsafe_sd) = h.unsafe_shutdowns {
-                                spec_row(&mut smart_rows, "Unsafe shutdowns", unsafe_sd.to_string());
-                            }
-                            if let Some(errs) = h.media_errors {
-                                spec_row(&mut smart_rows, "Media errors", if errs == 0 { "0 (Clean)".to_owned() } else { format!("{errs} ERRORS") });
-                            }
-                            if let Some(cw) = h.critical_warning {
-                                spec_row(&mut smart_rows, "Critical warning", if cw == 0 { "None (0x00)".to_owned() } else { format!("ACTIVE (0x{cw:02X})") });
-                            }
+                            spec_row_opt(&mut smart_rows, "Total written (TBW)", h.data_written_bytes.map(decimal_bytes));
+                            spec_row_opt(&mut smart_rows, "Total read", h.data_read_bytes.map(decimal_bytes));
+                            spec_row_opt(&mut smart_rows, "Power-on hours", h.power_on_hours.map(format_hours_with_days));
+                            spec_row_opt(&mut smart_rows, "Power cycles", h.power_cycles.map(|cycles| cycles.to_string()));
+                            spec_row_opt(&mut smart_rows, "Unsafe shutdowns", h.unsafe_shutdowns.map(|unsafe_sd| unsafe_sd.to_string()));
+                            spec_row_opt(
+                                &mut smart_rows,
+                                "Media errors",
+                                h.media_errors.map(|errs| if errs == 0 { "0 (Clean)".to_owned() } else { format!("{errs} ERRORS") }),
+                            );
+                            spec_row_opt(
+                                &mut smart_rows,
+                                "Critical warning",
+                                h.critical_warning.map(|cw| if cw == 0 { "None (0x00)".to_owned() } else { format!("ACTIVE (0x{cw:02X})") }),
+                            );
                         }
 
                         // Remaining health bar when available
@@ -1748,15 +1708,9 @@ impl App {
             (None, Some(l)) => spec_row(&mut cpu_rows, "Threads", l.to_string()),
             _ => {}
         }
-        if let Some(mhz) = specs.cpu.base_mhz {
-            spec_row(&mut cpu_rows, "Base clock", clock_text(mhz));
-        }
-        if let Some(v) = specs.cpu.l2_bytes {
-            spec_row(&mut cpu_rows, "L2 cache", bytes(v));
-        }
-        if let Some(v) = specs.cpu.l3_bytes {
-            spec_row(&mut cpu_rows, "L3 cache", bytes(v));
-        }
+        spec_row_opt(&mut cpu_rows, "Base clock", specs.cpu.base_mhz.map(clock_text));
+        spec_row_opt(&mut cpu_rows, "L2 cache", specs.cpu.l2_bytes.map(bytes));
+        spec_row_opt(&mut cpu_rows, "L3 cache", specs.cpu.l3_bytes.map(bytes));
 
         if narrow {
             glass_card(ui, |ui| {
