@@ -1094,3 +1094,42 @@ pub(crate) fn run_compute_stress(
 ) -> Result<ComputeOutcome, ComputeError> {
     platform::run_compute_stress(adapter, words, steps, intensity_label, target_dispatches, stop_on_error, cancel, deadline, on_progress)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn hardware_adapter_verifies_a_vram_sized_buffer() {
+        // 16 MiB output (+16 MiB staging readback): the VRAM-pattern shape.
+        let words = 16 * 1024 * 1024 / 4;
+        let Some(adapter) = discover_adapters().into_iter().find(|a| !a.software) else {
+            return; // CI runners without a GPU: nothing to verify.
+        };
+        let mut progress = |_units: u64, _errors: u64, _phase: &str| {};
+        let outcome = run_compute_stress(
+            Some(&adapter.handle),
+            words,
+            1,
+            "VRAM pattern",
+            Some(1),
+            true,
+            &AtomicBool::new(false),
+            Some(Instant::now() + Duration::from_secs(60)),
+            &mut progress,
+        );
+        match outcome {
+            Ok(outcome) => {
+                assert_eq!(outcome.verified, 1, "{}", outcome.detail);
+                assert_eq!(outcome.error_count, 0, "{}", outcome.detail);
+                assert!(outcome.mismatch.is_none(), "{}", outcome.detail);
+            }
+            Err(ComputeError::Unavailable(reason)) => {
+                // Software/virtualized adapters may legitimately refuse.
+                assert!(!reason.is_empty());
+            }
+            Err(ComputeError::Failed(reason)) => panic!("VRAM-sized dispatch failed: {reason}"),
+        }
+    }
+}

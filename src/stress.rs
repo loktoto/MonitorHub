@@ -1650,6 +1650,27 @@ mod tests {
         assert!(start(delayed, state.clone(), Arc::new(AtomicBool::new(false)), None, ReportContext::default()).is_err());
     }
     #[test]
+    fn power_runs_cpu_and_gpu_together_when_adapter_exists() {
+        let Some(adapter) = crate::telemetry::discover_adapters().into_iter().find(|a| !a.software) else {
+            return; // CI runners without a GPU.
+        };
+        let mut cfg = test_config(Kind::Power);
+        cfg.cpu_workload = CpuWorkload::Linpack;
+        cfg.dataset = DatasetSize::Small;
+        cfg.gpu_intensity = GpuIntensity::Light;
+        cfg.seconds = 2;
+        let result =
+            power(&cfg, Some(&adapter.handle), &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(3)), &dummy_live());
+        match result {
+            Ok(outcome) => {
+                assert!(outcome.verified > 0, "{}", outcome.detail);
+                assert_eq!(outcome.error_count, 0, "{}", outcome.detail);
+            }
+            Err(TestError::Unavailable(reason)) => assert!(!reason.is_empty()),
+            Err(TestError::Failed(reason)) => panic!("power check failed: {reason}"),
+        }
+    }
+    #[test]
     fn delayed_start_can_be_cancelled_before_any_load() {
         let state = Arc::new(Mutex::new(State::default()));
         let stop = Arc::new(AtomicBool::new(false));
