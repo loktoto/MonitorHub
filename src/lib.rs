@@ -3,6 +3,7 @@ pub mod diskbench;
 pub mod frames;
 pub mod gpu_backend;
 pub mod history;
+pub mod latency;
 pub mod logging;
 pub mod netcheck;
 pub mod report;

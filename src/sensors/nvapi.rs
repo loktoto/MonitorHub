@@ -141,11 +141,7 @@ mod imp {
             if unsafe { enum_gpus(raw_handles.as_mut_ptr(), &mut count) } != 0 || count == 0 {
                 return None;
             }
-            let handles: Vec<*mut c_void> = raw_handles[..(count as usize).min(64)]
-                .iter()
-                .copied()
-                .filter(|p| !p.is_null())
-                .collect();
+            let handles: Vec<*mut c_void> = raw_handles[..(count as usize).min(64)].iter().copied().filter(|p| !p.is_null()).collect();
             if handles.is_empty() {
                 return None;
             }
@@ -203,14 +199,7 @@ mod imp {
                 });
             }
 
-            Some(Self {
-                handles,
-                valid_therm_masks,
-                static_specs,
-                fn_therm_sensors,
-                fn_fan_status,
-                fn_voltage,
-            })
+            Some(Self { handles, valid_therm_masks, static_specs, fn_therm_sensors, fn_fan_status, fn_voltage })
         }
 
         pub fn sample(&self) -> Vec<NvApiGpuInfo> {
@@ -238,12 +227,7 @@ mod imp {
                         if unsafe { f(gpu, buf.as_mut_ptr()) } == 0 {
                             let read_slot = |slot: usize| -> Option<f32> {
                                 let off = 40 + slot * 4;
-                                let raw = i32::from_le_bytes([
-                                    buf[off],
-                                    buf[off + 1],
-                                    buf[off + 2],
-                                    buf[off + 3],
-                                ]);
+                                let raw = i32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]);
                                 if raw == 0 {
                                     return None;
                                 }
@@ -266,16 +250,13 @@ mod imp {
                     let ver = (1u32 << 16) | 1704u32;
                     buf[0..4].copy_from_slice(&ver.to_le_bytes());
                     if unsafe { f(gpu, buf.as_mut_ptr()) } == 0 {
-                        let count =
-                            u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]).min(32) as usize;
+                        let count = u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]).min(32) as usize;
                         for i in 0..count {
                             let off = 40 + i * 52;
                             if off + 20 > buf.len() {
                                 break;
                             }
-                            let u32_at = |o: usize| {
-                                u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]])
-                            };
+                            let u32_at = |o: usize| u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]);
                             let id = u32_at(off);
                             let rpm = u32_at(off + 4);
                             let min_pct = u32_at(off + 8);

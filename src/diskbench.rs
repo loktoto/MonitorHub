@@ -26,13 +26,7 @@ pub enum Access {
 }
 
 impl Access {
-    const ALL: [Self; 5] = [
-        Self::SequentialWrite,
-        Self::SequentialRead,
-        Self::RandomRead,
-        Self::RandomWrite,
-        Self::RandomMixed,
-    ];
+    const ALL: [Self; 5] = [Self::SequentialWrite, Self::SequentialRead, Self::RandomRead, Self::RandomWrite, Self::RandomMixed];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -45,15 +39,11 @@ impl Access {
     }
 
     fn random(self) -> bool {
-        matches!(
-            self,
-            Self::RandomRead | Self::RandomWrite | Self::RandomMixed
-        )
+        matches!(self, Self::RandomRead | Self::RandomWrite | Self::RandomMixed)
     }
 
     fn writes(self, operation: usize) -> bool {
-        matches!(self, Self::SequentialWrite | Self::RandomWrite)
-            || (matches!(self, Self::RandomMixed) && operation % 10 >= 7)
+        matches!(self, Self::SequentialWrite | Self::RandomWrite) || (matches!(self, Self::RandomMixed) && operation % 10 >= 7)
     }
 }
 
@@ -81,20 +71,11 @@ pub struct Run {
 }
 
 impl Run {
-    pub fn start(
-        folder: PathBuf,
-        mib: usize,
-        direct: bool,
-        notify: impl Fn() + Send + 'static,
-    ) -> Result<Self, String> {
+    pub fn start(folder: PathBuf, mib: usize, direct: bool, notify: impl Fn() + Send + 'static) -> Result<Self, String> {
         if !SIZES_MIB.contains(&mib) || (direct && !cfg!(windows)) {
             return Err("Unsupported test size or I/O mode.".into());
         }
-        let progress = Arc::new(Mutex::new(Progress {
-            running: true,
-            status: "Preparing benchmark…".into(),
-            rows: Vec::new(),
-        }));
+        let progress = Arc::new(Mutex::new(Progress { running: true, status: "Preparing benchmark…".into(), rows: Vec::new() }));
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_folder = folder.clone();
         let worker_cancel = Arc::clone(&cancel);
@@ -102,21 +83,15 @@ impl Run {
         thread::Builder::new()
             .name("storage-benchmark".into())
             .spawn(move || {
-                let result = exercise(
-                    &worker_folder,
-                    mib,
-                    direct,
-                    &worker_cancel,
-                    |access, row| {
-                        if let Ok(mut state) = worker_progress.lock() {
-                            state.status = access.label().into();
-                            if let Some(row) = row {
-                                state.rows.push(row);
-                            }
+                let result = exercise(&worker_folder, mib, direct, &worker_cancel, |access, row| {
+                    if let Ok(mut state) = worker_progress.lock() {
+                        state.status = access.label().into();
+                        if let Some(row) = row {
+                            state.rows.push(row);
                         }
-                        notify();
-                    },
-                );
+                    }
+                    notify();
+                });
                 if let Ok(mut state) = worker_progress.lock() {
                     state.running = false;
                     state.status = match result {
@@ -128,13 +103,7 @@ impl Run {
                 notify();
             })
             .map_err(|error| error.to_string())?;
-        Ok(Self {
-            folder,
-            mib,
-            direct,
-            cancel,
-            progress,
-        })
+        Ok(Self { folder, mib, direct, cancel, progress })
     }
 
     pub fn stop(&self) {
@@ -142,10 +111,7 @@ impl Run {
     }
 
     pub fn progress(&self) -> Progress {
-        self.progress
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.progress.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -177,9 +143,7 @@ fn exercise(
     let _ = direct;
     let (scratch, mut file) = stress::scratch_with_options(folder, &options)?;
     #[cfg(unix)]
-    scratch
-        .unlink()
-        .map_err(|e| format!("Cannot unlink the benchmark scratch file: {e}"))?;
+    scratch.unlink().map_err(|e| format!("Cannot unlink the benchmark scratch file: {e}"))?;
     let mut allocation = vec![0_u8; 1024 * 1024 + ALIGNMENT];
     let offset = allocation.as_ptr().align_offset(ALIGNMENT);
     let buffer = &mut allocation[offset..offset + 1024 * 1024];
@@ -193,11 +157,7 @@ fn exercise(
     }
     for access in Access::ALL {
         publish(access, None);
-        let size = if access.random() {
-            ALIGNMENT
-        } else {
-            buffer.len()
-        };
+        let size = if access.random() { ALIGNMENT } else { buffer.len() };
         let blocks = mib * 1024 * 1024 / size;
         let start = Instant::now();
         let mut service = Duration::ZERO;
@@ -207,19 +167,13 @@ fn exercise(
             }
             let operation_start = Instant::now();
             if operation == 0 || access.random() {
-                let block = if access.random() {
-                    random_block(operation, blocks)
-                } else {
-                    0
-                };
-                file.seek(SeekFrom::Start((block * size) as u64))
-                    .map_err(|e| e.to_string())?;
+                let block = if access.random() { random_block(operation, blocks) } else { 0 };
+                file.seek(SeekFrom::Start((block * size) as u64)).map_err(|e| e.to_string())?;
             }
             if access.writes(operation) {
                 file.write_all(&buffer[..size]).map_err(|e| e.to_string())?;
             } else {
-                file.read_exact(&mut buffer[..size])
-                    .map_err(|e| e.to_string())?;
+                file.read_exact(&mut buffer[..size]).map_err(|e| e.to_string())?;
             }
             service += operation_start.elapsed();
         }
@@ -263,10 +217,7 @@ mod tests {
     }
 
     fn run_test(direct: bool) {
-        let dir = std::env::temp_dir().join(format!(
-            "monitor-hub-bench-test-{}-{direct}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("monitor-hub-bench-test-{}-{direct}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let mut rows = Vec::new();
         let cancel = AtomicBool::new(false);
@@ -274,9 +225,7 @@ mod tests {
         std::fs::remove_dir(&dir).unwrap();
         assert!(result.unwrap());
         assert_eq!(rows.len(), 5);
-        assert!(rows
-            .iter()
-            .all(|row| row.mbps.is_finite() && row.mbps > 0.0 && row.iops > 0.0));
+        assert!(rows.iter().all(|row| row.mbps.is_finite() && row.mbps > 0.0 && row.iops > 0.0));
     }
 
     #[test]
@@ -286,8 +235,7 @@ mod tests {
 
     #[test]
     fn stops_and_removes_scratch_when_cancelled_between_passes() {
-        let dir =
-            std::env::temp_dir().join(format!("monitor-hub-bench-stop-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("monitor-hub-bench-stop-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let cancel = AtomicBool::new(false);
         let run = exercise(&dir, 16, false, &cancel, |_, row| {

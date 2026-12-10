@@ -90,17 +90,8 @@ pub(crate) fn decode_amd_pstate_vid(msr: u64) -> Option<f32> {
 
 /// Decode RAPL energy counter delta into average power (Watts) for both AMD and Intel.
 #[cfg(any(target_os = "windows", test))]
-pub(crate) fn decode_rapl_watts(
-    prev_raw: u32,
-    cur_raw: u32,
-    energy_unit_joules: f64,
-    dt_secs: f64,
-) -> Option<f32> {
-    if dt_secs <= 0.02
-        || dt_secs > 30.0
-        || !energy_unit_joules.is_finite()
-        || energy_unit_joules <= 0.0
-    {
+pub(crate) fn decode_rapl_watts(prev_raw: u32, cur_raw: u32, energy_unit_joules: f64, dt_secs: f64) -> Option<f32> {
+    if dt_secs <= 0.02 || dt_secs > 30.0 || !energy_unit_joules.is_finite() || energy_unit_joules <= 0.0 {
         return None;
     }
     let delta = cur_raw.wrapping_sub(prev_raw) as f64;
@@ -186,24 +177,13 @@ mod imp {
 
     type FnOpen = unsafe extern "system" fn(*mut *mut c_void) -> i32;
     type FnLoad = unsafe extern "system" fn(*mut c_void, *const u8, usize) -> i32;
-    type FnExecute = unsafe extern "system" fn(
-        *mut c_void,
-        *const u8,
-        *const u64,
-        usize,
-        *mut u64,
-        usize,
-        *mut usize,
-    ) -> i32;
+    type FnExecute = unsafe extern "system" fn(*mut c_void, *const u8, *const u64, usize, *mut u64, usize, *mut usize) -> i32;
     type FnClose = unsafe extern "system" fn(*mut c_void) -> i32;
 
     #[link(name = "kernel32")]
     extern "system" {
         fn LoadLibraryW(name: *const u16) -> *mut c_void;
-        fn GetProcAddress(
-            module: *mut c_void,
-            proc_name: *const std::os::raw::c_char,
-        ) -> *const c_void;
+        fn GetProcAddress(module: *mut c_void, proc_name: *const std::os::raw::c_char) -> *const c_void;
         fn FreeLibrary(module: *mut c_void) -> i32;
         fn GetCurrentThread() -> *mut c_void;
         fn SetThreadAffinityMask(thread: *mut c_void, mask: usize) -> usize;
@@ -217,25 +197,12 @@ mod imp {
     #[link(name = "advapi32")]
     extern "system" {
         fn OpenProcessToken(proc: *mut c_void, access: u32, token: *mut *mut c_void) -> i32;
-        fn GetTokenInformation(
-            token: *mut c_void,
-            class: u32,
-            info: *mut c_void,
-            len: u32,
-            ret_len: *mut u32,
-        ) -> i32;
+        fn GetTokenInformation(token: *mut c_void, class: u32, info: *mut c_void, len: u32, ret_len: *mut u32) -> i32;
     }
 
     #[link(name = "shell32")]
     extern "system" {
-        fn ShellExecuteW(
-            hwnd: *mut c_void,
-            op: *const u16,
-            file: *const u16,
-            params: *const u16,
-            dir: *const u16,
-            show: i32,
-        ) -> isize;
+        fn ShellExecuteW(hwnd: *mut c_void, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
     }
 
     fn wide_z(s: &str) -> Vec<u16> {
@@ -247,9 +214,7 @@ mod imp {
         const TOKEN_QUERY: u32 = 0x0008;
         const TOKEN_ELEVATION: u32 = 20;
         let mut token: *mut c_void = std::ptr::null_mut();
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0
-            || token.is_null()
-        {
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 || token.is_null() {
             return false;
         }
         let mut elevated: u32 = 0;
@@ -274,10 +239,7 @@ mod imp {
         let exe_str = exe.to_string_lossy();
         let op = wide_z("runas");
         let file = wide_z(&exe_str);
-        let dir = exe
-            .parent()
-            .map(|p| wide_z(&p.to_string_lossy()))
-            .unwrap_or_else(|| wide_z(""));
+        let dir = exe.parent().map(|p| wide_z(&p.to_string_lossy())).unwrap_or_else(|| wide_z(""));
         let res = unsafe {
             ShellExecuteW(
                 std::ptr::null_mut(),
@@ -309,10 +271,7 @@ mod imp {
             }
             let r = unsafe { WaitForSingleObject(h, timeout_ms) };
             if r == WAIT_OBJECT_0 || r == WAIT_ABANDONED {
-                Some(Self {
-                    handle: h,
-                    locked: true,
-                })
+                Some(Self { handle: h, locked: true })
             } else {
                 unsafe { CloseHandle(h) };
                 None
@@ -413,29 +372,15 @@ mod imp {
             }
         }
 
-        fn exec(
-            &self,
-            handle: *mut c_void,
-            name_z: &[u8],
-            input: &[u64],
-            output: &mut [u64],
-        ) -> bool {
+        fn exec(&self, handle: *mut c_void, name_z: &[u8], input: &[u64], output: &mut [u64]) -> bool {
             let mut ret_len: usize = 0;
             let hr = unsafe {
                 (self.execute)(
                     handle,
                     name_z.as_ptr(),
-                    if input.is_empty() {
-                        std::ptr::null()
-                    } else {
-                        input.as_ptr()
-                    },
+                    if input.is_empty() { std::ptr::null() } else { input.as_ptr() },
                     input.len(),
-                    if output.is_empty() {
-                        std::ptr::null_mut()
-                    } else {
-                        output.as_mut_ptr()
-                    },
+                    if output.is_empty() { std::ptr::null_mut() } else { output.as_mut_ptr() },
                     output.len(),
                     &mut ret_len,
                 )
@@ -494,21 +439,12 @@ mod imp {
     }
 
     fn read_board_identity() -> (String, String) {
-        let key = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
-            .open_subkey(r"HARDWARE\DESCRIPTION\System\BIOS");
+        let key = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE).open_subkey(r"HARDWARE\DESCRIPTION\System\BIOS");
         let Ok(key) = key else {
             return (String::new(), String::new());
         };
-        let vendor = key
-            .get_value::<String, _>("BaseBoardManufacturer")
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
-        let product = key
-            .get_value::<String, _>("BaseBoardProduct")
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
+        let vendor = key.get_value::<String, _>("BaseBoardManufacturer").unwrap_or_default().trim().to_owned();
+        let product = key.get_value::<String, _>("BaseBoardProduct").unwrap_or_default().trim().to_owned();
         (vendor, product)
     }
 
@@ -700,11 +636,7 @@ mod imp {
     unsafe impl Send for Engine {}
 
     impl Engine {
-        pub fn init(
-            cpu_brand: &str,
-            physical_cores: usize,
-            logical_cores: usize,
-        ) -> (PawnIoStatus, Option<Self>) {
+        pub fn init(cpu_brand: &str, physical_cores: usize, logical_cores: usize) -> (PawnIoStatus, Option<Self>) {
             let Some(lib) = PawnLib::load_dll() else {
                 return (PawnIoStatus::NotInstalled, None);
             };
@@ -720,11 +652,7 @@ mod imp {
                 }
             }
 
-            let smt_stride = if physical_cores > 0 && physical_cores * 2 == logical_cores {
-                2
-            } else {
-                1
-            };
+            let smt_stride = if physical_cores > 0 && physical_cores * 2 == logical_cores { 2 } else { 1 };
             let phys_count = physical_cores.clamp(1, 64);
             let cpu = Self::init_cpu(&lib, cpu_brand, phys_count, smt_stride);
             let superio = Self::init_superio(&lib);
@@ -737,27 +665,14 @@ mod imp {
                 cpu_backend: cpu.as_ref().map_or("OS", CpuBackend::name),
                 superio_chip: superio.as_ref().map(SuperIoBackend::chip_name),
             };
-            (
-                status.clone(),
-                Some(Self {
-                    lib,
-                    cpu,
-                    superio,
-                    status,
-                }),
-            )
+            (status.clone(), Some(Self { lib, cpu, superio, status }))
         }
 
         pub fn status(&self) -> PawnIoStatus {
             self.status.clone()
         }
 
-        fn init_cpu(
-            lib: &PawnLib,
-            cpu_brand: &str,
-            physical_cores: usize,
-            smt_stride: usize,
-        ) -> Option<CpuBackend> {
+        fn init_cpu(lib: &PawnLib, cpu_brand: &str, physical_cores: usize, smt_stride: usize) -> Option<CpuBackend> {
             #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
             {
                 let _ = (lib, cpu_brand, physical_cores, smt_stride);
@@ -770,10 +685,8 @@ mod imp {
                     let blob = find_module_blob("AMDFamily17.bin")?;
                     let handle = lib.load_module(&blob).ok()?;
                     let mut out = [0u64; 1];
-                    let energy_unit = lib
-                        .exec(handle, b"ioctl_read_msr\0", &[0xC001_0299], &mut out)
-                        .then(|| decode_rapl_energy_unit(out[0]))
-                        .flatten();
+                    let energy_unit =
+                        lib.exec(handle, b"ioctl_read_msr\0", &[0xC001_0299], &mut out).then(|| decode_rapl_energy_unit(out[0])).flatten();
                     return Some(CpuBackend::AmdZen(AmdZenBackend {
                         handle,
                         family: info.family,
@@ -795,10 +708,8 @@ mod imp {
                         .then(|| ((out[0] >> 16) & 0xFF) as f32)
                         .filter(|t| (60.0..=125.0).contains(t))
                         .unwrap_or(100.0);
-                    let energy_unit = lib
-                        .exec(handle, b"ioctl_read_msr\0", &[0x606], &mut out)
-                        .then(|| decode_rapl_energy_unit(out[0]))
-                        .flatten();
+                    let energy_unit =
+                        lib.exec(handle, b"ioctl_read_msr\0", &[0x606], &mut out).then(|| decode_rapl_energy_unit(out[0])).flatten();
                     return Some(CpuBackend::Intel(IntelMsrBackend {
                         handle,
                         brand: cpu_brand.to_owned(),
@@ -847,12 +758,7 @@ mod imp {
                         // IT87Enter: 0x87, 0x01, 0x55, (0x55 if 0x2E else 0xAA)
                         let last = if reg_port == 0x4E { 0xAAu64 } else { 0x55u64 };
                         for b in [0x87u64, 0x01, 0x55, last] {
-                            let _ = lib.exec(
-                                h,
-                                b"ioctl_pio_outb\0",
-                                &[u64::from(reg_port), b],
-                                &mut [],
-                            );
+                            let _ = lib.exec(h, b"ioctl_pio_outb\0", &[u64::from(reg_port), b], &mut []);
                         }
                         let mut id_out = [0u64; 1];
                         let ok_id = lib.exec(h, b"ioctl_superio_inw\0", &[0x20], &mut id_out);
@@ -861,25 +767,13 @@ mod imp {
                                 // Discover allowed BARs inside PawnIO sandbox
                                 let bars_ok = lib.exec(h, b"ioctl_find_bars\0", &[], &mut []);
                                 // Select LDN 0x04 (Environment Controller)
-                                let _ =
-                                    lib.exec(h, b"ioctl_superio_outb\0", &[0x07, 0x04], &mut []);
+                                let _ = lib.exec(h, b"ioctl_superio_outb\0", &[0x07, 0x04], &mut []);
                                 let mut bar_out = [0u64; 1];
-                                let bar_ok =
-                                    lib.exec(h, b"ioctl_superio_inw\0", &[0x60], &mut bar_out);
+                                let bar_ok = lib.exec(h, b"ioctl_superio_inw\0", &[0x60], &mut bar_out);
                                 // IT87Exit on primary slot 0x2E
                                 if reg_port != 0x4E {
-                                    let _ = lib.exec(
-                                        h,
-                                        b"ioctl_pio_outb\0",
-                                        &[u64::from(reg_port), 0x02],
-                                        &mut [],
-                                    );
-                                    let _ = lib.exec(
-                                        h,
-                                        b"ioctl_pio_outb\0",
-                                        &[u64::from(val_port), 0x02],
-                                        &mut [],
-                                    );
+                                    let _ = lib.exec(h, b"ioctl_pio_outb\0", &[u64::from(reg_port), 0x02], &mut []);
+                                    let _ = lib.exec(h, b"ioctl_pio_outb\0", &[u64::from(val_port), 0x02], &mut []);
                                 }
                                 let base = (bar_out[0] as u16) & 0xFFF8;
                                 if bars_ok && bar_ok && base >= 0x100 && base != 0xFFF8 {
@@ -894,18 +788,8 @@ mod imp {
                                     }));
                                 }
                             } else if reg_port != 0x4E {
-                                let _ = lib.exec(
-                                    h,
-                                    b"ioctl_pio_outb\0",
-                                    &[u64::from(reg_port), 0x02],
-                                    &mut [],
-                                );
-                                let _ = lib.exec(
-                                    h,
-                                    b"ioctl_pio_outb\0",
-                                    &[u64::from(val_port), 0x02],
-                                    &mut [],
-                                );
+                                let _ = lib.exec(h, b"ioctl_pio_outb\0", &[u64::from(reg_port), 0x02], &mut []);
+                                let _ = lib.exec(h, b"ioctl_pio_outb\0", &[u64::from(val_port), 0x02], &mut []);
                             }
                         }
                     }
@@ -916,38 +800,19 @@ mod imp {
                 if let Ok(h) = lib.load_module(&blob) {
                     if lib.exec(h, b"ioctl_select_slot\0", &[slot], &mut []) {
                         // WinbondNuvotonEnter: 0x87, 0x87
-                        let _ = lib.exec(
-                            h,
-                            b"ioctl_pio_outb\0",
-                            &[u64::from(reg_port), 0x87],
-                            &mut [],
-                        );
-                        let _ = lib.exec(
-                            h,
-                            b"ioctl_pio_outb\0",
-                            &[u64::from(reg_port), 0x87],
-                            &mut [],
-                        );
+                        let _ = lib.exec(h, b"ioctl_pio_outb\0", &[u64::from(reg_port), 0x87], &mut []);
+                        let _ = lib.exec(h, b"ioctl_pio_outb\0", &[u64::from(reg_port), 0x87], &mut []);
                         let mut id_out = [0u64; 1];
                         let ok_id = lib.exec(h, b"ioctl_superio_inw\0", &[0x20], &mut id_out);
                         if ok_id {
-                            if let Some((chip_name, modern_bank)) =
-                                classify_nct_chip(id_out[0] as u16)
-                            {
+                            if let Some((chip_name, modern_bank)) = classify_nct_chip(id_out[0] as u16) {
                                 let bars_ok = lib.exec(h, b"ioctl_find_bars\0", &[], &mut []);
                                 // LDN 0x0B = Hardware Monitor
-                                let _ =
-                                    lib.exec(h, b"ioctl_superio_outb\0", &[0x07, 0x0B], &mut []);
+                                let _ = lib.exec(h, b"ioctl_superio_outb\0", &[0x07, 0x0B], &mut []);
                                 let mut bar_out = [0u64; 1];
-                                let bar_ok =
-                                    lib.exec(h, b"ioctl_superio_inw\0", &[0x60], &mut bar_out);
+                                let bar_ok = lib.exec(h, b"ioctl_superio_inw\0", &[0x60], &mut bar_out);
                                 // Exit Winbond/Nuvoton config mode
-                                let _ = lib.exec(
-                                    h,
-                                    b"ioctl_pio_outb\0",
-                                    &[u64::from(reg_port), 0xAA],
-                                    &mut [],
-                                );
+                                let _ = lib.exec(h, b"ioctl_pio_outb\0", &[u64::from(reg_port), 0xAA], &mut []);
                                 let base = (bar_out[0] as u16) & 0xFFF8;
                                 if bars_ok && bar_ok && base >= 0x100 && base != 0xFFF8 {
                                     return Some(SuperIoBackend::Nct(NctSuperIo {
@@ -960,12 +825,7 @@ mod imp {
                                     }));
                                 }
                             } else {
-                                let _ = lib.exec(
-                                    h,
-                                    b"ioctl_pio_outb\0",
-                                    &[u64::from(reg_port), 0xAA],
-                                    &mut [],
-                                );
+                                let _ = lib.exec(h, b"ioctl_pio_outb\0", &[u64::from(reg_port), 0xAA], &mut []);
                             }
                         }
                     }
@@ -1083,48 +943,40 @@ mod imp {
             }
 
             // SVI2 TFN Core VDD and SoC Voltage (Zen 1 / Zen+ / Zen 2 / Zen 3)
-            let is_zen4_plus = amd.family >= 0x1A
-                || (amd.family == 0x19 && matches!(amd.model, 0x61 | 0x44 | 0x74));
-            if !is_zen4_plus && lib.exec(amd.handle, b"ioctl_read_smn\0", &[0x0005_A008], &mut smn)
-            {
+            let is_zen4_plus = amd.family >= 0x1A || (amd.family == 0x19 && matches!(amd.model, 0x61 | 0x44 | 0x74));
+            if !is_zen4_plus && lib.exec(amd.handle, b"ioctl_read_smn\0", &[0x0005_A008], &mut smn) {
                 let tfn = smn[0] as u32;
                 let (p0_off, p1_off) = match amd.model {
                     0x31 => (0x0005_A014u64, 0x0005_A010u64),
                     0x71 => (0x0005_A010u64, 0x0005_A00Cu64),
                     _ => (0x0005_A00Cu64, 0x0005_A010u64),
                 };
-                if (tfn & 0x01) == 0
-                    && lib.exec(amd.handle, b"ioctl_read_smn\0", &[p0_off], &mut smn)
-                {
+                if (tfn & 0x01) == 0 && lib.exec(amd.handle, b"ioctl_read_smn\0", &[p0_off], &mut smn) {
                     if let Some(v) = decode_amd_svi2_voltage(smn[0] as u32) {
-                        out.metrics.push(Sensor {
-                            key: "pawnio:amd:vdd_core".into(),
-                            label: "CPU VDD (Core SVI2)".into(),
-                            source: "SMU",
-                            domain: HardwareDomain::Cpu,
-                            device: dev.clone(),
-                            value: Some(v),
-                            unit: Unit::Volts,
-                            cpu_core: false,
-                            hot_spot: false,
-                        });
+                        out.metrics.push(Sensor::new(
+                            "pawnio:amd:vdd_core".into(),
+                            "CPU VDD (Core SVI2)".into(),
+                            "SMU",
+                            HardwareDomain::Cpu,
+                            dev.clone(),
+                            Some(v),
+                            Unit::Volts,
+                        ));
                     }
                 }
                 if ((tfn & 0x02) == 0 || matches!(amd.model, 0x11 | 0x21 | 0x31 | 0x71))
                     && lib.exec(amd.handle, b"ioctl_read_smn\0", &[p1_off], &mut smn)
                 {
                     if let Some(v) = decode_amd_svi2_voltage(smn[0] as u32) {
-                        out.metrics.push(Sensor {
-                            key: "pawnio:amd:vdd_soc".into(),
-                            label: "CPU SoC (SVI2)".into(),
-                            source: "SMU",
-                            domain: HardwareDomain::Cpu,
-                            device: dev.clone(),
-                            value: Some(v),
-                            unit: Unit::Volts,
-                            cpu_core: false,
-                            hot_spot: false,
-                        });
+                        out.metrics.push(Sensor::new(
+                            "pawnio:amd:vdd_soc".into(),
+                            "CPU SoC (SVI2)".into(),
+                            "SMU",
+                            HardwareDomain::Cpu,
+                            dev.clone(),
+                            Some(v),
+                            Unit::Volts,
+                        ));
                     }
                 }
             }
@@ -1138,17 +990,15 @@ mod imp {
                 if let Some((prev, prev_at)) = amd.last_pkg_energy {
                     let dt = now.duration_since(prev_at).as_secs_f64();
                     if let Some(w) = decode_rapl_watts(prev, raw, unit_j, dt) {
-                        out.metrics.push(Sensor {
-                            key: "pawnio:amd:pwr_pkg".into(),
-                            label: "CPU Package Power".into(),
-                            source: "MSR",
-                            domain: HardwareDomain::Cpu,
-                            device: dev.clone(),
-                            value: Some(w),
-                            unit: Unit::Watts,
-                            cpu_core: false,
-                            hot_spot: false,
-                        });
+                        out.metrics.push(Sensor::new(
+                            "pawnio:amd:pwr_pkg".into(),
+                            "CPU Package Power".into(),
+                            "MSR",
+                            HardwareDomain::Cpu,
+                            dev.clone(),
+                            Some(w),
+                            Unit::Watts,
+                        ));
                     }
                 }
                 amd.last_pkg_energy = Some((raw, now));
@@ -1162,17 +1012,15 @@ mod imp {
                 let mut val = [0u64; 1];
                 if lib.exec(amd.handle, b"ioctl_read_msr\0", &[0xC001_0293], &mut val) {
                     if let Some(vid) = decode_amd_pstate_vid(val[0]) {
-                        out.metrics.push(Sensor {
-                            key: format!("pawnio:amd:vid:{core_idx:03}"),
-                            label: format!("VID #{core_idx}"),
-                            source: "MSR",
-                            domain: HardwareDomain::Cpu,
-                            device: dev.clone(),
-                            value: Some(vid),
-                            unit: Unit::Volts,
-                            cpu_core: false,
-                            hot_spot: false,
-                        });
+                        out.metrics.push(Sensor::new(
+                            format!("pawnio:amd:vid:{core_idx:03}"),
+                            format!("VID #{core_idx}"),
+                            "MSR",
+                            HardwareDomain::Cpu,
+                            dev.clone(),
+                            Some(vid),
+                            Unit::Volts,
+                        ));
                     }
                 }
                 if let Some(unit_j) = amd.energy_unit {
@@ -1181,17 +1029,15 @@ mod imp {
                         if let Some((prev, prev_at)) = amd.last_core_energy[core_idx] {
                             let dt = now.duration_since(prev_at).as_secs_f64();
                             if let Some(w) = decode_rapl_watts(prev, raw, unit_j, dt) {
-                                out.metrics.push(Sensor {
-                                    key: format!("pawnio:amd:pwr_core:{core_idx:03}"),
-                                    label: format!("Core #{core_idx} Power"),
-                                    source: "MSR",
-                                    domain: HardwareDomain::Cpu,
-                                    device: dev.clone(),
-                                    value: Some(w),
-                                    unit: Unit::Watts,
-                                    cpu_core: false,
-                                    hot_spot: false,
-                                });
+                                out.metrics.push(Sensor::new(
+                                    format!("pawnio:amd:pwr_core:{core_idx:03}"),
+                                    format!("Core #{core_idx} Power"),
+                                    "MSR",
+                                    HardwareDomain::Cpu,
+                                    dev.clone(),
+                                    Some(w),
+                                    Unit::Watts,
+                                ));
                             }
                         }
                         amd.last_core_energy[core_idx] = Some((raw, now));
@@ -1247,17 +1093,15 @@ mod imp {
                 }
                 if lib.exec(intel.handle, b"ioctl_read_msr\0", &[0x198], &mut val) {
                     if let Some(v) = decode_intel_vid(val[0]) {
-                        out.metrics.push(Sensor {
-                            key: format!("pawnio:intel:vid:{core_idx:03}"),
-                            label: format!("VID #{core_idx}"),
-                            source: "MSR",
-                            domain: HardwareDomain::Cpu,
-                            device: dev.clone(),
-                            value: Some(v),
-                            unit: Unit::Volts,
-                            cpu_core: false,
-                            hot_spot: false,
-                        });
+                        out.metrics.push(Sensor::new(
+                            format!("pawnio:intel:vid:{core_idx:03}"),
+                            format!("VID #{core_idx}"),
+                            "MSR",
+                            HardwareDomain::Cpu,
+                            dev.clone(),
+                            Some(v),
+                            Unit::Volts,
+                        ));
                     }
                 }
             });
@@ -1265,37 +1109,12 @@ mod imp {
 
         // Intel RAPL domains
         if let Some(unit_j) = intel.energy_unit {
-            type RaplDomain<'a> = (
-                &'static str,
-                &'static str,
-                u64,
-                &'a mut Option<(u32, Instant)>,
-            );
+            type RaplDomain<'a> = (&'static str, &'static str, u64, &'a mut Option<(u32, Instant)>);
             let rapl_domains: [RaplDomain<'_>; 4] = [
-                (
-                    "pawnio:intel:pwr_pkg",
-                    "CPU Package Power",
-                    0x611,
-                    &mut intel.last_pkg,
-                ),
-                (
-                    "pawnio:intel:pwr_pp0",
-                    "CPU Cores Power",
-                    0x639,
-                    &mut intel.last_pp0,
-                ),
-                (
-                    "pawnio:intel:pwr_pp1",
-                    "CPU Graphics Power",
-                    0x641,
-                    &mut intel.last_pp1,
-                ),
-                (
-                    "pawnio:intel:pwr_dram",
-                    "DRAM RAPL Power",
-                    0x619,
-                    &mut intel.last_dram,
-                ),
+                ("pawnio:intel:pwr_pkg", "CPU Package Power", 0x611, &mut intel.last_pkg),
+                ("pawnio:intel:pwr_pp0", "CPU Cores Power", 0x639, &mut intel.last_pp0),
+                ("pawnio:intel:pwr_pp1", "CPU Graphics Power", 0x641, &mut intel.last_pp1),
+                ("pawnio:intel:pwr_dram", "DRAM RAPL Power", 0x619, &mut intel.last_dram),
             ];
             for (key, label, addr, slot) in rapl_domains {
                 if lib.exec(intel.handle, b"ioctl_read_msr\0", &[addr], &mut msr) {
@@ -1303,21 +1122,15 @@ mod imp {
                     if let Some((prev, prev_at)) = *slot {
                         let dt = now.duration_since(prev_at).as_secs_f64();
                         if let Some(w) = decode_rapl_watts(prev, raw, unit_j, dt) {
-                            out.metrics.push(Sensor {
-                                key: key.into(),
-                                label: label.into(),
-                                source: "MSR",
-                                domain: if addr == 0x619 {
-                                    HardwareDomain::Memory
-                                } else {
-                                    HardwareDomain::Cpu
-                                },
-                                device: dev.clone(),
-                                value: Some(w),
-                                unit: Unit::Watts,
-                                cpu_core: false,
-                                hot_spot: false,
-                            });
+                            out.metrics.push(Sensor::new(
+                                key.into(),
+                                label.into(),
+                                "MSR",
+                                if addr == 0x619 { HardwareDomain::Memory } else { HardwareDomain::Cpu },
+                                dev.clone(),
+                                Some(w),
+                                Unit::Watts,
+                            ));
                         }
                     }
                     *slot = Some((raw, now));
@@ -1328,32 +1141,16 @@ mod imp {
 
     fn ite_read_reg(lib: &PawnLib, ite: &IteSuperIo, reg: u8) -> Option<u8> {
         let mut out = [0u64; 1];
-        if !lib.exec(
-            lib_handle_ite(ite),
-            b"ioctl_pio_outb\0",
-            &[u64::from(ite.addr_port), u64::from(reg)],
-            &mut [],
-        ) {
+        if !lib.exec(lib_handle_ite(ite), b"ioctl_pio_outb\0", &[u64::from(ite.addr_port), u64::from(reg)], &mut []) {
             return None;
         }
-        if !lib.exec(
-            lib_handle_ite(ite),
-            b"ioctl_pio_inb\0",
-            &[u64::from(ite.data_port)],
-            &mut out,
-        ) {
+        if !lib.exec(lib_handle_ite(ite), b"ioctl_pio_inb\0", &[u64::from(ite.data_port)], &mut out) {
             return None;
         }
         // IT8688E does not echo back the address register on read; verify others.
         if ite.chip != IteChip::It8688e {
             let mut verify = [0u64; 1];
-            if lib.exec(
-                lib_handle_ite(ite),
-                b"ioctl_pio_inb\0",
-                &[u64::from(ite.addr_port)],
-                &mut verify,
-            ) && (verify[0] as u8) != reg
-            {
+            if lib.exec(lib_handle_ite(ite), b"ioctl_pio_inb\0", &[u64::from(ite.addr_port)], &mut verify) && (verify[0] as u8) != reg {
                 return None;
             }
         }
@@ -1404,32 +1201,19 @@ mod imp {
             if !(0.10..=16.0).contains(&volts) {
                 continue;
             }
-            let final_label = if label.is_empty() {
-                format!("VIN{i}")
-            } else {
-                label.to_owned()
-            };
-            out.metrics.push(Sensor {
-                key: format!("pawnio:sio:vin{i}"),
-                label: final_label,
-                source: "Super-I/O",
-                domain: HardwareDomain::Motherboard,
-                device: dev.clone(),
-                value: Some(volts),
-                unit: Unit::Volts,
-                cpu_core: false,
-                hot_spot: false,
-            });
+            let final_label = if label.is_empty() { format!("VIN{i}") } else { label.to_owned() };
+            out.metrics.push(Sensor::new(
+                format!("pawnio:sio:vin{i}"),
+                final_label,
+                "Super-I/O",
+                HardwareDomain::Motherboard,
+                dev.clone(),
+                Some(volts),
+                Unit::Volts,
+            ));
         }
 
-        const GBT_TEMPS: [&str; 6] = [
-            "System 1",
-            "External 1",
-            "CPU (Socket)",
-            "PCIEX16_1",
-            "VRM MOS",
-            "PCH / Chipset",
-        ];
+        const GBT_TEMPS: [&str; 6] = ["System 1", "External 1", "CPU (Socket)", "PCIEX16_1", "VRM MOS", "PCH / Chipset"];
         for (i, &gbt_label) in GBT_TEMPS.iter().enumerate().take(t_cnt.min(6)) {
             let Some(raw) = ite_read_reg(lib, ite, 0x29 + i as u8) else {
                 continue;
@@ -1439,11 +1223,7 @@ mod imp {
             if !(1.0..=120.0).contains(&c) {
                 continue;
             }
-            let label = if ite.gigabyte_board {
-                gbt_label.to_owned()
-            } else {
-                format!("Board Temp #{}", i + 1)
-            };
+            let label = if ite.gigabyte_board { gbt_label.to_owned() } else { format!("Board Temp #{}", i + 1) };
             out.temps.push(Sensor {
                 key: format!("pawnio:sio:temp{i}"),
                 label,
@@ -1465,24 +1245,19 @@ mod imp {
         for i in 0..f_cnt.min(6) {
             let lo_reg = if alt6 { FAN_LO_ALT[i] } else { FAN_LO[i] };
             let hi_reg = if alt6 { FAN_HI_ALT[i] } else { FAN_HI[i] };
-            let (Some(lo), Some(hi)) = (
-                ite_read_reg(lib, ite, lo_reg),
-                ite_read_reg(lib, ite, hi_reg),
-            ) else {
+            let (Some(lo), Some(hi)) = (ite_read_reg(lib, ite, lo_reg), ite_read_reg(lib, ite, hi_reg)) else {
                 continue;
             };
             if let Some(rpm) = decode_ite_fan_16bit(lo, hi) {
-                out.fans.push(Sensor {
-                    key: format!("pawnio:sio:fan{i}"),
-                    label: format!("FANIN{}", i + 1),
-                    source: "Super-I/O",
-                    domain: HardwareDomain::Motherboard,
-                    device: dev.clone(),
-                    value: Some(rpm),
-                    unit: Unit::Rpm,
-                    cpu_core: false,
-                    hot_spot: false,
-                });
+                out.fans.push(Sensor::new(
+                    format!("pawnio:sio:fan{i}"),
+                    format!("FANIN{}", i + 1),
+                    "Super-I/O",
+                    HardwareDomain::Motherboard,
+                    dev.clone(),
+                    Some(rpm),
+                    Unit::Rpm,
+                ));
             }
         }
 
@@ -1494,22 +1269,18 @@ mod imp {
             let pct = if ite.chip.has_ext_pwm() {
                 ite_read_reg(lib, ite, PWM_EXT[i]).map(decode_ite_pwm_pct)
             } else {
-                ite_read_reg(lib, ite, PWM_CTRL[i]).and_then(|v| {
-                    ((v & 0x80) == 0).then(|| (f32::from(v & 0x7F) * 100.0 / 127.0).round())
-                })
+                ite_read_reg(lib, ite, PWM_CTRL[i]).and_then(|v| ((v & 0x80) == 0).then(|| (f32::from(v & 0x7F) * 100.0 / 127.0).round()))
             };
             if let Some(p) = pct {
-                out.metrics.push(Sensor {
-                    key: format!("pawnio:sio:fan_pwm_{i}"),
-                    label: format!("FANPWM{i}"),
-                    source: "Super-I/O",
-                    domain: HardwareDomain::Motherboard,
-                    device: dev.clone(),
-                    value: Some(p),
-                    unit: Unit::Percent,
-                    cpu_core: false,
-                    hot_spot: false,
-                });
+                out.metrics.push(Sensor::new(
+                    format!("pawnio:sio:fan_pwm_{i}"),
+                    format!("FANPWM{i}"),
+                    "Super-I/O",
+                    HardwareDomain::Motherboard,
+                    dev.clone(),
+                    Some(p),
+                    Unit::Percent,
+                ));
             }
         }
     }
@@ -1519,31 +1290,10 @@ mod imp {
         let reg = (addr & 0xFF) as u8;
         let mut out = [0u64; 1];
         // Bank select register 0x4E
-        let _ = lib.exec(
-            nct.handle,
-            b"ioctl_pio_outb\0",
-            &[u64::from(nct.addr_port), 0x4E],
-            &mut [],
-        );
-        let _ = lib.exec(
-            nct.handle,
-            b"ioctl_pio_outb\0",
-            &[u64::from(nct.data_port), u64::from(bank)],
-            &mut [],
-        );
-        let _ = lib.exec(
-            nct.handle,
-            b"ioctl_pio_outb\0",
-            &[u64::from(nct.addr_port), u64::from(reg)],
-            &mut [],
-        );
-        lib.exec(
-            nct.handle,
-            b"ioctl_pio_inb\0",
-            &[u64::from(nct.data_port)],
-            &mut out,
-        )
-        .then_some(out[0] as u8)
+        let _ = lib.exec(nct.handle, b"ioctl_pio_outb\0", &[u64::from(nct.addr_port), 0x4E], &mut []);
+        let _ = lib.exec(nct.handle, b"ioctl_pio_outb\0", &[u64::from(nct.data_port), u64::from(bank)], &mut []);
+        let _ = lib.exec(nct.handle, b"ioctl_pio_outb\0", &[u64::from(nct.addr_port), u64::from(reg)], &mut []);
+        lib.exec(nct.handle, b"ioctl_pio_inb\0", &[u64::from(nct.data_port)], &mut out).then_some(out[0] as u8)
     }
 
     fn sample_nct(lib: &PawnLib, nct: &NctSuperIo, out: &mut PawnIoSample) {
@@ -1573,17 +1323,15 @@ mod imp {
             }
             let volts = f32::from(raw) * scale;
             if (0.10..=16.0).contains(&volts) {
-                out.metrics.push(Sensor {
-                    key: format!("pawnio:sio:nct_vin{i}"),
-                    label: label.into(),
-                    source: "Super-I/O",
-                    domain: HardwareDomain::Motherboard,
-                    device: dev.clone(),
-                    value: Some(volts),
-                    unit: Unit::Volts,
-                    cpu_core: false,
-                    hot_spot: false,
-                });
+                out.metrics.push(Sensor::new(
+                    format!("pawnio:sio:nct_vin{i}"),
+                    label.into(),
+                    "Super-I/O",
+                    HardwareDomain::Motherboard,
+                    dev.clone(),
+                    Some(volts),
+                    Unit::Volts,
+                ));
             }
         }
 
@@ -1607,48 +1355,39 @@ mod imp {
             ]
         };
         for (i, &(label, int_r, half_r, hbit)) in temps.iter().enumerate() {
-            let (Some(iv), Some(hv)) = (
-                nct_read_reg(lib, nct, int_r),
-                nct_read_reg(lib, nct, half_r),
-            ) else {
+            let (Some(iv), Some(hv)) = (nct_read_reg(lib, nct, int_r), nct_read_reg(lib, nct, half_r)) else {
                 continue;
             };
             if let Some(c) = decode_nct_temp(iv, hv, hbit) {
-                out.temps.push(Sensor {
-                    key: format!("pawnio:sio:nct_temp{i}"),
-                    label: label.into(),
-                    source: "Super-I/O",
-                    domain: HardwareDomain::Motherboard,
-                    device: dev.clone(),
-                    value: Some(c),
-                    unit: Unit::Celsius,
-                    cpu_core: false,
-                    hot_spot: false,
-                });
+                out.temps.push(Sensor::new(
+                    format!("pawnio:sio:nct_temp{i}"),
+                    label.into(),
+                    "Super-I/O",
+                    HardwareDomain::Motherboard,
+                    dev.clone(),
+                    Some(c),
+                    Unit::Celsius,
+                ));
             }
         }
 
         // Standard Nuvoton 16-bit RPM registers (0x4C0..0x4CD)
         const NCT_FANS: [u16; 7] = [0x4C0, 0x4C2, 0x4C4, 0x4C6, 0x4C8, 0x4CA, 0x4CC];
         for (i, &reg) in NCT_FANS.iter().enumerate() {
-            let (Some(hi), Some(lo)) =
-                (nct_read_reg(lib, nct, reg), nct_read_reg(lib, nct, reg + 1))
-            else {
+            let (Some(hi), Some(lo)) = (nct_read_reg(lib, nct, reg), nct_read_reg(lib, nct, reg + 1)) else {
                 continue;
             };
             let rpm = (u16::from(hi) << 8) | u16::from(lo);
             if (50..=18_000).contains(&rpm) {
-                out.fans.push(Sensor {
-                    key: format!("pawnio:sio:nct_fan{i}"),
-                    label: format!("FANIN{}", i + 1),
-                    source: "Super-I/O",
-                    domain: HardwareDomain::Motherboard,
-                    device: dev.clone(),
-                    value: Some(f32::from(rpm)),
-                    unit: Unit::Rpm,
-                    cpu_core: false,
-                    hot_spot: false,
-                });
+                out.fans.push(Sensor::new(
+                    format!("pawnio:sio:nct_fan{i}"),
+                    format!("FANIN{}", i + 1),
+                    "Super-I/O",
+                    HardwareDomain::Motherboard,
+                    dev.clone(),
+                    Some(f32::from(rpm)),
+                    Unit::Rpm,
+                ));
             }
         }
 
@@ -1656,17 +1395,15 @@ mod imp {
         const NCT_PWMS: [u16; 7] = [0x001, 0x003, 0x011, 0x013, 0x015, 0x017, 0x019];
         for (i, &reg) in NCT_PWMS.iter().enumerate() {
             if let Some(raw) = nct_read_reg(lib, nct, reg) {
-                out.metrics.push(Sensor {
-                    key: format!("pawnio:sio:nct_pwm_{i}"),
-                    label: format!("FANPWM{i}"),
-                    source: "Super-I/O",
-                    domain: HardwareDomain::Motherboard,
-                    device: dev.clone(),
-                    value: Some(decode_ite_pwm_pct(raw)),
-                    unit: Unit::Percent,
-                    cpu_core: false,
-                    hot_spot: false,
-                });
+                out.metrics.push(Sensor::new(
+                    format!("pawnio:sio:nct_pwm_{i}"),
+                    format!("FANPWM{i}"),
+                    "Super-I/O",
+                    HardwareDomain::Motherboard,
+                    dev.clone(),
+                    Some(decode_ite_pwm_pct(raw)),
+                    Unit::Percent,
+                ));
             }
         }
     }
@@ -1696,21 +1433,12 @@ mod tests {
     fn decodes_amd_zen_tctl_ccd_svi2_vid_and_rapl() {
         // 70.0 °C = 560 * 0.125 -> (560 << 21)
         let raw_70 = 560u32 << 21;
-        assert_eq!(
-            decode_amd_tctl_tdie(raw_70, "AMD Ryzen 7 3700X"),
-            Some(70.0)
-        );
+        assert_eq!(decode_amd_tctl_tdie(raw_70, "AMD Ryzen 7 3700X"), Some(70.0));
         // Range bit 19 (-49 °C): 952 * 0.125 - 49 = 70.0 °C
         let raw_range = (952u32 << 21) | 0x80000;
-        assert_eq!(
-            decode_amd_tctl_tdie(raw_range, "AMD Ryzen 7 3700X"),
-            Some(70.0)
-        );
+        assert_eq!(decode_amd_tctl_tdie(raw_range, "AMD Ryzen 7 3700X"), Some(70.0));
         // 2700X applies -10 °C Tctl offset
-        assert_eq!(
-            decode_amd_tctl_tdie(raw_70, "AMD Ryzen 7 2700X"),
-            Some(60.0)
-        );
+        assert_eq!(decode_amd_tctl_tdie(raw_70, "AMD Ryzen 7 2700X"), Some(60.0));
 
         // CCD temp: (952 & 0x7FF) | 0x800 -> 70.0 °C
         assert_eq!(decode_amd_ccd_temp(952 | 0x800), Some(70.0));

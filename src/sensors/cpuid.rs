@@ -51,10 +51,7 @@ pub fn probe() -> CpuIdInfo {
     // Extended leaves 0x80000002..=0x80000004: brand string
     if max_ext >= 0x8000_0004 {
         let mut brand = [0u8; 48];
-        for (i, leaf) in [0x8000_0002u32, 0x8000_0003, 0x8000_0004]
-            .into_iter()
-            .enumerate()
-        {
+        for (i, leaf) in [0x8000_0002u32, 0x8000_0003, 0x8000_0004].into_iter().enumerate() {
             let r = unsafe { __cpuid(leaf) };
             let off = i * 16;
             brand[off..off + 4].copy_from_slice(&r.eax.to_le_bytes());
@@ -75,16 +72,8 @@ pub fn probe() -> CpuIdInfo {
         let ext_model = (l1.eax >> 16) & 0xF;
         let ext_family = (l1.eax >> 20) & 0xFF;
         info.stepping = stepping;
-        info.family = if base_family == 0xF {
-            base_family + ext_family
-        } else {
-            base_family
-        };
-        info.model = if base_family == 0x6 || base_family == 0xF {
-            (ext_model << 4) | base_model
-        } else {
-            base_model
-        };
+        info.family = if base_family == 0xF { base_family + ext_family } else { base_family };
+        info.model = if base_family == 0x6 || base_family == 0xF { (ext_model << 4) | base_model } else { base_model };
 
         let edx = l1.edx;
         let ecx = l1.ecx;
@@ -256,20 +245,13 @@ pub fn probe() -> CpuIdInfo {
         // reports one CCX's L3 slice and how many logical threads share it. Scale up
         // to total package L3 using OS logical CPU count only when cleanly divisible.
         if let Some(slice) = l3_slice_bytes {
-            let logical = std::thread::available_parallelism()
-                .map(|n| n.get() as u32)
-                .unwrap_or(1);
-            let slices = if l3_shared_threads > 0 && logical > l3_shared_threads {
-                (logical / l3_shared_threads).max(1) as u64
-            } else {
-                1
-            };
+            let logical = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
+            let slices = if l3_shared_threads > 0 && logical > l3_shared_threads { (logical / l3_shared_threads).max(1) as u64 } else { 1 };
             info.l3_total_bytes = Some(slice.saturating_mul(slices));
         }
     }
 
-    let (codename, litho) =
-        decode_microarchitecture(&info.vendor, info.family, info.model, &info.brand);
+    let (codename, litho) = decode_microarchitecture(&info.vendor, info.family, info.model, &info.brand);
     info.codename = codename.to_owned();
     info.lithography = litho.to_owned();
 
@@ -277,12 +259,7 @@ pub fn probe() -> CpuIdInfo {
 }
 
 /// Decodes verified microarchitecture codename and lithography from CPUID Vendor + Family + Model.
-pub fn decode_microarchitecture(
-    vendor: &str,
-    family: u32,
-    model: u32,
-    brand: &str,
-) -> (&'static str, &'static str) {
+pub fn decode_microarchitecture(vendor: &str, family: u32, model: u32, brand: &str) -> (&'static str, &'static str) {
     let brand_lower = brand.to_ascii_lowercase();
     match vendor {
         "AuthenticAMD" => match (family, model) {
@@ -357,22 +334,10 @@ mod tests {
 
     #[test]
     fn decodes_zen2_matisse_and_raptor_lake_accurately() {
-        assert_eq!(
-            decode_microarchitecture("AuthenticAMD", 0x17, 0x71, "AMD Ryzen 7 3700X"),
-            ("Zen 2 (Matisse)", "7 nm")
-        );
-        assert_eq!(
-            decode_microarchitecture("AuthenticAMD", 0x1A, 0x44, "AMD Ryzen 9 9950X"),
-            ("Zen 5 (Granite Ridge)", "4 nm")
-        );
-        assert_eq!(
-            decode_microarchitecture("GenuineIntel", 6, 0xB7, "Intel Core i9-14900K"),
-            ("Raptor Lake", "Intel 7 (10 nm)")
-        );
-        assert_eq!(
-            decode_microarchitecture("GenuineIntel", 6, 0xC6, "Intel Core Ultra 9 285K"),
-            ("Arrow Lake", "TSMC N3B")
-        );
+        assert_eq!(decode_microarchitecture("AuthenticAMD", 0x17, 0x71, "AMD Ryzen 7 3700X"), ("Zen 2 (Matisse)", "7 nm"));
+        assert_eq!(decode_microarchitecture("AuthenticAMD", 0x1A, 0x44, "AMD Ryzen 9 9950X"), ("Zen 5 (Granite Ridge)", "4 nm"));
+        assert_eq!(decode_microarchitecture("GenuineIntel", 6, 0xB7, "Intel Core i9-14900K"), ("Raptor Lake", "Intel 7 (10 nm)"));
+        assert_eq!(decode_microarchitecture("GenuineIntel", 6, 0xC6, "Intel Core Ultra 9 285K"), ("Arrow Lake", "TSMC N3B"));
     }
 
     #[test]

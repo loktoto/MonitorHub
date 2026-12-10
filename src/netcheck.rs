@@ -17,29 +17,17 @@ pub struct State {
     pub last_error: Option<String>,
     pub stopped: bool,
 }
-pub fn start(
-    target: &str,
-    state: Arc<Mutex<State>>,
-    cancel: Arc<AtomicBool>,
-) -> Result<(), String> {
-    let address: SocketAddr = target
-        .trim()
-        .parse()
-        .map_err(|_| "Enter a numeric IP address and port, e.g. 127.0.0.1:80 or [::1]:80.")?;
+pub fn start(target: &str, state: Arc<Mutex<State>>, cancel: Arc<AtomicBool>) -> Result<(), String> {
+    let address: SocketAddr = target.trim().parse().map_err(|_| "Enter a numeric IP address and port, e.g. 127.0.0.1:80 or [::1]:80.")?;
     if address.port() == 0 {
         return Err("Port must be between 1 and 65535.".into());
     }
     {
-        let mut s = state
-            .lock()
-            .map_err(|_| "Cannot access diagnostic state.")?;
+        let mut s = state.lock().map_err(|_| "Cannot access diagnostic state.")?;
         if s.running {
             return Err("A connection check is already running.".into());
         }
-        *s = State {
-            running: true,
-            ..Default::default()
-        };
+        *s = State { running: true, ..Default::default() };
     }
     cancel.store(false, Ordering::Relaxed);
     std::thread::spawn(move || {

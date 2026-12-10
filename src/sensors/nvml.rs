@@ -212,25 +212,18 @@ impl Nvml {
     pub fn init() -> Option<Self> {
         let lib = dynlib::Lib::open()?;
         unsafe {
-            let init_fn: FnInit = lib
-                .sym(b"nvmlInit_v2\0")
-                .or_else(|| lib.sym(b"nvmlInit\0"))?;
+            let init_fn: FnInit = lib.sym(b"nvmlInit_v2\0").or_else(|| lib.sym(b"nvmlInit\0"))?;
             if init_fn() != NVML_SUCCESS {
                 return None;
             }
             let shutdown: Option<FnShutdown> = lib.sym(b"nvmlShutdown\0");
-            let Some(device_get_count) = lib
-                .sym(b"nvmlDeviceGetCount_v2\0")
-                .or_else(|| lib.sym(b"nvmlDeviceGetCount\0"))
-            else {
+            let Some(device_get_count) = lib.sym(b"nvmlDeviceGetCount_v2\0").or_else(|| lib.sym(b"nvmlDeviceGetCount\0")) else {
                 if let Some(f) = shutdown {
                     let _ = f();
                 }
                 return None;
             };
-            let Some(device_get_handle) = lib
-                .sym(b"nvmlDeviceGetHandleByIndex_v2\0")
-                .or_else(|| lib.sym(b"nvmlDeviceGetHandleByIndex\0"))
+            let Some(device_get_handle) = lib.sym(b"nvmlDeviceGetHandleByIndex_v2\0").or_else(|| lib.sym(b"nvmlDeviceGetHandleByIndex\0"))
             else {
                 if let Some(f) = shutdown {
                     let _ = f();
@@ -242,9 +235,7 @@ impl Nvml {
                 device_get_count,
                 device_get_handle,
                 device_get_name: lib.sym(b"nvmlDeviceGetName\0"),
-                device_get_pci: lib
-                    .sym(b"nvmlDeviceGetPciInfo_v3\0")
-                    .or_else(|| lib.sym(b"nvmlDeviceGetPciInfo_v2\0")),
+                device_get_pci: lib.sym(b"nvmlDeviceGetPciInfo_v3\0").or_else(|| lib.sym(b"nvmlDeviceGetPciInfo_v2\0")),
                 device_get_util: lib.sym(b"nvmlDeviceGetUtilizationRates\0"),
                 device_get_enc_util: lib.sym(b"nvmlDeviceGetEncoderUtilization\0"),
                 device_get_dec_util: lib.sym(b"nvmlDeviceGetDecoderUtilization\0"),
@@ -266,8 +257,7 @@ impl Nvml {
                 device_get_max_pcie_width: lib.sym(b"nvmlDeviceGetMaxPcieLinkWidth\0"),
                 device_get_pcie_throughput: lib.sym(b"nvmlDeviceGetPcieThroughput\0"),
                 device_get_pstate: lib.sym(b"nvmlDeviceGetPerformanceState\0"),
-                device_get_throttle_reasons: lib
-                    .sym(b"nvmlDeviceGetCurrentClocksThrottleReasons\0"),
+                device_get_throttle_reasons: lib.sym(b"nvmlDeviceGetCurrentClocksThrottleReasons\0"),
                 device_get_vbios: lib.sym(b"nvmlDeviceGetVbiosVersion\0"),
                 device_get_arch: lib.sym(b"nvmlDeviceGetArchitecture\0"),
                 device_get_cuda_cc: lib.sym(b"nvmlDeviceGetCudaComputeCapability\0"),
@@ -321,9 +311,7 @@ impl Device<'_> {
     pub fn name(&self) -> Option<String> {
         let f = self.nvml.device_get_name?;
         let mut buf = [0 as c_char; 96];
-        (unsafe { f(self.raw, buf.as_mut_ptr(), buf.len() as u32) } == NVML_SUCCESS)
-            .then(|| c_buf_to_string(&buf))
-            .flatten()
+        (unsafe { f(self.raw, buf.as_mut_ptr(), buf.len() as u32) } == NVML_SUCCESS).then(|| c_buf_to_string(&buf)).flatten()
     }
 
     pub fn pci_info(&self) -> Option<PciInfo> {
@@ -332,15 +320,8 @@ impl Device<'_> {
         if unsafe { f(self.raw, &mut raw) } != NVML_SUCCESS {
             return None;
         }
-        let bus_id = c_buf_to_string(&raw.bus_id)
-            .or_else(|| c_buf_to_string(&raw.bus_id_legacy))
-            .unwrap_or_default();
-        Some(PciInfo {
-            bus: raw.bus,
-            device: raw.device,
-            pci_device_id: raw.pci_device_id,
-            bus_id,
-        })
+        let bus_id = c_buf_to_string(&raw.bus_id).or_else(|| c_buf_to_string(&raw.bus_id_legacy)).unwrap_or_default();
+        Some(PciInfo { bus: raw.bus, device: raw.device, pci_device_id: raw.pci_device_id, bus_id })
     }
 
     pub fn utilization_rates(&self) -> Option<Utilization> {
@@ -459,9 +440,7 @@ impl Device<'_> {
     pub fn vbios_version(&self) -> Option<String> {
         let f = self.nvml.device_get_vbios?;
         let mut buf = [0 as c_char; 32];
-        (unsafe { f(self.raw, buf.as_mut_ptr(), buf.len() as u32) } == NVML_SUCCESS)
-            .then(|| c_buf_to_string(&buf))
-            .flatten()
+        (unsafe { f(self.raw, buf.as_mut_ptr(), buf.len() as u32) } == NVML_SUCCESS).then(|| c_buf_to_string(&buf)).flatten()
     }
 
     pub fn architecture(&self) -> Option<&'static str> {
@@ -497,9 +476,5 @@ impl Device<'_> {
 fn c_buf_to_string(buf: &[c_char]) -> Option<String> {
     let nul = buf.iter().position(|&c| c == 0)?;
     let bytes = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, nul + 1) };
-    CStr::from_bytes_with_nul(bytes)
-        .ok()
-        .and_then(|s| s.to_str().ok())
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
+    CStr::from_bytes_with_nul(bytes).ok().and_then(|s| s.to_str().ok()).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }

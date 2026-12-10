@@ -35,12 +35,7 @@ struct PdhFmtCountervalueItemW {
 #[link(name = "pdh")]
 extern "system" {
     fn PdhOpenQueryW(data_source: *const u16, user_data: usize, query: *mut PdhHquery) -> u32;
-    fn PdhAddEnglishCounterW(
-        query: PdhHquery,
-        path: *const u16,
-        user_data: usize,
-        counter: *mut PdhHcounter,
-    ) -> u32;
+    fn PdhAddEnglishCounterW(query: PdhHquery, path: *const u16, user_data: usize, counter: *mut PdhHcounter) -> u32;
     fn PdhCollectQueryData(query: PdhHquery) -> u32;
     fn PdhGetFormattedCounterArrayW(
         counter: PdhHcounter,
@@ -78,26 +73,17 @@ impl CpuClockReader {
         if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 || query.is_null() {
             return None;
         }
-        let Some(perf_counter) =
-            add_counter(query, r"\Processor Information(*)\% Processor Performance")
-        else {
+        let Some(perf_counter) = add_counter(query, r"\Processor Information(*)\% Processor Performance") else {
             unsafe { PdhCloseQuery(query) };
             return None;
         };
-        let Some(freq_counter) =
-            add_counter(query, r"\Processor Information(*)\Processor Frequency")
-        else {
+        let Some(freq_counter) = add_counter(query, r"\Processor Information(*)\Processor Frequency") else {
             unsafe { PdhCloseQuery(query) };
             return None;
         };
         // First collect establishes the counter baseline.
         let _ = unsafe { PdhCollectQueryData(query) };
-        Some(Self {
-            query,
-            perf_counter,
-            freq_counter,
-            primed: true,
-        })
+        Some(Self { query, perf_counter, freq_counter, primed: true })
     }
 
     /// Returns live per-logical-core boost frequency in MHz (indexed 0..logical_count).
@@ -135,11 +121,7 @@ impl CpuClockReader {
                 continue;
             }
             if let Some(idx) = parse_cpu_instance(name, logical_count) {
-                let base = if base_by_core[idx] > 0.0 {
-                    base_by_core[idx]
-                } else {
-                    fallback_base
-                };
+                let base = if base_by_core[idx] > 0.0 { base_by_core[idx] } else { fallback_base };
                 if base > 0.0 {
                     let mhz = (base * (*pct / 100.0)).round() as u64;
                     if (200..=10_000).contains(&mhz) {
@@ -202,13 +184,7 @@ impl GpuPerfReader {
             return None;
         }
         let _ = unsafe { PdhCollectQueryData(query) };
-        Some(Self {
-            query,
-            engine_counter,
-            dedicated_counter,
-            shared_counter,
-            has_baseline: false,
-        })
+        Some(Self { query, engine_counter, dedicated_counter, shared_counter, has_baseline: false })
     }
 
     /// Samples live GPU engine load and adapter memory usage keyed by packed DXGI LUID.
@@ -255,9 +231,7 @@ impl GpuPerfReader {
                     let Some(luid) = parse_luid_from_instance(&name) else {
                         continue;
                     };
-                    let eng = parse_engine_type(&name)
-                        .unwrap_or("3d")
-                        .to_ascii_lowercase();
+                    let eng = parse_engine_type(&name).unwrap_or("3d").to_ascii_lowercase();
                     *by_engine.entry((luid, eng)).or_insert(0.0) += val;
                 }
                 for ((luid, eng), sum) in by_engine {
@@ -302,21 +276,14 @@ impl AcpiThermalReader {
         if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 || query.is_null() {
             return None;
         }
-        let hi_prec = add_counter(
-            query,
-            r"\Thermal Zone Information(*)\High Precision Temperature",
-        );
+        let hi_prec = add_counter(query, r"\Thermal Zone Information(*)\High Precision Temperature");
         let kelvin = add_counter(query, r"\Thermal Zone Information(*)\Temperature");
         if hi_prec.is_none() && kelvin.is_none() {
             unsafe { PdhCloseQuery(query) };
             return None;
         }
         let _ = unsafe { PdhCollectQueryData(query) };
-        Some(Self {
-            query,
-            hi_prec,
-            kelvin,
-        })
+        Some(Self { query, hi_prec, kelvin })
     }
 
     /// Returns `(instance_name, celsius)` pairs for valid ACPI thermal zones.
@@ -399,29 +366,13 @@ pub(crate) fn parse_engine_type(name: &str) -> Option<&str> {
 fn read_counter_array(counter: PdhHcounter) -> Vec<(String, f64)> {
     let mut buf_size = 0u32;
     let mut count = 0u32;
-    let rc = unsafe {
-        PdhGetFormattedCounterArrayW(
-            counter,
-            PDH_FMT_DOUBLE,
-            &mut buf_size,
-            &mut count,
-            std::ptr::null_mut(),
-        )
-    };
+    let rc = unsafe { PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut buf_size, &mut count, std::ptr::null_mut()) };
     if rc != PDH_MORE_DATA || buf_size == 0 || buf_size > 4 * 1024 * 1024 {
         return Vec::new();
     }
     let mut buffer = vec![0u8; buf_size as usize];
     let items_ptr = buffer.as_mut_ptr() as *mut PdhFmtCountervalueItemW;
-    let rc = unsafe {
-        PdhGetFormattedCounterArrayW(
-            counter,
-            PDH_FMT_DOUBLE,
-            &mut buf_size,
-            &mut count,
-            items_ptr,
-        )
-    };
+    let rc = unsafe { PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut buf_size, &mut count, items_ptr) };
     if rc != 0 || count == 0 {
         return Vec::new();
     }
@@ -450,19 +401,11 @@ mod tests {
 
     #[test]
     fn parses_dxgi_luid_and_engine_type_from_pdh_names() {
-        assert_eq!(
-            parse_luid_from_instance("luid_0x00000000_0x00011555_phys_0"),
-            Some(0x0001_1555)
-        );
+        assert_eq!(parse_luid_from_instance("luid_0x00000000_0x00011555_phys_0"), Some(0x0001_1555));
         assert_eq!(
             parse_luid_from_instance("pid_1132_luid_0x00000001_0x00011555_phys_0_eng_0_engtype_3D"),
             Some((1u64 << 32) | 0x0001_1555)
         );
-        assert_eq!(
-            parse_engine_type(
-                "pid_1132_luid_0x00000000_0x00011555_phys_0_eng_2_engtype_VideoDecode"
-            ),
-            Some("VideoDecode")
-        );
+        assert_eq!(parse_engine_type("pid_1132_luid_0x00000000_0x00011555_phys_0_eng_2_engtype_VideoDecode"), Some("VideoDecode"));
     }
 }

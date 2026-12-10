@@ -35,9 +35,7 @@ mod win_wmi;
 use serde::{Deserialize, Serialize};
 
 /// Hardware subsystem that owns a sensor reading.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum HardwareDomain {
     Cpu,
     Gpu,
@@ -51,16 +49,8 @@ pub enum HardwareDomain {
 }
 
 impl HardwareDomain {
-    pub const ALL: [Self; 8] = [
-        Self::Cpu,
-        Self::Gpu,
-        Self::Memory,
-        Self::Storage,
-        Self::Motherboard,
-        Self::Battery,
-        Self::Network,
-        Self::Other,
-    ];
+    pub const ALL: [Self; 8] =
+        [Self::Cpu, Self::Gpu, Self::Memory, Self::Storage, Self::Motherboard, Self::Battery, Self::Network, Self::Other];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -97,14 +87,12 @@ pub enum PawnIoStatus {
     /// PawnIO driver opened, but signed hardware modules (`AMDFamily17.bin` / `IntelMSR.bin` / `LpcIO.bin`) were not found.
     MissingModules,
     /// Actively reading hardware MSR/SMN and/or Super-I/O registers through PawnIO.
-    Active {
-        cpu_backend: &'static str,
-        superio_chip: Option<String>,
-    },
+    Active { cpu_backend: &'static str, superio_chip: Option<String> },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Unit {
+    #[default]
     Celsius,
     Rpm,
     Volts,
@@ -113,6 +101,22 @@ pub enum Unit {
     Percent,
     /// Binary hardware limit / throttle status (`0` = Clear, `1` = Active).
     Flag,
+}
+
+/// Shared plausibility ranges for provider values (finite + per-unit bounds).
+/// Only the Windows shared-memory/feed providers (hwinfo/lhm) call this.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn unit_plausible(unit: Unit, v: f32) -> bool {
+    v.is_finite()
+        && match unit {
+            Unit::Celsius => (-20.0..=150.0).contains(&v),
+            Unit::Rpm => (0.0..=20_000.0).contains(&v),
+            Unit::Volts => (0.0..=25.0).contains(&v),
+            Unit::Watts => (0.0..=2_000.0).contains(&v),
+            Unit::Mhz => (0.0..=12_000.0).contains(&v),
+            Unit::Percent => (0.0..=100.0).contains(&v),
+            Unit::Flag => (0.0..=1.0).contains(&v),
+        }
 }
 
 impl Unit {
@@ -129,7 +133,22 @@ impl Unit {
     }
 }
 
-#[derive(Clone, Debug)]
+impl Sensor {
+    /// Non-core sensor with no hot-spot flag (the common provider shape).
+    pub fn new(
+        key: String,
+        label: String,
+        source: &'static str,
+        domain: HardwareDomain,
+        device: String,
+        value: Option<f32>,
+        unit: Unit,
+    ) -> Self {
+        Self { key, label, source, domain, device, value, unit, cpu_core: false, hot_spot: false }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct Sensor {
     /// Raw provider key, shown so an unfamiliar sensor is still traceable.
     pub key: String,
@@ -167,12 +186,7 @@ pub fn classify_domain(device: &str, label: &str, key: &str) -> HardwareDomain {
     if k.starts_with("nvml:") || k.starts_with("nvapi:") || k.contains("/gpu-") {
         return HardwareDomain::Gpu;
     }
-    if k.starts_with("nvme:")
-        || k.starts_with("storage:")
-        || k.contains("/nvme/")
-        || k.contains("/hdd/")
-        || k.contains("/ssd/")
-    {
+    if k.starts_with("nvme:") || k.starts_with("storage:") || k.contains("/nvme/") || k.contains("/hdd/") || k.contains("/ssd/") {
         return HardwareDomain::Storage;
     }
     if k.contains("/intelcpu/") || k.contains("/amdcpu/") || k.starts_with("cpu:") {
@@ -181,11 +195,7 @@ pub fn classify_domain(device: &str, label: &str, key: &str) -> HardwareDomain {
     if k.contains("/ram/") || k.contains("/memory/") {
         return HardwareDomain::Memory;
     }
-    if k.contains("/lpc/")
-        || k.contains("/mainboard/")
-        || k.contains("/motherboard/")
-        || k.starts_with("\\_tz")
-        || k.starts_with("acpi\\")
+    if k.contains("/lpc/") || k.contains("/mainboard/") || k.contains("/motherboard/") || k.starts_with("\\_tz") || k.starts_with("acpi\\")
     {
         return HardwareDomain::Motherboard;
     }
@@ -290,12 +300,7 @@ pub fn classify_domain(device: &str, label: &str, key: &str) -> HardwareDomain {
     }
 
     // 3. Label fallback
-    if lbl.contains("gpu")
-        || lbl.contains("vram")
-        || lbl.contains("hot spot")
-        || lbl.contains("hotspot")
-        || lbl.contains("junction")
-    {
+    if lbl.contains("gpu") || lbl.contains("vram") || lbl.contains("hot spot") || lbl.contains("hotspot") || lbl.contains("junction") {
         return HardwareDomain::Gpu;
     }
     if lbl.contains("cpu")
@@ -310,16 +315,10 @@ pub fn classify_domain(device: &str, label: &str, key: &str) -> HardwareDomain {
     {
         return HardwareDomain::Cpu;
     }
-    if lbl.contains("nvme")
-        || lbl.contains("ssd")
-        || lbl.contains("hdd")
-        || lbl.contains("drive")
-        || lbl.contains("nand")
-    {
+    if lbl.contains("nvme") || lbl.contains("ssd") || lbl.contains("hdd") || lbl.contains("drive") || lbl.contains("nand") {
         return HardwareDomain::Storage;
     }
-    if lbl.contains("dimm") || lbl.contains("dram") || lbl.contains("memory") || lbl.contains("spd")
-    {
+    if lbl.contains("dimm") || lbl.contains("dram") || lbl.contains("memory") || lbl.contains("spd") {
         return HardwareDomain::Memory;
     }
     if lbl.contains("battery") {
@@ -396,11 +395,7 @@ pub fn open() -> Option<Reader> {
 }
 
 impl Reader {
-    pub fn core_temperatures(
-        &self,
-        readings: &Readings,
-        cpus: &[sysinfo::Cpu],
-    ) -> Vec<Option<f32>> {
+    pub fn core_temperatures(&self, readings: &Readings, cpus: &[sysinfo::Cpu]) -> Vec<Option<f32>> {
         #[cfg(target_os = "linux")]
         {
             self.inner.core_temperatures(readings, cpus)
@@ -484,9 +479,7 @@ fn smc_domain(key: &str, unit: Unit) -> HardwareDomain {
         Some("TR") => HardwareDomain::Storage,
         Some("TB") => HardwareDomain::Battery,
         Some("TW") => HardwareDomain::Network,
-        Some("TA" | "TN" | "TH" | "TV" | "TP" | "TI" | "Ts" | "TL" | "Tf") => {
-            HardwareDomain::Motherboard
-        }
+        Some("TA" | "TN" | "TH" | "TV" | "TP" | "TI" | "Ts" | "TL" | "Tf") => HardwareDomain::Motherboard,
         _ => HardwareDomain::Other,
     }
 }
@@ -528,10 +521,7 @@ fn kelvin_to_celsius(raw: u32) -> f32 {
 /// `\_TZ.TZ01`, so both separators are handled.
 #[cfg(any(target_os = "windows", test))]
 fn thermal_zone_label(instance_name: &str) -> String {
-    let leaf = instance_name
-        .rsplit(['\\', '.'])
-        .next()
-        .unwrap_or(instance_name);
+    let leaf = instance_name.rsplit(['\\', '.']).next().unwrap_or(instance_name);
     let zone = leaf.split('_').next().unwrap_or(leaf);
     if zone.is_empty() {
         instance_name.to_owned()
@@ -608,16 +598,8 @@ fn hwmon_chip_domain(driver: &str) -> HardwareDomain {
         "spd5118" | "jc42" => HardwareDomain::Memory,
         "iwlwifi_1" | "iwlwifi" => HardwareDomain::Network,
         "BAT0" | "BAT1" => HardwareDomain::Battery,
-        "acpitz" | "asus_ec_sensors" | "asus-ec-sensors" | "dell_smm" | "thinkpad" => {
-            HardwareDomain::Motherboard
-        }
-        other
-            if other.starts_with("nct67")
-                || other.starts_with("it87")
-                || other.starts_with("it86") =>
-        {
-            HardwareDomain::Motherboard
-        }
+        "acpitz" | "asus_ec_sensors" | "asus-ec-sensors" | "dell_smm" | "thinkpad" => HardwareDomain::Motherboard,
+        other if other.starts_with("nct67") || other.starts_with("it87") || other.starts_with("it86") => HardwareDomain::Motherboard,
         _ => HardwareDomain::Other,
     }
 }
@@ -625,9 +607,8 @@ fn hwmon_chip_domain(driver: &str) -> HardwareDomain {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::{
-        hwmon_chip_domain, hwmon_chip_label, is_hotspot_label, parse_hwmon_microwatts,
-        parse_hwmon_millidegrees, parse_hwmon_millivolts, parse_hwmon_rpm, HardwareDomain,
-        Readings, Sensor, Unit,
+        hwmon_chip_domain, hwmon_chip_label, is_hotspot_label, parse_hwmon_microwatts, parse_hwmon_millidegrees, parse_hwmon_millivolts,
+        parse_hwmon_rpm, HardwareDomain, Readings, Sensor, Unit,
     };
     use std::{
         collections::HashMap,
@@ -660,14 +641,10 @@ mod linux {
             for dir in dirs.flatten() {
                 let path = dir.path();
                 let dir_name = dir.file_name().to_string_lossy().into_owned();
-                let chip = fs::read_to_string(path.join("name"))
-                    .map(|s| s.trim().to_owned())
-                    .unwrap_or_else(|_| dir_name.clone());
+                let chip = fs::read_to_string(path.join("name")).map(|s| s.trim().to_owned()).unwrap_or_else(|_| dir_name.clone());
                 let chip_friendly = hwmon_chip_label(&chip).to_owned();
                 let domain = hwmon_chip_domain(&chip);
-                let package = (chip == "coretemp")
-                    .then(|| number_label(&path.join("temp1_label"), "Package id "))
-                    .flatten();
+                let package = (chip == "coretemp").then(|| number_label(&path.join("temp1_label"), "Package id ")).flatten();
                 let Ok(files) = fs::read_dir(&path) else {
                     continue;
                 };
@@ -696,25 +673,16 @@ mod linux {
                         continue;
                     };
                     let label_path = path.join(format!("{stem}_label"));
-                    let sub_label = fs::read_to_string(label_path)
-                        .ok()
-                        .map(|s| s.trim().to_owned())
-                        .filter(|s| !s.is_empty());
-                    let physical_core = package.zip(
-                        sub_label
-                            .as_deref()
-                            .and_then(|label| label.strip_prefix("Core "))
-                            .and_then(|n| n.parse().ok()),
-                    );
-                    let amd_die_core =
-                        matches!(chip.as_str(), "k10temp" | "zenpower" | "zenpower3")
-                            && unit == Unit::Celsius
-                            && sub_label.as_deref().is_some_and(|l| {
-                                let low = l.to_ascii_lowercase();
-                                low.starts_with("tccd") || low == "tdie" || low == "tctl"
-                            });
-                    let hot_spot =
-                        unit == Unit::Celsius && sub_label.as_deref().is_some_and(is_hotspot_label);
+                    let sub_label = fs::read_to_string(label_path).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                    let physical_core =
+                        package.zip(sub_label.as_deref().and_then(|label| label.strip_prefix("Core ")).and_then(|n| n.parse().ok()));
+                    let amd_die_core = matches!(chip.as_str(), "k10temp" | "zenpower" | "zenpower3")
+                        && unit == Unit::Celsius
+                        && sub_label.as_deref().is_some_and(|l| {
+                            let low = l.to_ascii_lowercase();
+                            low.starts_with("tccd") || low == "tdie" || low == "tctl"
+                        });
+                    let hot_spot = unit == Unit::Celsius && sub_label.as_deref().is_some_and(is_hotspot_label);
                     let label = match sub_label {
                         Some(sub) => format!("{chip_friendly} · {sub}"),
                         None => format!("{chip_friendly} ({stem})"),
@@ -745,11 +713,7 @@ mod linux {
             Some(Hwmon { entries, topology })
         }
 
-        pub fn core_temperatures(
-            &self,
-            readings: &Readings,
-            cpus: &[sysinfo::Cpu],
-        ) -> Vec<Option<f32>> {
+        pub fn core_temperatures(&self, readings: &Readings, cpus: &[sysinfo::Cpu]) -> Vec<Option<f32>> {
             if readings.core_temps.is_empty() {
                 return Vec::new();
             }
@@ -778,10 +742,7 @@ mod linux {
                     continue;
                 };
                 if let Some(ids) = entry.physical_core {
-                    out.core_temps
-                        .entry(ids)
-                        .and_modify(|value| *value = None)
-                        .or_insert(Some(value));
+                    out.core_temps.entry(ids).and_modify(|value| *value = None).or_insert(Some(value));
                 }
                 let sensor = Sensor {
                     key: entry.key.clone(),
@@ -805,12 +766,7 @@ mod linux {
     }
 
     fn number_label(path: &Path, prefix: &str) -> Option<u32> {
-        fs::read_to_string(path)
-            .ok()?
-            .trim()
-            .strip_prefix(prefix)?
-            .parse()
-            .ok()
+        fs::read_to_string(path).ok()?.trim().strip_prefix(prefix)?.parse().ok()
     }
 
     fn cpu_topology(root: &Path) -> HashMap<String, (u32, u32)> {
@@ -822,13 +778,7 @@ mod linux {
                 let name = dir.file_name().into_string().ok()?;
                 name.strip_prefix("cpu")?.parse::<u32>().ok()?;
                 let topology = dir.path().join("topology");
-                Some((
-                    name,
-                    (
-                        number_label(&topology.join("physical_package_id"), "")?,
-                        number_label(&topology.join("core_id"), "")?,
-                    ),
-                ))
+                Some((name, (number_label(&topology.join("physical_package_id"), "")?, number_label(&topology.join("core_id"), "")?)))
             })
             .collect()
     }
@@ -840,8 +790,8 @@ mod linux {
 #[cfg(target_os = "windows")]
 mod win {
     use super::{
-        tenths_kelvin_to_celsius, thermal_zone_label, win_perf::AcpiThermalReader,
-        win_wmi::WmiNamespace, HardwareDomain, Readings, Sensor, Unit,
+        tenths_kelvin_to_celsius, thermal_zone_label, win_perf::AcpiThermalReader, win_wmi::WmiNamespace, HardwareDomain, Readings, Sensor,
+        Unit,
     };
 
     pub struct Wmi {
@@ -859,33 +809,23 @@ mod win {
                 )
             });
             let pdh = AcpiThermalReader::open();
-            let bridge = ["ROOT\\LibreHardwareMonitor", "ROOT\\OpenHardwareMonitor"]
-                .into_iter()
-                .find_map(|ns| {
-                    WmiNamespace::connect(ns).filter(|c| {
-                        matches!(
-                            c.query("SELECT Identifier FROM Sensor"),
-                            Some(rows) if !rows.is_empty()
-                        )
-                    })
-                });
-            (acpi.is_some() || pdh.is_some() || bridge.is_some()).then_some(Wmi {
-                acpi,
-                pdh,
-                bridge,
-            })
+            let bridge = ["ROOT\\LibreHardwareMonitor", "ROOT\\OpenHardwareMonitor"].into_iter().find_map(|ns| {
+                WmiNamespace::connect(ns).filter(|c| {
+                    matches!(
+                        c.query("SELECT Identifier FROM Sensor"),
+                        Some(rows) if !rows.is_empty()
+                    )
+                })
+            });
+            (acpi.is_some() || pdh.is_some() || bridge.is_some()).then_some(Wmi { acpi, pdh, bridge })
         }
 
         pub fn readings(&mut self) -> Readings {
             let mut out = Readings::default();
             if let Some(connection) = &self.acpi {
-                if let Some(zones) = connection.query(
-                    "SELECT InstanceName, CurrentTemperature FROM MSAcpi_ThermalZoneTemperature",
-                ) {
+                if let Some(zones) = connection.query("SELECT InstanceName, CurrentTemperature FROM MSAcpi_ThermalZoneTemperature") {
                     for row in zones {
-                        let (Some(instance_name), Some(raw)) =
-                            (row.string("InstanceName"), row.u32("CurrentTemperature"))
-                        else {
+                        let (Some(instance_name), Some(raw)) = (row.string("InstanceName"), row.u32("CurrentTemperature")) else {
                             continue;
                         };
                         push_temp(&mut out, instance_name, tenths_kelvin_to_celsius(raw));
@@ -906,16 +846,11 @@ mod win {
                     .into_iter()
                     .filter_map(|row| Some((row.string("Identifier")?, row.string("Name")?)))
                     .collect();
-                if let Some(rows) = connection
-                    .query("SELECT Identifier, Name, Parent, SensorType, Value FROM Sensor")
-                {
+                if let Some(rows) = connection.query("SELECT Identifier, Name, Parent, SensorType, Value FROM Sensor") {
                     for row in rows {
-                        let (Some(identifier), Some(name), Some(parent), Some(sensor_type)) = (
-                            row.string("Identifier"),
-                            row.string("Name"),
-                            row.string("Parent"),
-                            row.string("SensorType"),
-                        ) else {
+                        let (Some(identifier), Some(name), Some(parent), Some(sensor_type)) =
+                            (row.string("Identifier"), row.string("Name"), row.string("Parent"), row.string("SensorType"))
+                        else {
                             continue;
                         };
                         let unit = match sensor_type.as_str() {
@@ -946,21 +881,10 @@ mod win {
                         let device = hw_names.get(&parent).cloned().unwrap_or(parent);
                         let key = format!("wmi-bus:{identifier}");
                         let domain = super::classify_domain(&device, &name, &identifier);
-                        let cpu_core = unit == Unit::Celsius
-                            && domain == HardwareDomain::Cpu
-                            && super::lhm::is_cpu_core_channel(&identifier, &name);
+                        let cpu_core =
+                            unit == Unit::Celsius && domain == HardwareDomain::Cpu && super::lhm::is_cpu_core_channel(&identifier, &name);
                         let hot_spot = unit == Unit::Celsius && super::is_hotspot_label(&name);
-                        let sensor = Sensor {
-                            key,
-                            label: name,
-                            source: "Sensor Bus",
-                            domain,
-                            device,
-                            value,
-                            unit,
-                            cpu_core,
-                            hot_spot,
-                        };
+                        let sensor = Sensor { key, label: name, source: "Sensor Bus", domain, device, value, unit, cpu_core, hot_spot };
                         match unit {
                             Unit::Celsius => out.temps.push(sensor),
                             Unit::Rpm => out.fans.push(sensor),
@@ -1023,11 +947,7 @@ fn enumerate(smc: &mut mac::Smc, count: usize) -> Vec<KeyEntry> {
         if size != 2 && !(kind == "flt " && size == 4) {
             continue;
         }
-        found.push(KeyEntry {
-            label: label_for(&key, unit),
-            key,
-            unit,
-        });
+        found.push(KeyEntry { label: label_for(&key, unit), key, unit });
     }
     found
 }
@@ -1035,11 +955,7 @@ fn enumerate(smc: &mut mac::Smc, count: usize) -> Vec<KeyEntry> {
 #[cfg(target_os = "macos")]
 fn is_fan_key(key: &str) -> bool {
     let bytes = key.as_bytes();
-    bytes.len() == 4
-        && bytes[0] == b'F'
-        && bytes[1].is_ascii_digit()
-        && bytes[2] == b'A'
-        && bytes[3] == b'c'
+    bytes.len() == 4 && bytes[0] == b'F' && bytes[1].is_ascii_digit() && bytes[2] == b'A' && bytes[3] == b'c'
 }
 
 /// SMC keys are four characters: the first two identify the subsystem.
@@ -1184,36 +1100,21 @@ mod mac {
         }
 
         pub fn key_at(&mut self, index: usize) -> Option<String> {
-            let input = KeyData {
-                data8: CMD_READ_INDEX,
-                data32: index as u32,
-                ..KeyData::default()
-            };
+            let input = KeyData { data8: CMD_READ_INDEX, data32: index as u32, ..KeyData::default() };
             let output = self.call(input)?;
             Some(fourcc_to_string(output.key))
         }
 
         pub fn key_info(&mut self, key: &str) -> Option<(String, u32)> {
             let code = fourcc(key)?;
-            let input = KeyData {
-                key: code,
-                data8: CMD_READ_KEYINFO,
-                ..KeyData::default()
-            };
+            let input = KeyData { key: code, data8: CMD_READ_KEYINFO, ..KeyData::default() };
             let output = self.call(input)?;
-            Some((
-                fourcc_to_string(output.key_info.data_type),
-                output.key_info.data_size,
-            ))
+            Some((fourcc_to_string(output.key_info.data_type), output.key_info.data_size))
         }
 
         pub fn read_number(&mut self, key: &str) -> Option<f64> {
             let code = fourcc(key)?;
-            let info = KeyData {
-                key: code,
-                data8: CMD_READ_KEYINFO,
-                ..KeyData::default()
-            };
+            let info = KeyData { key: code, data8: CMD_READ_KEYINFO, ..KeyData::default() };
             let info = self.call(info)?;
             let size = info.key_info.data_size as usize;
             if size == 0 || size > 32 {
@@ -1221,18 +1122,12 @@ mod mac {
             }
             let read = KeyData {
                 key: code,
-                key_info: KeyInfo {
-                    data_size: size as u32,
-                    ..KeyInfo::default()
-                },
+                key_info: KeyInfo { data_size: size as u32, ..KeyInfo::default() },
                 data8: CMD_READ_BYTES,
                 ..KeyData::default()
             };
             let read = self.call(read)?;
-            decode(
-                &read.bytes[..size],
-                &fourcc_to_string(info.key_info.data_type),
-            )
+            decode(&read.bytes[..size], &fourcc_to_string(info.key_info.data_type))
         }
     }
 
@@ -1266,9 +1161,7 @@ mod mac {
             }
             ("ui8 ", 1) => Some(bytes[0] as f64),
             ("ui16", 2) => Some(u16::from_be_bytes([bytes[0], bytes[1]]) as f64),
-            ("ui32", 4) => {
-                Some(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f64)
-            }
+            ("ui32", 4) => Some(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f64),
             _ => None,
         }
     }
@@ -1298,92 +1191,38 @@ mod tests {
 
     #[test]
     fn smc_zero_placeholders_are_unavailable_only_with_a_warm_cpu_reference() {
-        let sensor = |key: &str, value| Sensor {
-            key: key.to_owned(),
-            label: label_for(key, Unit::Celsius),
-            source: "SMC",
-            domain: smc_domain(key, Unit::Celsius),
-            device: String::new(),
-            value: Some(value),
-            unit: Unit::Celsius,
-            cpu_core: false,
-            hot_spot: false,
+        let sensor = |key: &str, value| {
+            Sensor::new(
+                key.to_owned(),
+                label_for(key, Unit::Celsius),
+                "SMC",
+                smc_domain(key, Unit::Celsius),
+                String::new(),
+                Some(value),
+                Unit::Celsius,
+            )
         };
-        let mut temps = [
-            sensor("TC0G", 0.0),
-            sensor("TC0J", 0.0),
-            sensor("TC0P", 63.0),
-            sensor("TA0P", 0.0),
-            sensor("TC0D", 0.0),
-        ];
+        let mut temps = [sensor("TC0G", 0.0), sensor("TC0J", 0.0), sensor("TC0P", 63.0), sensor("TA0P", 0.0), sensor("TC0D", 0.0)];
         suppress_unavailable_intel_cpu_smc_zeros(&mut temps);
-        assert_eq!(
-            temps.map(|sensor| sensor.value),
-            [None, None, Some(63.0), Some(0.0), Some(0.0)]
-        );
+        assert_eq!(temps.map(|sensor| sensor.value), [None, None, Some(63.0), Some(0.0), Some(0.0)]);
 
-        let mut cold = [
-            sensor("TC0P", 4.0),
-            sensor("TC0G", 0.0),
-            sensor("TC0J", 3.0),
-        ];
+        let mut cold = [sensor("TC0P", 4.0), sensor("TC0G", 0.0), sensor("TC0J", 3.0)];
         suppress_unavailable_intel_cpu_smc_zeros(&mut cold);
-        assert_eq!(
-            cold.map(|sensor| sensor.value),
-            [Some(4.0), Some(0.0), Some(3.0)]
-        );
-        let mut normal = [
-            sensor("TC0P", 63.0),
-            sensor("TC0G", 56.0),
-            sensor("TC0J", 57.0),
-        ];
+        assert_eq!(cold.map(|sensor| sensor.value), [Some(4.0), Some(0.0), Some(3.0)]);
+        let mut normal = [sensor("TC0P", 63.0), sensor("TC0G", 56.0), sensor("TC0J", 57.0)];
         suppress_unavailable_intel_cpu_smc_zeros(&mut normal);
-        assert_eq!(
-            normal.map(|sensor| sensor.value),
-            [Some(63.0), Some(56.0), Some(57.0)]
-        );
+        assert_eq!(normal.map(|sensor| sensor.value), [Some(63.0), Some(56.0), Some(57.0)]);
     }
 
     #[test]
     fn domains_strictly_separate_cpu_gpu_ram_storage_and_board() {
+        assert_eq!(classify_domain("CPU [#0]: AMD Ryzen 7 3700X", "Core 0", "bus:0"), HardwareDomain::Cpu);
+        assert_eq!(classify_domain("NVIDIA GeForce RTX 2080 Ti", "GPU Hot Spot", "nvapi:gpu0:hotspot"), HardwareDomain::Gpu);
+        assert_eq!(classify_domain("ADATA SX8200PNP", "Composite Temperature", "nvme:disk2:temp"), HardwareDomain::Storage);
+        assert_eq!(classify_domain("DDR4 DIMM 1", "SPD Hub Temperature", "feed:/ram/0/temperature/0"), HardwareDomain::Memory);
+        assert_eq!(classify_domain("ACPI Firmware", "ACPI zone TZ10", "\\_TZ.TZ10"), HardwareDomain::Motherboard);
         assert_eq!(
-            classify_domain("CPU [#0]: AMD Ryzen 7 3700X", "Core 0", "bus:0"),
-            HardwareDomain::Cpu
-        );
-        assert_eq!(
-            classify_domain(
-                "NVIDIA GeForce RTX 2080 Ti",
-                "GPU Hot Spot",
-                "nvapi:gpu0:hotspot"
-            ),
-            HardwareDomain::Gpu
-        );
-        assert_eq!(
-            classify_domain(
-                "ADATA SX8200PNP",
-                "Composite Temperature",
-                "nvme:disk2:temp"
-            ),
-            HardwareDomain::Storage
-        );
-        assert_eq!(
-            classify_domain(
-                "DDR4 DIMM 1",
-                "SPD Hub Temperature",
-                "feed:/ram/0/temperature/0"
-            ),
-            HardwareDomain::Memory
-        );
-        assert_eq!(
-            classify_domain("ACPI Firmware", "ACPI zone TZ10", "\\_TZ.TZ10"),
-            HardwareDomain::Motherboard
-        );
-        assert_eq!(
-            classify_domain(
-                "Gigabyte X570 I AORUS PRO WIFI",
-                "VRM MOS",
-                "feed:/lpc/it8688e/temperature/2"
-            ),
+            classify_domain("Gigabyte X570 I AORUS PRO WIFI", "VRM MOS", "feed:/lpc/it8688e/temperature/2"),
             HardwareDomain::Motherboard
         );
         assert!(is_hotspot_label("GPU Hot Spot"));
@@ -1415,10 +1254,7 @@ mod tests {
     fn acpi_thermal_zone_conversion_matches_firmware_units() {
         assert!((tenths_kelvin_to_celsius(3152) - 42.05).abs() < 0.01);
         assert!((kelvin_to_celsius(315) - 41.85).abs() < 0.01);
-        assert_eq!(
-            thermal_zone_label(r"ACPI\ThermalZone\TZ01_0"),
-            "ACPI zone TZ01"
-        );
+        assert_eq!(thermal_zone_label(r"ACPI\ThermalZone\TZ01_0"), "ACPI zone TZ01");
         assert_eq!(thermal_zone_label(r"\_TZ.TZ01"), "ACPI zone TZ01");
         assert_eq!(thermal_zone_label("custom"), "ACPI zone custom");
     }

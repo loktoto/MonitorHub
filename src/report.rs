@@ -12,23 +12,42 @@ pub fn export(path: &Path, format: Format, records: &[ResultRecord]) -> Result<(
         return Err("No test results to export.".into());
     }
     let data = match format {
-        Format::Json => serde_json::to_vec_pretty(&serde_json::json!({"schema_version":1,"app_version":env!("CARGO_PKG_VERSION"),"results":records})).map_err(|e| e.to_string())?,
+        Format::Json => {
+            serde_json::to_vec_pretty(&serde_json::json!({"schema_version":1,"app_version":env!("CARGO_PKG_VERSION"),"results":records}))
+                .map_err(|e| e.to_string())?
+        }
         Format::Text => {
-            let mut out=format!("Monitor Hub report · version {}\n\n",env!("CARGO_PKG_VERSION"));
+            let mut out = format!("Monitor Hub report · version {}\n\n", env!("CARGO_PKG_VERSION"));
             for r in records {
-                let settings=match r.kind {
-                    crate::stress::Kind::Cpu=>format!("workers {}, workload {}",r.config.workers,r.config.cpu_workload.label()),
-                    crate::stress::Kind::Gpu=>format!("GPU {}",r.config.gpu_adapter.as_deref().unwrap_or("not selected")),
-                    crate::stress::Kind::Memory=>format!("memory {} MiB",r.config.mib),
-                    crate::stress::Kind::Disk=>format!("file {} MiB, write cap {} MiB, directory {}",r.config.mib,r.config.disk_write_limit_mib,r.config.directory.display()),
-                    crate::stress::Kind::Combined=>format!("workers {}, memory {} MiB, pattern {}",r.config.workers,r.config.mib,r.config.mem_pattern.label()),
+                let settings = match r.kind {
+                    crate::stress::Kind::Cpu => format!("workers {}, workload {}", r.config.workers, r.config.cpu_workload.label()),
+                    crate::stress::Kind::Gpu => format!("GPU {}", r.config.gpu_adapter.as_deref().unwrap_or("not selected")),
+                    crate::stress::Kind::Memory => format!("memory {} MiB", r.config.mib),
+                    crate::stress::Kind::Disk => format!(
+                        "file {} MiB, write cap {} MiB, directory {}",
+                        r.config.mib,
+                        r.config.disk_write_limit_mib,
+                        r.config.directory.display()
+                    ),
+                    crate::stress::Kind::Combined => {
+                        format!("workers {}, memory {} MiB, pattern {}", r.config.workers, r.config.mib, r.config.mem_pattern.label())
+                    }
+                    crate::stress::Kind::Vram => {
+                        format!("VRAM {} MiB, GPU {}", r.config.mib, r.config.gpu_adapter.as_deref().unwrap_or("not selected"))
+                    }
+                    crate::stress::Kind::Power => format!(
+                        "workers {}, workload {}, GPU {}",
+                        r.config.workers,
+                        r.config.cpu_workload.label(),
+                        r.config.gpu_adapter.as_deref().unwrap_or("not selected")
+                    ),
                 };
                 let run_limit = match r.config.run_mode {
                     crate::stress::RunMode::Timed => format!("duration {}", crate::stress::format_duration(r.config.seconds)),
                     crate::stress::RunMode::Continuous => "continuous (until stopped)".into(),
                     crate::stress::RunMode::Passes => format!("{} target pass(es)", r.config.target_passes),
                 };
-                let age=r.context.snapshot_age_seconds.map(|v|format!("{v:.1} s")).unwrap_or_else(||"unavailable".into());
+                let age = r.context.snapshot_age_seconds.map(|v| format!("{v:.1} s")).unwrap_or_else(|| "unavailable".into());
                 let stop_line = if r.status == crate::stress::Status::Stopped {
                     format!("Stop: {}\n", r.stop_cause.map_or("STOPPED (CAUSE NOT RECORDED)", crate::stress::StopCause::label))
                 } else {
@@ -39,13 +58,8 @@ pub fn export(path: &Path, format: Format, records: &[ResultRecord]) -> Result<(
             out.into_bytes()
         }
     };
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| format!("Cannot create report: {e}"))?;
-    file.write_all(&data)
-        .map_err(|e| format!("Report write failed; a partial file may remain: {e}"))?;
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| format!("Cannot create report: {e}"))?;
+    file.write_all(&data).map_err(|e| format!("Report write failed; a partial file may remain: {e}"))?;
     Ok(())
 }
 
@@ -57,10 +71,7 @@ pub fn export(path: &Path, format: Format, records: &[ResultRecord]) -> Result<(
 pub fn render_certificate(record: &ResultRecord, peak_c: Option<f32>) -> String {
     let verdict = match record.status {
         crate::stress::Status::Completed => "PASSED (bounded check)",
-        crate::stress::Status::Stopped => record.stop_cause.map_or(
-            "STOPPED (CAUSE NOT RECORDED)",
-            crate::stress::StopCause::label,
-        ),
+        crate::stress::Status::Stopped => record.stop_cause.map_or("STOPPED (CAUSE NOT RECORDED)", crate::stress::StopCause::label),
         crate::stress::Status::Failed => "FAILED",
         crate::stress::Status::Inconclusive => "INCONCLUSIVE",
         crate::stress::Status::Unavailable => "UNAVAILABLE",
@@ -68,38 +79,27 @@ pub fn render_certificate(record: &ResultRecord, peak_c: Option<f32>) -> String 
     let settings = match record.kind {
         crate::stress::Kind::Cpu => format!("CPU workers: {}", record.config.workers),
         crate::stress::Kind::Gpu => "GPU compute dispatch check".to_string(),
-        crate::stress::Kind::Memory => format!(
-            "Memory: {} MiB, pattern {}",
-            record.config.mib,
-            record.config.mem_pattern.label()
-        ),
-        crate::stress::Kind::Disk => format!(
-            "File: {} MiB, write cap {} MiB (directory omitted)",
-            record.config.mib, record.config.disk_write_limit_mib
-        ),
+        crate::stress::Kind::Memory => format!("Memory: {} MiB, pattern {}", record.config.mib, record.config.mem_pattern.label()),
+        crate::stress::Kind::Disk => {
+            format!("File: {} MiB, write cap {} MiB (directory omitted)", record.config.mib, record.config.disk_write_limit_mib)
+        }
         crate::stress::Kind::Combined => format!(
             "CPU workers: {}, memory {} MiB, pattern {}",
             record.config.workers,
             record.config.mib,
             record.config.mem_pattern.label()
         ),
+        crate::stress::Kind::Vram => format!("VRAM: {} MiB pattern check", record.config.mib),
+        crate::stress::Kind::Power => format!("CPU workers: {}, GPU power load", record.config.workers),
     };
-    let verified = record
-        .verified_units
-        .map(|n| n.to_string())
-        .unwrap_or_else(|| "unknown".into());
-    let peak = peak_c
-        .map(|v| format!("{v:.0} °C observed during this run"))
-        .unwrap_or_else(|| "not recorded".into());
+    let verified = record.verified_units.map(|n| n.to_string()).unwrap_or_else(|| "unknown".into());
+    let peak = peak_c.map(|v| format!("{v:.0} °C observed during this run")).unwrap_or_else(|| "not recorded".into());
     let timestamp = format!("Unix {}", record.timestamp);
     let check = format!("{:?}", record.kind);
     let gib = record.context.memory_total as f64 / 1073741824.0;
     let limit_desc = match record.config.run_mode {
         crate::stress::RunMode::Timed => {
-            format!(
-                "limit {}",
-                crate::stress::format_duration(record.config.seconds)
-            )
+            format!("limit {}", crate::stress::format_duration(record.config.seconds))
         }
         crate::stress::RunMode::Continuous => "continuous".into(),
         crate::stress::RunMode::Passes => format!("{} pass(es)", record.config.target_passes),
@@ -137,27 +137,16 @@ pub fn render_certificate(record: &ResultRecord, peak_c: Option<f32>) -> String 
     )
 }
 
-pub fn export_certificate(
-    path: &Path,
-    record: &ResultRecord,
-    peak_c: Option<f32>,
-) -> Result<(), String> {
+pub fn export_certificate(path: &Path, record: &ResultRecord, peak_c: Option<f32>) -> Result<(), String> {
     let data = render_certificate(record, peak_c);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| format!("Cannot create certificate: {e}"))?;
-    file.write_all(data.as_bytes())
-        .map_err(|e| format!("Certificate write failed; a partial file may remain: {e}"))
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| format!("Cannot create certificate: {e}"))?;
+    file.write_all(data.as_bytes()).map_err(|e| format!("Certificate write failed; a partial file may remain: {e}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stress::{
-        Config, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext, ResultRecord, Status,
-    };
+    use crate::stress::{Config, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext, ResultRecord, Status};
     use std::{
         fs,
         time::{SystemTime, UNIX_EPOCH},
@@ -167,10 +156,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "hub-report-test-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
         fs::create_dir(&dir).unwrap();
         let path = dir.join("report.json");
@@ -217,10 +203,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "hub-cert-test-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
         fs::create_dir(&dir).unwrap();
         let record = ResultRecord {

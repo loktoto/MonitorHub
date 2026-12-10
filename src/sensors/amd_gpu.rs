@@ -48,12 +48,7 @@ pub(crate) struct AdlSingleSensor {
 }
 
 /// Pure decoder for `ADLPMLogDataOutput.sensors` values into an [`AmdGpuReading`].
-pub(crate) fn decode_pmlog(
-    name: String,
-    pci_bus: i32,
-    pci_device: i32,
-    sensors: &[AdlSingleSensor],
-) -> AmdGpuReading {
+pub(crate) fn decode_pmlog(name: String, pci_bus: i32, pci_device: i32, sensors: &[AdlSingleSensor]) -> AmdGpuReading {
     let get = |idx: usize| -> Option<i32> {
         let s = sensors.get(idx)?;
         (s.supported != 0).then_some(s.value)
@@ -70,16 +65,9 @@ pub(crate) fn decode_pmlog(
         let v = get(idx)?;
         (0..=100).contains(&v).then_some(v as u32)
     };
-    let power_w = get(PMLOG_BOARD_POWER)
-        .or_else(|| get(PMLOG_ASIC_POWER))
-        .map(|w| w as f32)
-        .filter(|w| (0.0..=2_000.0).contains(w));
-    let voltage_mv = get(PMLOG_GFX_VOLTAGE)
-        .map(|mv| mv as f32)
-        .filter(|mv| (100.0..=3_000.0).contains(mv));
-    let fan_rpm = get(PMLOG_FAN_RPM)
-        .filter(|&r| (0..=20_000).contains(&r))
-        .map(|r| r as u32);
+    let power_w = get(PMLOG_BOARD_POWER).or_else(|| get(PMLOG_ASIC_POWER)).map(|w| w as f32).filter(|w| (0.0..=2_000.0).contains(w));
+    let voltage_mv = get(PMLOG_GFX_VOLTAGE).map(|mv| mv as f32).filter(|mv| (100.0..=3_000.0).contains(mv));
+    let fan_rpm = get(PMLOG_FAN_RPM).filter(|&r| (0..=20_000).contains(&r)).map(|r| r as u32);
 
     AmdGpuReading {
         name,
@@ -144,10 +132,7 @@ mod imp {
     #[link(name = "kernel32")]
     extern "system" {
         fn LoadLibraryW(name: *const u16) -> *mut c_void;
-        fn GetProcAddress(
-            module: *mut c_void,
-            proc_name: *const std::os::raw::c_char,
-        ) -> *const c_void;
+        fn GetProcAddress(module: *mut c_void, proc_name: *const std::os::raw::c_char) -> *const c_void;
         fn FreeLibrary(module: *mut c_void) -> i32;
         fn LocalAlloc(flags: u32, bytes: usize) -> *mut c_void;
     }
@@ -185,9 +170,7 @@ mod imp {
             if module.is_null() {
                 return None;
             }
-            let sym = |name: &[u8]| -> *const c_void {
-                unsafe { GetProcAddress(module, name.as_ptr().cast()) }
-            };
+            let sym = |name: &[u8]| -> *const c_void { unsafe { GetProcAddress(module, name.as_ptr().cast()) } };
             let p_create = sym(b"ADL2_Main_Control_Create\0");
             let p_destroy = sym(b"ADL2_Main_Control_Destroy\0");
             let p_num = sym(b"ADL2_Adapter_NumberOfAdapters_Get\0");
@@ -197,19 +180,15 @@ mod imp {
                 return None;
             }
 
-            let create =
-                unsafe { std::mem::transmute::<*const c_void, FnMainControlCreate>(p_create) };
-            let destroy =
-                unsafe { std::mem::transmute::<*const c_void, FnMainControlDestroy>(p_destroy) };
+            let create = unsafe { std::mem::transmute::<*const c_void, FnMainControlCreate>(p_create) };
+            let destroy = unsafe { std::mem::transmute::<*const c_void, FnMainControlDestroy>(p_destroy) };
             let num_fn = unsafe { std::mem::transmute::<*const c_void, FnNumAdapters>(p_num) };
             let info_fn = unsafe { std::mem::transmute::<*const c_void, FnAdapterInfo>(p_info) };
 
             let p_pmlog = sym(b"ADL2_New_QueryPMLogData_Get\0");
-            let query_pmlog = (!p_pmlog.is_null())
-                .then(|| unsafe { std::mem::transmute::<*const c_void, FnQueryPmLog>(p_pmlog) });
+            let query_pmlog = (!p_pmlog.is_null()).then(|| unsafe { std::mem::transmute::<*const c_void, FnQueryPmLog>(p_pmlog) });
             let p_odn = sym(b"ADL2_OverdriveN_Temperature_Get\0");
-            let odn_temp = (!p_odn.is_null())
-                .then(|| unsafe { std::mem::transmute::<*const c_void, FnOdnTemp>(p_odn) });
+            let odn_temp = (!p_odn.is_null()).then(|| unsafe { std::mem::transmute::<*const c_void, FnOdnTemp>(p_odn) });
 
             let mut context: *mut c_void = std::ptr::null_mut();
             if unsafe { create(adl_malloc, 1, &mut context) } != ADL_OK || context.is_null() {
@@ -226,9 +205,7 @@ mod imp {
                 return None;
             }
 
-            let mut raw: Vec<AdlAdapterInfo> = (0..count as usize)
-                .map(|_| unsafe { std::mem::zeroed() })
-                .collect();
+            let mut raw: Vec<AdlAdapterInfo> = (0..count as usize).map(|_| unsafe { std::mem::zeroed() }).collect();
             let buf_bytes = (raw.len() * std::mem::size_of::<AdlAdapterInfo>()) as i32;
             if unsafe { info_fn(context, raw.as_mut_ptr(), buf_bytes) } != ADL_OK {
                 unsafe {
@@ -243,8 +220,7 @@ mod imp {
             let mut adapters = Vec::new();
             for item in &raw {
                 let udid = cstr(&item.udid);
-                let is_amd =
-                    item.vendor_id == 0x1002 || udid.to_ascii_uppercase().contains("VEN_1002");
+                let is_amd = item.vendor_id == 0x1002 || udid.to_ascii_uppercase().contains("VEN_1002");
                 if !is_amd || item.exist == 0 {
                     continue;
                 }
@@ -256,11 +232,7 @@ mod imp {
                 let name = cstr(&item.adapter_name);
                 adapters.push(AdapterEntry {
                     index: item.adapter_index,
-                    name: if name.is_empty() {
-                        format!("AMD Radeon GPU {}", adapters.len())
-                    } else {
-                        name
-                    },
+                    name: if name.is_empty() { format!("AMD Radeon GPU {}", adapters.len()) } else { name },
                     bus: item.bus_number,
                     device: item.device_number,
                 });
@@ -274,25 +246,13 @@ mod imp {
                 return None;
             }
 
-            Some(Self {
-                module,
-                context,
-                destroy,
-                query_pmlog,
-                odn_temp,
-                adapters,
-            })
+            Some(Self { module, context, destroy, query_pmlog, odn_temp, adapters })
         }
 
         pub fn sample(&self) -> Vec<AmdGpuReading> {
             let mut out = Vec::with_capacity(self.adapters.len());
             for a in &self.adapters {
-                let mut reading = AmdGpuReading {
-                    name: a.name.clone(),
-                    pci_bus: a.bus,
-                    pci_device: a.device,
-                    ..Default::default()
-                };
+                let mut reading = AmdGpuReading { name: a.name.clone(), pci_bus: a.bus, pci_device: a.device, ..Default::default() };
                 if let Some(pmlog_fn) = self.query_pmlog {
                     let mut data = AdlPmLogDataOutput {
                         size: std::mem::size_of::<AdlPmLogDataOutput>() as i32,
@@ -354,46 +314,16 @@ mod tests {
     #[test]
     fn decodes_amd_pmlog_edge_hotspot_power_clocks_and_fan() {
         let mut sensors = [AdlSingleSensor::default(); ADL_PMLOG_MAX_SENSORS];
-        sensors[PMLOG_CLK_GFXCLK] = AdlSingleSensor {
-            supported: 1,
-            value: 2450,
-        };
-        sensors[PMLOG_CLK_MEMCLK] = AdlSingleSensor {
-            supported: 1,
-            value: 2500,
-        };
-        sensors[PMLOG_TEMPERATURE_EDGE] = AdlSingleSensor {
-            supported: 1,
-            value: 58,
-        };
-        sensors[PMLOG_TEMPERATURE_HOTSPOT] = AdlSingleSensor {
-            supported: 1,
-            value: 74,
-        };
-        sensors[PMLOG_TEMPERATURE_MEM] = AdlSingleSensor {
-            supported: 1,
-            value: 66,
-        };
-        sensors[PMLOG_FAN_RPM] = AdlSingleSensor {
-            supported: 1,
-            value: 1620,
-        };
-        sensors[PMLOG_FAN_PERCENTAGE] = AdlSingleSensor {
-            supported: 1,
-            value: 44,
-        };
-        sensors[PMLOG_GFX_VOLTAGE] = AdlSingleSensor {
-            supported: 1,
-            value: 1125,
-        };
-        sensors[PMLOG_BOARD_POWER] = AdlSingleSensor {
-            supported: 1,
-            value: 235,
-        };
-        sensors[PMLOG_INFO_ACTIVITY_GFX] = AdlSingleSensor {
-            supported: 1,
-            value: 92,
-        };
+        sensors[PMLOG_CLK_GFXCLK] = AdlSingleSensor { supported: 1, value: 2450 };
+        sensors[PMLOG_CLK_MEMCLK] = AdlSingleSensor { supported: 1, value: 2500 };
+        sensors[PMLOG_TEMPERATURE_EDGE] = AdlSingleSensor { supported: 1, value: 58 };
+        sensors[PMLOG_TEMPERATURE_HOTSPOT] = AdlSingleSensor { supported: 1, value: 74 };
+        sensors[PMLOG_TEMPERATURE_MEM] = AdlSingleSensor { supported: 1, value: 66 };
+        sensors[PMLOG_FAN_RPM] = AdlSingleSensor { supported: 1, value: 1620 };
+        sensors[PMLOG_FAN_PERCENTAGE] = AdlSingleSensor { supported: 1, value: 44 };
+        sensors[PMLOG_GFX_VOLTAGE] = AdlSingleSensor { supported: 1, value: 1125 };
+        sensors[PMLOG_BOARD_POWER] = AdlSingleSensor { supported: 1, value: 235 };
+        sensors[PMLOG_INFO_ACTIVITY_GFX] = AdlSingleSensor { supported: 1, value: 92 };
         let r = decode_pmlog("AMD Radeon RX 7900 XTX".into(), 3, 0, &sensors);
         assert_eq!(r.temp_edge_c, Some(58.0));
         assert_eq!(r.temp_hotspot_c, Some(74.0));

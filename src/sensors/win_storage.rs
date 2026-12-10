@@ -67,16 +67,7 @@ pub fn parse_nvme_health_log(raw: &[u8], out: &mut DriveLiveHealth) -> bool {
     }
     let u16_le = |off: usize| u16::from_le_bytes([raw[off], raw[off + 1]]);
     let u64_le = |off: usize| {
-        u64::from_le_bytes([
-            raw[off],
-            raw[off + 1],
-            raw[off + 2],
-            raw[off + 3],
-            raw[off + 4],
-            raw[off + 5],
-            raw[off + 6],
-            raw[off + 7],
-        ])
+        u64::from_le_bytes([raw[off], raw[off + 1], raw[off + 2], raw[off + 3], raw[off + 4], raw[off + 5], raw[off + 6], raw[off + 7]])
     };
 
     out.critical_warning = Some(raw[0]);
@@ -116,11 +107,7 @@ pub fn parse_nvme_health_log(raw: &[u8], out: &mut DriveLiveHealth) -> bool {
 #[cfg(any(target_os = "windows", test))]
 fn parse_nvme_health_descriptor(raw: &[u8], out: &mut DriveLiveHealth) -> Option<()> {
     let descriptor_size = STORAGE_PROTOCOL_HEADER_SIZE + STORAGE_PROTOCOL_DATA_SIZE;
-    let u32_at = |offset| {
-        raw.get(offset..offset + 4)
-            .and_then(|field| <[u8; 4]>::try_from(field).ok())
-            .map(u32::from_le_bytes)
-    };
+    let u32_at = |offset| raw.get(offset..offset + 4).and_then(|field| <[u8; 4]>::try_from(field).ok()).map(u32::from_le_bytes);
     if u32_at(0)? as usize != descriptor_size
         || u32_at(4)? as usize != descriptor_size
         || u32_at(8)? != PROTOCOL_TYPE_NVME
@@ -166,8 +153,7 @@ fn parse_storage_temperature_descriptor(raw: &[u8], out: &mut DriveLiveHealth) -
             if index == 0 {
                 out.temperature_c = Some(f32::from(temp));
             } else {
-                out.extra_temps_c
-                    .push((format!("Sensor {index}"), f32::from(temp)));
+                out.extra_temps_c.push((format!("Sensor {index}"), f32::from(temp)));
             }
         }
     }
@@ -177,9 +163,8 @@ fn parse_storage_temperature_descriptor(raw: &[u8], out: &mut DriveLiveHealth) -
 #[cfg(target_os = "windows")]
 mod imp {
     use super::{
-        parse_nvme_health_descriptor, parse_storage_temperature_descriptor, DriveLiveHealth,
-        NVME_DATA_TYPE_LOG_PAGE, NVME_HEALTH_LOG_SIZE, PROTOCOL_TYPE_NVME,
-        STORAGE_PROTOCOL_DATA_SIZE, STORAGE_PROTOCOL_HEADER_SIZE,
+        parse_nvme_health_descriptor, parse_storage_temperature_descriptor, DriveLiveHealth, NVME_DATA_TYPE_LOG_PAGE, NVME_HEALTH_LOG_SIZE,
+        PROTOCOL_TYPE_NVME, STORAGE_PROTOCOL_DATA_SIZE, STORAGE_PROTOCOL_HEADER_SIZE,
     };
     use std::ffi::c_void;
 
@@ -229,10 +214,7 @@ mod imp {
     }
 
     fn probe_one(index: u32) -> Option<DriveLiveHealth> {
-        let path: Vec<u16> = format!(r"\\.\PhysicalDrive{index}")
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        let path: Vec<u16> = format!(r"\\.\PhysicalDrive{index}").encode_utf16().chain(std::iter::once(0)).collect();
         let handle = unsafe {
             CreateFileW(
                 path.as_ptr(),
@@ -248,10 +230,7 @@ mod imp {
             return None;
         }
 
-        let mut health = DriveLiveHealth {
-            device_index: index,
-            ..Default::default()
-        };
+        let mut health = DriveLiveHealth { device_index: index, ..Default::default() };
 
         let mut out_buf = vec![0u8; 1024];
         let mut ret = 0u32;
@@ -273,10 +252,7 @@ mod imp {
         };
         if ok_dev && ret >= 36 {
             let slice = &out_buf[..ret as usize];
-            let u32_at = |off: usize| {
-                u32::from_le_bytes([slice[off], slice[off + 1], slice[off + 2], slice[off + 3]])
-                    as usize
-            };
+            let u32_at = |off: usize| u32::from_le_bytes([slice[off], slice[off + 1], slice[off + 2], slice[off + 3]]) as usize;
             let read_cstr = |off: usize| -> String {
                 if off == 0 || off >= slice.len() {
                     return String::new();
@@ -349,8 +325,7 @@ mod imp {
         }
 
         // 5. NVMe SMART / Health Information Log.
-        let mut nvme =
-            [0u8; STORAGE_PROTOCOL_HEADER_SIZE + STORAGE_PROTOCOL_DATA_SIZE + NVME_HEALTH_LOG_SIZE];
+        let mut nvme = [0u8; STORAGE_PROTOCOL_HEADER_SIZE + STORAGE_PROTOCOL_DATA_SIZE + NVME_HEALTH_LOG_SIZE];
         nvme[0..4].copy_from_slice(&STORAGE_DEVICE_PROTOCOL_SPECIFIC_PROPERTY.to_le_bytes());
         nvme[8..12].copy_from_slice(&PROTOCOL_TYPE_NVME.to_le_bytes());
         nvme[12..16].copy_from_slice(&NVME_DATA_TYPE_LOG_PAGE.to_le_bytes());
@@ -397,14 +372,9 @@ mod tests {
         let offset = 48u32;
         let start = STORAGE_PROTOCOL_HEADER_SIZE + offset as usize;
         let mut raw = vec![0u8; start + NVME_HEALTH_LOG_SIZE];
-        for (field, value) in [
-            (0, 48),
-            (4, 48),
-            (8, PROTOCOL_TYPE_NVME),
-            (12, NVME_DATA_TYPE_LOG_PAGE),
-            (24, offset),
-            (28, NVME_HEALTH_LOG_SIZE as u32),
-        ] {
+        for (field, value) in
+            [(0, 48), (4, 48), (8, PROTOCOL_TYPE_NVME), (12, NVME_DATA_TYPE_LOG_PAGE), (24, offset), (28, NVME_HEALTH_LOG_SIZE as u32)]
+        {
             raw[field..field + 4].copy_from_slice(&value.to_le_bytes());
         }
         raw[start + 1..start + 3].copy_from_slice(&322u16.to_le_bytes());

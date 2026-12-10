@@ -48,20 +48,11 @@ pub struct ThermalStop {
 }
 
 impl ThermalStop {
-    pub fn observe(
-        &mut self,
-        sample_at: Instant,
-        temperature: Option<f32>,
-        rule: Threshold,
-        fresh_for: Duration,
-    ) -> bool {
+    pub fn observe(&mut self, sample_at: Instant, temperature: Option<f32>, rule: Threshold, fresh_for: Duration) -> bool {
         if self.latest_sample.is_some_and(|at| sample_at <= at) {
             return false;
         }
-        if self
-            .latest_sample
-            .is_some_and(|at| sample_at.duration_since(at) >= fresh_for)
-        {
+        if self.latest_sample.is_some_and(|at| sample_at.duration_since(at) >= fresh_for) {
             self.hot_since = None;
         }
         self.latest_sample = Some(sample_at);
@@ -104,13 +95,7 @@ impl Monitor {
     }
 
     /// Returns true when a fresh telemetry sample completes a hot streak.
-    pub fn observe(
-        &mut self,
-        sample_at: Option<Instant>,
-        temperature: Option<f32>,
-        rule: Threshold,
-        fresh_for: Duration,
-    ) -> bool {
+    pub fn observe(&mut self, sample_at: Option<Instant>, temperature: Option<f32>, rule: Threshold, fresh_for: Duration) -> bool {
         if self.rule != Some(rule) {
             self.rule = Some(rule);
             self.latest_sample = None;
@@ -164,11 +149,7 @@ mod tests {
     use super::*;
 
     fn rule() -> Threshold {
-        Threshold {
-            celsius: 80.0,
-            hold: Duration::from_secs(3),
-            severity: Severity::Warning,
-        }
+        Threshold { celsius: 80.0, hold: Duration::from_secs(3), severity: Severity::Warning }
     }
 
     #[test]
@@ -176,14 +157,7 @@ mod tests {
         let start = Instant::now();
         let mut stop = ThermalStop::default();
         let fresh_for = Duration::from_secs(2);
-        let mut observe = |second, temperature| {
-            stop.observe(
-                start + Duration::from_secs(second),
-                temperature,
-                rule(),
-                fresh_for,
-            )
-        };
+        let mut observe = |second, temperature| stop.observe(start + Duration::from_secs(second), temperature, rule(), fresh_for);
         assert!(!observe(0, Some(90.0)));
         assert!(!observe(0, Some(90.0)));
         assert!(!observe(1, Some(90.0)));
@@ -202,12 +176,7 @@ mod tests {
         let now = Instant::now();
         let mut monitor = Monitor::default();
         let mut observe = |second, temperature| {
-            monitor.observe(
-                Some(now + Duration::from_secs(second)),
-                Some(temperature),
-                rule(),
-                Duration::from_secs(2),
-            )
+            monitor.observe(Some(now + Duration::from_secs(second)), Some(temperature), rule(), Duration::from_secs(2))
         };
         assert!(!observe(0, 95.0));
         assert!(!observe(1, 20.0));
@@ -226,12 +195,7 @@ mod tests {
         let mut monitor = Monitor::default();
         let fresh_for = Duration::from_secs(2);
         for second in 0..4 {
-            monitor.observe(
-                Some(now + Duration::from_secs(second)),
-                Some(90.0),
-                rule(),
-                fresh_for,
-            );
+            monitor.observe(Some(now + Duration::from_secs(second)), Some(90.0), rule(), fresh_for);
         }
         assert!(monitor.active_since().is_some());
         assert!(!monitor.observe(None, None, rule(), fresh_for));
@@ -245,19 +209,9 @@ mod tests {
         let mut monitor = Monitor::default();
         let fresh_for = Duration::from_secs(3);
         for second in [0, 1, 4, 5, 6] {
-            assert!(!monitor.observe(
-                Some(now + Duration::from_secs(second)),
-                Some(95.0),
-                rule(),
-                fresh_for,
-            ));
+            assert!(!monitor.observe(Some(now + Duration::from_secs(second)), Some(95.0), rule(), fresh_for,));
         }
-        assert!(monitor.observe(
-            Some(now + Duration::from_secs(7)),
-            Some(95.0),
-            rule(),
-            fresh_for,
-        ));
+        assert!(monitor.observe(Some(now + Duration::from_secs(7)), Some(95.0), rule(), fresh_for,));
     }
 
     #[test]
@@ -266,10 +220,7 @@ mod tests {
         let mut monitor = Monitor::default();
         let fresh_for = Duration::from_secs(4);
         monitor.observe(Some(now), Some(95.0), rule(), fresh_for);
-        let changed = Threshold {
-            celsius: 90.0,
-            ..rule()
-        };
+        let changed = Threshold { celsius: 90.0, ..rule() };
         assert!(!monitor.observe(Some(now + rule().hold), Some(95.0), changed, fresh_for));
         assert!(monitor.observe(Some(now + rule().hold * 2), Some(95.0), changed, fresh_for));
     }
@@ -280,28 +231,13 @@ mod tests {
         let mut monitor = Monitor::default();
         let fresh_for = Duration::from_secs(2);
         for second in 0..4 {
-            monitor.observe(
-                Some(now + Duration::from_secs(second)),
-                Some(90.0),
-                rule(),
-                fresh_for,
-            );
+            monitor.observe(Some(now + Duration::from_secs(second)), Some(90.0), rule(), fresh_for);
         }
         for second in [4, 4, 5] {
-            monitor.observe(
-                Some(now + Duration::from_secs(second)),
-                Some(70.0),
-                rule(),
-                fresh_for,
-            );
+            monitor.observe(Some(now + Duration::from_secs(second)), Some(70.0), rule(), fresh_for);
         }
         assert!(monitor.active_since().is_some());
-        monitor.observe(
-            Some(now + Duration::from_secs(6)),
-            Some(70.0),
-            rule(),
-            fresh_for,
-        );
+        monitor.observe(Some(now + Duration::from_secs(6)), Some(70.0), rule(), fresh_for);
         assert!(monitor.active_since().is_none());
     }
 

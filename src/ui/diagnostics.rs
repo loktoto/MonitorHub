@@ -19,24 +19,15 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                self.locale
-                    .text("Live Processes", "即時處理程序", "实时进程"),
-                Some(self.locale.text(
-                    "virtualized · OS-reported",
-                    "虛擬捲動 · 作業系統回報",
-                    "虚拟滚动 · 操作系统报告",
-                )),
+                self.locale.text("Live Processes", "即時處理程序", "实时进程"),
+                Some(self.locale.text("virtualized · OS-reported", "虛擬捲動 · 作業系統回報", "虚拟滚动 · 操作系统报告")),
             );
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 text_field(
                     ui,
                     &mut self.process_query,
-                    self.locale.text(
-                        "Filter by process name or PID…",
-                        "依處理程序名稱或 PID 篩選…",
-                        "按进程名称或 PID 筛选…",
-                    ),
+                    self.locale.text("Filter by process name or PID…", "依處理程序名稱或 PID 篩選…", "按进程名称或 PID 筛选…"),
                     240.0,
                 );
                 ui.add_space(6.0);
@@ -45,15 +36,8 @@ impl App {
                     ui,
                     &mut by_memory,
                     &[
-                        (
-                            false,
-                            self.locale.text("Sort: CPU", "排序：CPU", "排序：CPU"),
-                        ),
-                        (
-                            true,
-                            self.locale
-                                .text("Sort: Memory", "排序：記憶體", "排序：内存"),
-                        ),
+                        (false, self.locale.text("Sort: CPU", "排序：CPU", "排序：CPU")),
+                        (true, self.locale.text("Sort: Memory", "排序：記憶體", "排序：内存")),
                     ],
                 ) {
                     self.process_sort_memory = by_memory;
@@ -64,40 +48,22 @@ impl App {
             let mut processes: Vec<_> = s
                 .processes
                 .iter()
-                .filter(|p| {
-                    query.is_empty()
-                        || p.name.to_lowercase().contains(&query)
-                        || p.pid.to_string().contains(&query)
-                })
+                .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query) || p.pid.to_string().contains(&query))
                 .collect();
             if self.process_sort_memory {
                 processes.sort_by(|a, b| b.memory.cmp(&a.memory).then_with(|| a.pid.cmp(&b.pid)));
             } else {
-                processes.sort_by(|a, b| {
-                    b.cpu_usage
-                        .total_cmp(&a.cpu_usage)
-                        .then_with(|| a.pid.cmp(&b.pid))
-                });
+                processes.sort_by(|a, b| b.cpu_usage.total_cmp(&a.cpu_usage).then_with(|| a.pid.cmp(&b.pid)));
             }
             ui.label(
-                RichText::new(format!(
-                    "{} matching process(es) · CPU % is relative to one logical core",
-                    processes.len()
-                ))
-                .monospace()
-                .size(10.0)
-                .color(MUTED),
+                RichText::new(format!("{} matching process(es) · CPU % is relative to one logical core", processes.len()))
+                    .monospace()
+                    .size(10.0)
+                    .color(MUTED),
             );
             ui.add_space(6.0);
             if processes.is_empty() {
-                empty_note(
-                    ui,
-                    if s.ready {
-                        "No matching processes reported."
-                    } else {
-                        "Collecting process list…"
-                    },
-                );
+                empty_note(ui, if s.ready { "No matching processes reported." } else { "Collecting process list…" });
             } else {
                 process_table(ui, &processes);
             }
@@ -110,12 +76,8 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                self.locale
-                    .text("Frame Analysis", "幀時間分析", "帧时间分析"),
-                Some(
-                    self.locale
-                        .text("Frame-time CSV", "幀時間 CSV", "帧时间 CSV"),
-                ),
+                self.locale.text("Frame Analysis", "幀時間分析", "帧时间分析"),
+                Some(self.locale.text("Frame-time CSV", "幀時間 CSV", "帧时间 CSV")),
             );
             ui.add_space(6.0);
             ui.label(
@@ -131,11 +93,7 @@ impl App {
             text_field(
                 ui,
                 &mut self.frame_path,
-                self.locale.text(
-                    "Path to frame-time CSV",
-                    "幀時間 CSV 檔案路徑",
-                    "帧时间 CSV 文件路径",
-                ),
+                self.locale.text("Path to frame-time CSV", "幀時間 CSV 檔案路徑", "帧时间 CSV 文件路径"),
                 f32::INFINITY,
             );
             ui.add_space(8.0);
@@ -143,28 +101,15 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 if loading {
                     ui.spinner();
-                    ui.label(self.locale.text(
-                        "Analyzing capture…",
-                        "正在分析擷取檔…",
-                        "正在分析捕获文件…",
-                    ));
+                    ui.label(self.locale.text("Analyzing capture…", "正在分析擷取檔…", "正在分析捕获文件…"));
                 } else {
                     ui.add_enabled_ui(!self.frame_path.trim().is_empty(), |ui| {
-                        if primary_button(
-                            ui,
-                            self.locale
-                                .text("Analyze capture", "分析擷取檔", "分析捕获文件"),
-                            false,
-                            30.0,
-                        )
-                        .clicked()
+                        if primary_button(ui, self.locale.text("Analyze capture", "分析擷取檔", "分析捕获文件"), false, 30.0).clicked()
                         {
                             self.begin_frame_analysis(ui.ctx());
                         }
                     });
-                    if self.frame_summary.is_some()
-                        && ghost_button(ui, self.locale.text("Clear", "清除", "清除")).clicked()
-                    {
+                    if self.frame_summary.is_some() && ghost_button(ui, self.locale.text("Clear", "清除", "清除")).clicked() {
                         self.frame_summary = None;
                     }
                 }
@@ -176,37 +121,22 @@ impl App {
             if let Some(r) = &self.frame_summary {
                 ui.add_space(12.0);
                 ui.label(
-                    RichText::new(format!(
-                        "{} · PID {} · swap chain {}",
-                        r.application, r.process_id, r.swap_chain
-                    ))
-                    .size(12.5)
-                    .strong()
-                    .color(TEXT),
+                    RichText::new(format!("{} · PID {} · swap chain {}", r.application, r.process_id, r.swap_chain))
+                        .size(12.5)
+                        .strong()
+                        .color(TEXT),
                 );
                 ui.label(
-                    RichText::new(format!(
-                        "{} valid intervals · {} skipped · {}",
-                        r.valid, r.skipped, r.column
-                    ))
-                    .monospace()
-                    .size(10.0)
-                    .color(MUTED),
+                    RichText::new(format!("{} valid intervals · {} skipped · {}", r.valid, r.skipped, r.column))
+                        .monospace()
+                        .size(10.0)
+                        .color(MUTED),
                 );
                 ui.add_space(8.0);
                 let mut rows = vec![
-                    (
-                        "Average displayed FPS".into(),
-                        format!("{:.1} FPS", r.average_fps),
-                    ),
-                    (
-                        "Slowest 1% FPS".into(),
-                        format!("{:.1} FPS", r.one_percent_low_fps),
-                    ),
-                    (
-                        "99th percentile frame time".into(),
-                        format!("{:.2} ms", r.p99_ms),
-                    ),
+                    ("Average displayed FPS".into(), format!("{:.1} FPS", r.average_fps)),
+                    ("Slowest 1% FPS".into(), format!("{:.1} FPS", r.one_percent_low_fps)),
+                    ("99th percentile frame time".into(), format!("{:.2} ms", r.p99_ms)),
                 ];
                 if let Some(v) = r.average_cpu_ms {
                     rows.push(("Mean CPU busy".into(), format!("{v:.2} ms")));
@@ -227,12 +157,10 @@ impl App {
         let (send, receive) = mpsc::channel();
         self.frame_summary = None;
         self.frame_message.clear();
-        match std::thread::Builder::new()
-            .name("frame-analysis".into())
-            .spawn(move || {
-                let _ = send.send(frames::read(&path));
-                ctx.request_repaint_of(egui::ViewportId::ROOT);
-            }) {
+        match std::thread::Builder::new().name("frame-analysis".into()).spawn(move || {
+            let _ = send.send(frames::read(&path));
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }) {
             Ok(_) => self.frame_update = Some(receive),
             Err(error) => self.frame_message = format!("Cannot start frame analysis: {error}"),
         }
@@ -245,9 +173,7 @@ impl App {
         let result = match receiver.try_recv() {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Err("Frame analysis ended without a result.".into())
-            }
+            Err(mpsc::TryRecvError::Disconnected) => Err("Frame analysis ended without a result.".into()),
         };
         self.frame_update = None;
         match result {
@@ -258,16 +184,8 @@ impl App {
 
     pub fn view_reports(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         // Only the most recent idle run owns the live peak. Earlier records do not store one.
-        let (records, peak) = self
-            .state
-            .lock()
-            .map(|state| {
-                (
-                    state.results.clone(),
-                    if state.running { None } else { self.run_peak_c },
-                )
-            })
-            .unwrap_or_default();
+        let (records, peak) =
+            self.state.lock().map(|state| (state.results.clone(), if state.running { None } else { self.run_peak_c })).unwrap_or_default();
 
         if records.is_empty() {
             glass_card(ui, |ui| {
@@ -293,13 +211,7 @@ impl App {
                         .size(11.0)
                         .color(MUTED),
                     );
-                    if ghost_button(
-                        ui,
-                        self.locale
-                            .text("Open Stress Lab", "開啟壓力測試", "打开压力测试"),
-                    )
-                    .clicked()
-                    {
+                    if ghost_button(ui, self.locale.text("Open Stress Lab", "開啟壓力測試", "打开压力测试")).clicked() {
                         self.page = Page::Tests;
                     }
                     ui.add_space(10.0);
@@ -310,25 +222,18 @@ impl App {
             return;
         }
 
-        section_title(
-            ui,
-            self.locale
-                .text("Latest check", "最新測試結果", "最新测试结果"),
-            None,
-        );
+        section_title(ui, self.locale.text("Latest check", "最新測試結果", "最新测试结果"), None);
         let latest = records.len() - 1;
         self.run_report(ui, latest, &records[latest], peak);
         if latest > 0 {
-            egui::CollapsingHeader::new(format!(
-                "{} ({latest})",
-                self.locale
-                    .text("Earlier checks", "較早的測試", "较早的测试")
-            ))
-            .show(ui, |ui| {
-                for (idx, record) in records[..latest].iter().enumerate().rev() {
-                    self.run_report(ui, idx, record, None);
-                }
-            });
+            egui::CollapsingHeader::new(format!("{} ({latest})", self.locale.text("Earlier checks", "較早的測試", "较早的测试"))).show(
+                ui,
+                |ui| {
+                    for (idx, record) in records[..latest].iter().enumerate().rev() {
+                        self.run_report(ui, idx, record, None);
+                    }
+                },
+            );
         }
         if records.len() >= 2 {
             ui.add_space(10.0);
@@ -336,35 +241,19 @@ impl App {
                 ui.set_width(ui.available_width());
                 section_title(
                     ui,
-                    self.locale
-                        .text("Compare Runs", "比較測試紀錄", "对比测试记录"),
-                    Some(self.locale.text(
-                        "side by side · this session",
-                        "並列比較 · 本次工作階段",
-                        "并排对比 · 本次会话",
-                    )),
+                    self.locale.text("Compare Runs", "比較測試紀錄", "对比测试记录"),
+                    Some(self.locale.text("side by side · this session", "並列比較 · 本次工作階段", "并排对比 · 本次会话")),
                 );
                 ui.add_space(6.0);
                 let labels: Vec<String> = records
                     .iter()
                     .enumerate()
-                    .map(|(i, r)| {
-                        format!(
-                            "{} · {} · {}",
-                            i + 1,
-                            kind_label(r.kind),
-                            timestamp_text(r.timestamp)
-                        )
-                    })
+                    .map(|(i, r)| format!("{} · {} · {}", i + 1, kind_label(r.kind), timestamp_text(r.timestamp)))
                     .collect();
                 self.compare_a = self.compare_a.min(records.len() - 1);
                 self.compare_b = self.compare_b.min(records.len() - 1);
                 ui.columns(2, |cols| {
-                    for (slot, (value, label)) in
-                        [(&mut self.compare_a, "A"), (&mut self.compare_b, "B")]
-                            .into_iter()
-                            .enumerate()
-                    {
+                    for (slot, (value, label)) in [(&mut self.compare_a, "A"), (&mut self.compare_b, "B")].into_iter().enumerate() {
                         let w = cols[slot].available_width() - 24.0;
                         cols[slot].horizontal(|ui| {
                             ui.label(RichText::new(label).strong().color(MUTED));
@@ -386,39 +275,12 @@ impl App {
                 comparison_row(
                     ui,
                     "Verified",
-                    &format!(
-                        "{} {}",
-                        a.verified_units
-                            .map(|n| n.to_string())
-                            .unwrap_or_else(|| "?".into()),
-                        a.verified_unit
-                    ),
-                    &format!(
-                        "{} {}",
-                        b.verified_units
-                            .map(|n| n.to_string())
-                            .unwrap_or_else(|| "?".into()),
-                        b.verified_unit
-                    ),
+                    &format!("{} {}", a.verified_units.map(|n| n.to_string()).unwrap_or_else(|| "?".into()), a.verified_unit),
+                    &format!("{} {}", b.verified_units.map(|n| n.to_string()).unwrap_or_else(|| "?".into()), b.verified_unit),
                 );
-                comparison_row(
-                    ui,
-                    "Errors",
-                    &a.error_count.to_string(),
-                    &b.error_count.to_string(),
-                );
-                comparison_row(
-                    ui,
-                    "Elapsed",
-                    &format!("{:.1}s", a.elapsed),
-                    &format!("{:.1}s", b.elapsed),
-                );
-                comparison_row(
-                    ui,
-                    "Settings",
-                    &config_summary(&a.config),
-                    &config_summary(&b.config),
-                );
+                comparison_row(ui, "Errors", &a.error_count.to_string(), &b.error_count.to_string());
+                comparison_row(ui, "Elapsed", &format!("{:.1}s", a.elapsed), &format!("{:.1}s", b.elapsed));
+                comparison_row(ui, "Settings", &config_summary(&a.config), &config_summary(&b.config));
             });
         }
 
@@ -429,11 +291,7 @@ impl App {
             section_title(ui, "Export session results", Some("never overwrites"));
             ui.add_space(6.0);
             let before = self.report_format;
-            segmented(
-                ui,
-                &mut self.report_format,
-                &[(Format::Text, "Text"), (Format::Json, "JSON")],
-            );
+            segmented(ui, &mut self.report_format, &[(Format::Text, "Text"), (Format::Json, "JSON")]);
             if self.report_format != before {
                 match self.report_format {
                     Format::Text if self.report == "monitor-hub-report.json" => {
@@ -449,11 +307,7 @@ impl App {
             text_field(ui, &mut self.report, "Report output path", f32::INFINITY);
             ui.add_space(6.0);
             if primary_button(ui, "Export Results", false, 30.0).clicked() {
-                self.message = match report::export(
-                    std::path::Path::new(&self.report),
-                    self.report_format,
-                    &records,
-                ) {
+                self.message = match report::export(std::path::Path::new(&self.report), self.report_format, &records) {
                     Ok(()) => format!("Saved {}", self.report),
                     Err(e) => format!("Export failed: {e}"),
                 };
@@ -464,74 +318,36 @@ impl App {
         self.inventory_export(ui, snapshot);
     }
 
-    fn run_report(
-        &mut self,
-        ui: &mut egui::Ui,
-        idx: usize,
-        r: &monitor_hub::stress::ResultRecord,
-        peak: Option<f32>,
-    ) {
+    fn run_report(&mut self, ui: &mut egui::Ui, idx: usize, r: &monitor_hub::stress::ResultRecord, peak: Option<f32>) {
         let tone = status_color(&r.status);
         let inner = glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 pill(ui, &r.status.to_string().to_uppercase(), tone);
-                ui.label(
-                    RichText::new(kind_label(r.kind))
-                        .family(display_font())
-                        .size(14.0)
-                        .strong()
-                        .color(TEXT),
-                );
+                ui.label(RichText::new(kind_label(r.kind)).family(display_font()).size(14.0).strong().color(TEXT));
                 if let Some(units) = r.verified_units {
                     mono_badge(ui, &format!("{units} {}", r.verified_unit), ACCENT);
                 }
                 if let Some(p) = peak {
                     mono_badge(ui, &format!("Peak {p:.0} °C"), temperature_color(p));
                 }
-                ui.label(
-                    RichText::new(format!(
-                        "{:.1}s · {}",
-                        r.elapsed,
-                        timestamp_text(r.timestamp)
-                    ))
-                    .monospace()
-                    .size(10.5)
-                    .color(MUTED),
-                );
+                ui.label(RichText::new(format!("{:.1}s · {}", r.elapsed, timestamp_text(r.timestamp))).monospace().size(10.5).color(MUTED));
             });
             ui.add_space(5.0);
             ui.label(RichText::new(&r.detail).size(11.5).color(TEXT_DIM));
-            ui.label(
-                RichText::new(config_summary(&r.config))
-                    .monospace()
-                    .size(10.0)
-                    .color(MUTED),
-            );
+            ui.label(RichText::new(config_summary(&r.config)).monospace().size(10.0).color(MUTED));
             error_details(ui, &r.errors, r.error_count);
             ui.add_space(6.0);
             ui.push_id(format!("cert-{idx}"), |ui| {
                 ui.horizontal_wrapped(|ui| {
                     text_field(ui, &mut self.certificate_path, "Run summary path", 290.0);
-                    if ghost_button(
-                        ui,
-                        self.locale
-                            .text("Save Run Summary", "儲存測試摘要", "保存测试摘要"),
-                    )
-                    .clicked()
-                    {
-                        self.message = match report::export_certificate(
-                            std::path::Path::new(&self.certificate_path),
-                            r,
-                            peak,
-                        ) {
+                    if ghost_button(ui, self.locale.text("Save Run Summary", "儲存測試摘要", "保存测试摘要")).clicked() {
+                        self.message = match report::export_certificate(std::path::Path::new(&self.certificate_path), r, peak) {
                             Ok(()) => format!("Saved {}", self.certificate_path),
                             Err(e) => format!("Export failed: {e}"),
                         };
                     }
-                    if ghost_button(ui, self.locale.text("Copy Summary", "複製摘要", "复制摘要"))
-                        .clicked()
-                    {
+                    if ghost_button(ui, self.locale.text("Copy Summary", "複製摘要", "复制摘要")).clicked() {
                         let summary = format!(
                             "Monitor Hub Verification · {} [{}]\n{} ({:.1}s · {})\nConfig: {}",
                             kind_label(r.kind),
@@ -556,22 +372,13 @@ impl App {
                     ));
                     ui.label(format!("OS: {}", r.context.os));
                     if r.kind == Kind::Disk {
-                        ui.label(format!(
-                            "Directory: {} · cap {} MiB",
-                            r.config.directory.display(),
-                            r.config.disk_write_limit_mib
-                        ));
+                        ui.label(format!("Directory: {} · cap {} MiB", r.config.directory.display(), r.config.disk_write_limit_mib));
                     }
                 });
             });
         });
         if ui.is_rect_visible(inner.response.rect) {
-            paint_specular_rim(
-                ui.painter(),
-                inner.response.rect,
-                13.0,
-                tint_alpha(tone, 110),
-            );
+            paint_specular_rim(ui.painter(), inner.response.rect, 13.0, tint_alpha(tone, 110));
         }
         ui.add_space(8.0);
     }
@@ -581,11 +388,7 @@ impl App {
             ui.set_width(ui.available_width());
             section_title(
                 ui,
-                self.locale.text(
-                    "System inventory report",
-                    "系統硬件規格報告",
-                    "系统硬件规格报告",
-                ),
+                self.locale.text("System inventory report", "系統硬件規格報告", "系统硬件规格报告"),
                 Some(self.locale.text("local export", "本機匯出", "本地导出")),
             );
             ui.add_space(6.0);
@@ -594,20 +397,15 @@ impl App {
                 segmented(
                     ui,
                     &mut self.system_report_format,
-                    &[
-                        (Format::Text, self.locale.text("Text", "純文字", "纯文本")),
-                        (Format::Json, "JSON"),
-                    ],
+                    &[(Format::Text, self.locale.text("Text", "純文字", "纯文本")), (Format::Json, "JSON")],
                 );
                 if self.system_report_format != before {
                     match self.system_report_format {
                         Format::Text if self.system_report_path.ends_with(".json") => {
-                            self.system_report_path =
-                                self.system_report_path.replace(".json", ".txt");
+                            self.system_report_path = self.system_report_path.replace(".json", ".txt");
                         }
                         Format::Json if self.system_report_path.ends_with(".txt") => {
-                            self.system_report_path =
-                                self.system_report_path.replace(".txt", ".json");
+                            self.system_report_path = self.system_report_path.replace(".txt", ".json");
                         }
                         _ => {}
                     }
@@ -616,11 +414,7 @@ impl App {
                 toggle(
                     ui,
                     &mut self.system_report_redact,
-                    self.locale.text(
-                        "Redact serials & paths",
-                        "遮蔽序號與路徑",
-                        "隐藏序列号与路径",
-                    ),
+                    self.locale.text("Redact serials & paths", "遮蔽序號與路徑", "隐藏序列号与路径"),
                 );
             });
             ui.add_space(8.0);
@@ -635,14 +429,7 @@ impl App {
                 f32::INFINITY,
             );
             ui.add_space(8.0);
-            if primary_button(
-                ui,
-                self.locale
-                    .text("Export System Report", "匯出系統報告", "导出系统报告"),
-                false,
-                30.0,
-            )
-            .clicked()
+            if primary_button(ui, self.locale.text("Export System Report", "匯出系統報告", "导出系统报告"), false, 30.0).clicked()
             {
                 let specs = self.specs.lock().ok().and_then(|held| held.clone());
                 self.message = match specs {
@@ -673,30 +460,14 @@ fn frame_timeline(ui: &mut egui::Ui, capture: &frames::FrameSummary) {
     if ui.is_rect_visible(rect) {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, CornerRadius::same(8), INPUT);
-        painter.rect_stroke(
-            rect,
-            CornerRadius::same(8),
-            Stroke::new(1.0_f32, BORDER),
-            egui::StrokeKind::Inside,
-        );
-        let plot = Rect::from_min_max(
-            rect.left_top() + Vec2::new(8.0, 10.0),
-            rect.right_bottom() - Vec2::new(42.0, 20.0),
-        );
+        painter.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
+        let plot = Rect::from_min_max(rect.left_top() + Vec2::new(8.0, 10.0), rect.right_bottom() - Vec2::new(42.0, 20.0));
         let max_x = ((capture.valid + capture.skipped) as f64).max(2.0);
-        let max_y = capture
-            .timeline
-            .iter()
-            .map(|p| p[1])
-            .fold(capture.p99_ms.max(16.7), f64::max)
-            * 1.12;
+        let max_y = capture.timeline.iter().map(|p| p[1]).fold(capture.p99_ms.max(16.7), f64::max) * 1.12;
         let to_pos = |x: f64, y: f64| {
             let fx = ((x - 1.0) / (max_x - 1.0).max(1.0)).clamp(0.0, 1.0) as f32;
             let fy = (y / max_y.max(1.0)).clamp(0.0, 1.0) as f32;
-            Pos2::new(
-                plot.left() + fx * plot.width(),
-                plot.bottom() - fy * plot.height(),
-            )
+            Pos2::new(plot.left() + fx * plot.width(), plot.bottom() - fy * plot.height())
         };
         for frac in [0.0_f32, 0.5, 1.0] {
             let y = plot.bottom() - frac * plot.height();
@@ -714,10 +485,7 @@ fn frame_timeline(ui: &mut egui::Ui, capture: &frames::FrameSummary) {
         let mut dx = plot.left();
         while dx < plot.right() {
             let end = (dx + 6.0).min(plot.right());
-            painter.line_segment(
-                [Pos2::new(dx, p99_y), Pos2::new(end, p99_y)],
-                Stroke::new(1.1_f32, AMBER),
-            );
+            painter.line_segment([Pos2::new(dx, p99_y), Pos2::new(end, p99_y)], Stroke::new(1.1_f32, AMBER));
             dx += 11.0;
         }
         // Scatter points
@@ -746,10 +514,7 @@ fn frame_timeline(ui: &mut egui::Ui, capture: &frames::FrameSummary) {
         }
     }
     let caption = if capture.rows_per_point > 1 {
-        format!(
-            "Each point shows the slowest displayed frame per {} rows. Dashes mark P99.",
-            capture.rows_per_point
-        )
+        format!("Each point shows the slowest displayed frame per {} rows. Dashes mark P99.", capture.rows_per_point)
     } else {
         "Each point is a valid displayed frame. Dashes mark P99.".into()
     };
@@ -766,18 +531,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "monitor-hub-frames-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("capture.csv");
-        std::fs::write(
-            &path,
-            "Application,ProcessID,SwapChainAddress,DisplayedTime\nGame,1,0x1,10\nGame,1,0x1,25\n",
-        )
-        .unwrap();
+        std::fs::write(&path, "Application,ProcessID,SwapChainAddress,DisplayedTime\nGame,1,0x1,10\nGame,1,0x1,25\n").unwrap();
         let mut app = App::from_settings(crate::Settings::default(), true);
         let ctx = egui::Context::default();
         crate::ui::theme::install_theme(&ctx);
@@ -790,20 +548,11 @@ mod tests {
         }
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(dir).unwrap();
-        assert_eq!(
-            app.frame_summary
-                .as_ref()
-                .expect(&app.frame_message)
-                .timeline,
-            [[1.0, 10.0], [2.0, 25.0]]
-        );
+        assert_eq!(app.frame_summary.as_ref().expect(&app.frame_message).timeline, [[1.0, 10.0], [2.0, 25.0]]);
 
         let output = ctx.run(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(400.0, 550.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 550.0))),
                 ..Default::default()
             },
             |ctx| {

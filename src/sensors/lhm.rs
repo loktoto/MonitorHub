@@ -31,11 +31,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
         return None;
     }
     let mut rows = BTreeMap::new();
-    let mut pending: Vec<(String, Node)> = root
-        .children
-        .into_iter()
-        .map(|n| (String::new(), n))
-        .collect();
+    let mut pending: Vec<(String, Node)> = root.children.into_iter().map(|n| (String::new(), n)).collect();
     while let Some((parent_device, node)) = pending.pop() {
         let next_device = if !node.children.is_empty()
             && !matches!(
@@ -72,30 +68,18 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
         if index.parse::<u32>().is_err() {
             continue;
         }
-        let unit = if path.ends_with("/temperature")
-            && (node.sensor_type.is_empty() || node.sensor_type == "Temperature")
-        {
+        let unit = if path.ends_with("/temperature") && (node.sensor_type.is_empty() || node.sensor_type == "Temperature") {
             Unit::Celsius
-        } else if path.ends_with("/fan")
-            && (node.sensor_type.is_empty() || node.sensor_type == "Fan")
-        {
+        } else if path.ends_with("/fan") && (node.sensor_type.is_empty() || node.sensor_type == "Fan") {
             Unit::Rpm
-        } else if path.ends_with("/voltage")
-            && (node.sensor_type.is_empty() || node.sensor_type == "Voltage")
-        {
+        } else if path.ends_with("/voltage") && (node.sensor_type.is_empty() || node.sensor_type == "Voltage") {
             Unit::Volts
-        } else if path.ends_with("/power")
-            && (node.sensor_type.is_empty() || node.sensor_type == "Power")
-        {
+        } else if path.ends_with("/power") && (node.sensor_type.is_empty() || node.sensor_type == "Power") {
             Unit::Watts
-        } else if path.ends_with("/clock")
-            && (node.sensor_type.is_empty() || node.sensor_type == "Clock")
-        {
+        } else if path.ends_with("/clock") && (node.sensor_type.is_empty() || node.sensor_type == "Clock") {
             Unit::Mhz
         } else if (path.ends_with("/load") || path.ends_with("/control"))
-            && (node.sensor_type.is_empty()
-                || node.sensor_type == "Load"
-                || node.sensor_type == "Control")
+            && (node.sensor_type.is_empty() || node.sensor_type == "Load" || node.sensor_type == "Control")
         {
             Unit::Percent
         } else {
@@ -104,13 +88,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
         if node.text.to_ascii_lowercase().contains("distance to tjmax") {
             continue;
         }
-        let label: String = node
-            .text
-            .trim()
-            .chars()
-            .filter(|ch| !ch.is_control())
-            .take(120)
-            .collect();
+        let label: String = node.text.trim().chars().filter(|ch| !ch.is_control()).take(120).collect();
         if label.is_empty() {
             continue;
         }
@@ -118,24 +96,9 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
             .raw_value
             .as_f64()
             .map(|v| v as f32)
-            .or_else(|| {
-                node.raw_value
-                    .as_str()
-                    .and_then(|value| parse_unit(value, unit, true))
-            })
+            .or_else(|| node.raw_value.as_str().and_then(|value| parse_unit(value, unit, true)))
             .or_else(|| parse_unit(&node.value, unit, false))
-            .filter(|v| {
-                v.is_finite()
-                    && match unit {
-                        Unit::Celsius => (-20.0..=150.0).contains(v),
-                        Unit::Rpm => (0.0..=20_000.0).contains(v),
-                        Unit::Volts => (0.0..=25.0).contains(v),
-                        Unit::Watts => (0.0..=2_000.0).contains(v),
-                        Unit::Mhz => (0.0..=12_000.0).contains(v),
-                        Unit::Percent => (0.0..=100.0).contains(v),
-                        Unit::Flag => (0.0..=1.0).contains(v),
-                    }
-            });
+            .filter(|v| crate::sensors::unit_plausible(unit, *v));
         let key = format!("feed:{id}");
         let domain = classify_domain(&parent_device, &label, id);
         let sensor = Sensor {
@@ -145,17 +108,11 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
             label,
             source: SOURCE,
             domain,
-            device: if parent_device.is_empty() {
-                domain.label().to_owned()
-            } else {
-                parent_device
-            },
+            device: if parent_device.is_empty() { domain.label().to_owned() } else { parent_device },
             value,
             unit,
         };
-        rows.entry(key)
-            .and_modify(|slot| *slot = None)
-            .or_insert(Some(sensor));
+        rows.entry(key).and_modify(|slot| *slot = None).or_insert(Some(sensor));
     }
     let mut rows: Vec<_> = rows.into_values().flatten().collect();
     rows.sort_by(|a, b| channel_order(&a.key).cmp(&channel_order(&b.key)));
@@ -201,9 +158,7 @@ fn parse_suffix(text: &str, suffix: &str, plain: bool) -> Option<f32> {
 }
 
 fn channel_order(key: &str) -> (&str, u32) {
-    key.rsplit_once('/').map_or((key, 0), |(device, channel)| {
-        (device, channel.parse().unwrap_or(u32::MAX))
-    })
+    key.rsplit_once('/').map_or((key, 0), |(device, channel)| (device, channel.parse().unwrap_or(u32::MAX)))
 }
 
 pub(crate) fn is_cpu_core_channel(id: &str, label: &str) -> bool {
@@ -219,11 +174,7 @@ pub(crate) fn is_cpu_core_channel(id: &str, label: &str) -> bool {
     label == "Core"
         || ["Core #", "P-Core #", "E-Core #", "Core "]
             .iter()
-            .any(|prefix| {
-                label
-                    .strip_prefix(prefix)
-                    .is_some_and(|tail| tail.parse::<u32>().is_ok())
-            })
+            .any(|prefix| label.strip_prefix(prefix).is_some_and(|tail| tail.parse::<u32>().is_ok()))
 }
 
 #[cfg(target_os = "windows")]
@@ -235,10 +186,7 @@ pub(crate) struct Feed {
 #[cfg(target_os = "windows")]
 impl Feed {
     pub(crate) fn new() -> Self {
-        Self {
-            last_port: 0,
-            retry_at: std::time::Instant::now(),
-        }
+        Self { last_port: 0, retry_at: std::time::Instant::now() }
     }
 
     pub(crate) fn sample(&mut self, port: u16) -> (super::ExternalThermals, Vec<Sensor>) {
@@ -269,9 +217,7 @@ impl Feed {
         let mut stream = TcpStream::connect_timeout(&addr, timeout).ok()?;
         let _ = stream.set_read_timeout(Some(timeout));
         let _ = stream.set_write_timeout(Some(timeout));
-        let req = format!(
-            "GET /data.json HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nAccept: application/json\r\n\r\n"
-        );
+        let req = format!("GET /data.json HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nAccept: application/json\r\n\r\n");
         stream.write_all(req.as_bytes()).ok()?;
 
         let mut raw = Vec::new();
@@ -317,11 +263,7 @@ fn extract_http_200_body(raw: &[u8]) -> Option<Vec<u8>> {
     let mut rest = body;
     loop {
         let crlf = rest.windows(2).position(|w| w == b"\r\n")?;
-        let size_str = std::str::from_utf8(&rest[..crlf])
-            .ok()?
-            .split(';')
-            .next()?
-            .trim();
+        let size_str = std::str::from_utf8(&rest[..crlf]).ok()?.split(';').next()?.trim();
         let size = usize::from_str_radix(size_str, 16).ok()?;
         rest = &rest[crlf + 2..];
         if size == 0 {
@@ -358,33 +300,20 @@ mod tests {
     fn extracts_plain_and_chunked_http_200_bodies() {
         let plain = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
         let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n";
-        assert_eq!(
-            extract_http_200_body(plain).as_deref(),
-            Some(b"{}".as_slice())
-        );
-        assert_eq!(
-            extract_http_200_body(chunked).as_deref(),
-            Some(b"{}".as_slice())
-        );
+        assert_eq!(extract_http_200_body(plain).as_deref(), Some(b"{}".as_slice()));
+        assert_eq!(extract_http_200_body(chunked).as_deref(), Some(b"{}".as_slice()));
     }
 
     #[test]
     fn ignores_non_successful_local_feed_response() {
-        assert_eq!(
-            extract_http_200_body(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"),
-            None
-        );
+        assert_eq!(extract_http_200_body(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"), None);
     }
 
     #[test]
     fn decodes_distinct_cores_domains_and_preserves_unavailable_values() {
         let rows = decode(EXAMPLE.as_bytes()).unwrap();
         assert_eq!(rows.len(), 9);
-        let core_values: Vec<_> = rows
-            .iter()
-            .filter(|row| row.cpu_core)
-            .map(|row| row.value)
-            .collect();
+        let core_values: Vec<_> = rows.iter().filter(|row| row.cpu_core).map(|row| row.value).collect();
         assert_eq!(core_values, [None, Some(53.25), Some(50.5), Some(59.0)]);
         assert!(rows.iter().all(|row| row.source == "Local Feed"));
         assert!(rows.iter().all(|row| !row.key.contains("lhm")));
@@ -394,9 +323,7 @@ mod tests {
         let pwr = rows.iter().find(|r| r.unit == Unit::Watts).unwrap();
         assert_eq!(pwr.domain, HardwareDomain::Cpu);
         assert_eq!(pwr.value, Some(65.2));
-        assert!(rows.iter().any(|row| row.unit == Unit::Rpm
-            && row.value == Some(900.0)
-            && row.domain == HardwareDomain::Motherboard));
+        assert!(rows.iter().any(|row| row.unit == Unit::Rpm && row.value == Some(900.0) && row.domain == HardwareDomain::Motherboard));
     }
 
     #[test]
@@ -421,14 +348,8 @@ mod tests {
         assert_eq!(parse_celsius("42,5", false), None);
         assert_eq!(parse_celsius("-", true), None);
         assert!(is_cpu_core_channel("/intelcpu/0/temperature/0", "CPU Core"));
-        assert!(is_cpu_core_channel(
-            "/amdcpu/0/temperature/2",
-            "Core (Tctl/Tdie)"
-        ));
-        assert!(is_cpu_core_channel(
-            "/amdcpu/0/temperature/3",
-            "CCD1 (Tdie)"
-        ));
+        assert!(is_cpu_core_channel("/amdcpu/0/temperature/2", "Core (Tctl/Tdie)"));
+        assert!(is_cpu_core_channel("/amdcpu/0/temperature/3", "CCD1 (Tdie)"));
     }
 
     #[cfg(target_os = "windows")]
@@ -444,9 +365,7 @@ mod tests {
             let server = std::thread::spawn(move || {
                 let (mut client, peer) = listener.accept().unwrap();
                 assert!(peer.ip().is_loopback());
-                client
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
+                client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                 let mut request = Vec::new();
                 while !request.ends_with(b"\r\n\r\n") && request.len() < 2048 {
                     let mut byte = [0];
@@ -457,12 +376,7 @@ mod tests {
                 if redirect {
                     client.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\n\r\n").unwrap();
                 } else {
-                    write!(
-                        client,
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
-                        EXAMPLE.len()
-                    )
-                    .unwrap();
+                    write!(client, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", EXAMPLE.len()).unwrap();
                     client.write_all(EXAMPLE.as_bytes()).unwrap();
                 }
             });
@@ -470,11 +384,7 @@ mod tests {
             server.join().unwrap();
             assert_eq!(
                 status,
-                if redirect {
-                    super::super::ExternalThermals::Unavailable
-                } else {
-                    super::super::ExternalThermals::Connected
-                }
+                if redirect { super::super::ExternalThermals::Unavailable } else { super::super::ExternalThermals::Connected }
             );
             assert_eq!(readings.len(), if redirect { 0 } else { 9 });
         }

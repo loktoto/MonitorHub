@@ -4,9 +4,7 @@ mod host;
 mod ui;
 
 use crate::ui::{
-    shell::{
-        expanded_window_size, floating_hud, COMPACT_SIZE, MIN_WINDOW_SIZE, SECONDARY_NAV_MIN_WIDTH,
-    },
+    shell::{expanded_window_size, floating_hud, COMPACT_SIZE, MIN_WINDOW_SIZE, SECONDARY_NAV_MIN_WIDTH},
     theme::*,
     widgets::*,
     Page,
@@ -23,8 +21,8 @@ use monitor_hub::{
     smart::SmartReport,
     specs::{self, SystemSpecs},
     stress::{
-        CpuWorkload, DiskPattern, GpuIntensity, Kind, MemPattern, RunMode, State,
-        MAX_DISK_WRITE_CAP_MIB, MAX_TIMED_SECONDS, MAX_WORKERS,
+        CpuWorkload, DatasetSize, DiskPattern, GpuIntensity, Kind, MemPattern, RunMode, State, MAX_DISK_WRITE_CAP_MIB, MAX_TIMED_SECONDS,
+        MAX_WORKERS,
     },
     telemetry::{self, SamplingControl, Snapshot},
 };
@@ -42,11 +40,8 @@ enum CliAction {
     GpuWorker,
     Version,
     Help,
-    ExportSystem {
-        path: std::path::PathBuf,
-        format: Format,
-        redact: bool,
-    },
+    LatencyBench { json: bool },
+    ExportSystem { path: std::path::PathBuf, format: Format, redact: bool },
 }
 
 fn parse_cli_args(args: &[std::ffi::OsString]) -> Result<CliAction, String> {
@@ -60,6 +55,7 @@ fn parse_cli_args(args: &[std::ffi::OsString]) -> Result<CliAction, String> {
     let mut format = Format::Text;
     let mut format_explicit = false;
     let mut redact = true;
+    let mut latency_bench = false;
     let mut i = 0usize;
     while i < args.len() {
         let arg = args[i].to_string_lossy();
@@ -82,28 +78,21 @@ fn parse_cli_args(args: &[std::ffi::OsString]) -> Result<CliAction, String> {
                 format_explicit = true;
             }
             "--no-redact" => redact = false,
+            "--latency-bench" => latency_bench = true,
             other => {
-                return Err(format!(
-                    "Unknown option '{other}'. Run with --help to see supported CLI flags."
-                ));
+                return Err(format!("Unknown option '{other}'. Run with --help to see supported CLI flags."));
             }
         }
         i += 1;
     }
+    if latency_bench {
+        return Ok(CliAction::LatencyBench { json: format_explicit && format == Format::Json });
+    }
     if let Some(path) = export_path {
-        if !format_explicit
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
-        {
+        if !format_explicit && path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("json")) {
             format = Format::Json;
         }
-        return Ok(CliAction::ExportSystem {
-            path,
-            format,
-            redact,
-        });
+        return Ok(CliAction::ExportSystem { path, format, redact });
     }
     Ok(CliAction::Gui)
 }
@@ -128,13 +117,7 @@ fn run_headless_export(path: &std::path::Path, format: Format, redact: bool) -> 
     let stop = Arc::new(AtomicBool::new(false));
     let reset = Arc::new(AtomicBool::new(false));
     let interval = Arc::new(AtomicU64::new(500));
-    let worker = telemetry::spawn(
-        Arc::clone(&snapshot_slot),
-        Arc::clone(&stop),
-        reset,
-        interval,
-        Arc::new(AtomicBool::new(false)),
-    );
+    let worker = telemetry::spawn(Arc::clone(&snapshot_slot), Arc::clone(&stop), reset, interval, Arc::new(AtomicBool::new(false)));
     let specs_data = specs::collect();
     let deadline = Instant::now() + Duration::from_secs(12);
     while Instant::now() < deadline {
@@ -145,10 +128,7 @@ fn run_headless_export(path: &std::path::Path, format: Format, redact: bool) -> 
     }
     stop.store(true, Ordering::Relaxed);
     let _ = worker.join();
-    let snapshot = snapshot_slot
-        .lock()
-        .map(|s| Arc::clone(&s))
-        .unwrap_or_default();
+    let snapshot = snapshot_slot.lock().map(|s| Arc::clone(&s)).unwrap_or_default();
     monitor_hub::system_report::export(path, &specs_data, &snapshot, format, redact)?;
     println!("Saved system hardware audit report to {}", path.display());
     Ok(())
@@ -160,12 +140,7 @@ fn main() -> Result<(), String> {
         Ok(CliAction::GpuWorker) => return monitor_hub::stress::run_gpu_worker(),
         Ok(CliAction::Version) => {
             attach_parent_console();
-            println!(
-                "Monitor Hub {} ({}-{})",
-                env!("CARGO_PKG_VERSION"),
-                std::env::consts::OS,
-                std::env::consts::ARCH
-            );
+            println!("Monitor Hub {} ({}-{})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
             return Ok(());
         }
         Ok(CliAction::Help) => {
@@ -175,6 +150,7 @@ fn main() -> Result<(), String> {
                  Usage:\n  \
                  monitor-hub                                  Launch desktop GUI\n  \
                  monitor-hub --export-system <path> [flags]   Headless hardware & live sensor audit\n  \
+                 monitor-hub --latency-bench [--json]         Memory latency & bandwidth benchmark\n  \
                  monitor-hub --version                        Print version and platform\n  \
                  monitor-hub --help                           Show this help message\n\n\
                  Export flags:\n  \
@@ -186,11 +162,21 @@ fn main() -> Result<(), String> {
             );
             return Ok(());
         }
-        Ok(CliAction::ExportSystem {
-            path,
-            format,
-            redact,
-        }) => {
+        Ok(CliAction::LatencyBench { json }) => {
+            attach_parent_console();
+            let samples = monitor_hub::latency::measure();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&samples).unwrap_or_else(|_| "[]".into()));
+            } else {
+                println!("Memory latency & bandwidth (best of reps):");
+                println!("{:<10} {:>14} {:>18}", "Working set", "Latency/access", "Read bandwidth");
+                for sample in &samples {
+                    println!("{:<10} {:>10.1} ns {:>13.0} MiB/s", sample.label, sample.latency_ns, sample.bandwidth_mib_s);
+                }
+            }
+            return Ok(());
+        }
+        Ok(CliAction::ExportSystem { path, format, redact }) => {
             attach_parent_console();
             return run_headless_export(&path, format, redact);
         }
@@ -207,11 +193,7 @@ fn main() -> Result<(), String> {
         }
     }
     let compact = env_bool("HH_COMPACT").unwrap_or(settings.compact_mode);
-    let initial_size = if compact {
-        COMPACT_SIZE
-    } else {
-        expanded_window_size([settings.window_width, settings.window_height], None)
-    };
+    let initial_size = if compact { COMPACT_SIZE } else { expanded_window_size([settings.window_width, settings.window_height], None) };
     let icon = app_icon();
     let cfg = host::WindowConfig {
         title: "Monitor Hub".into(),
@@ -220,23 +202,17 @@ fn main() -> Result<(), String> {
         icon_rgba: icon.rgba,
         icon_width: icon.width,
         icon_height: icon.height,
-        clear_color: [
-            f32::from(BG.r()) / 255.0,
-            f32::from(BG.g()) / 255.0,
-            f32::from(BG.b()) / 255.0,
-        ],
+        clear_color: [f32::from(BG.r()) / 255.0, f32::from(BG.g()) / 255.0, f32::from(BG.b()) / 255.0],
     };
     host::run(cfg, move |ctx| App::new(ctx, settings, compact))
 }
 
 fn env_bool(name: &str) -> Option<bool> {
-    std::env::var(name)
-        .ok()
-        .and_then(|raw| match raw.trim().to_ascii_lowercase().as_str() {
-            "1" | "true" | "yes" | "on" => Some(true),
-            "0" | "false" | "no" | "off" => Some(false),
-            _ => None,
-        })
+    std::env::var(name).ok().and_then(|raw| match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    })
 }
 
 /// Generate a 64x64 RGBA window/taskbar icon at startup: a mint
@@ -278,19 +254,9 @@ fn app_icon() -> egui::IconData {
     let bar_w = 9;
     for (i, height) in [18, 35, 25].into_iter().enumerate() {
         let x = 14 + i as u32 * 13;
-        put(
-            x,
-            bottom - height,
-            bar_w,
-            height,
-            (ACTION_INK.r(), ACTION_INK.g(), ACTION_INK.b()),
-        );
+        put(x, bottom - height, bar_w, height, (ACTION_INK.r(), ACTION_INK.g(), ACTION_INK.b()));
     }
-    egui::IconData {
-        rgba,
-        width: N,
-        height: N,
-    }
+    egui::IconData { rgba, width: N, height: N }
 }
 
 #[derive(Default)]
@@ -318,11 +284,7 @@ fn non_empty(value: &str, fallback: &str) -> String {
 }
 
 fn parse_run_mode(raw: &str) -> RunMode {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "continuous" => RunMode::Continuous,
-        "passes" => RunMode::Passes,
-        _ => RunMode::Timed,
-    }
+    RunMode::from_str_lossy(raw)
 }
 
 fn run_mode_key(mode: RunMode) -> &'static str {
@@ -381,6 +343,9 @@ pub(crate) struct App {
     pub stress_passes: u64,
     pub workers: usize,
     pub cpu_workload: CpuWorkload,
+    pub dataset: DatasetSize,
+    pub stop_on_error: bool,
+    pub delay_start_secs: u64,
     pub mib: usize,
     pub disk_write_limit_mib: u64,
     pub disk_benchmark: Option<monitor_hub::diskbench::Run>,
@@ -468,8 +433,7 @@ impl App {
             // A short delay keeps the wake within a frame and avoids egui's
             // extra settling repaint for immediate requests.
             move || {
-                telemetry_ctx
-                    .request_repaint_after_for(Duration::from_millis(8), egui::ViewportId::ROOT);
+                telemetry_ctx.request_repaint_after_for(Duration::from_millis(8), egui::ViewportId::ROOT);
             },
         );
 
@@ -507,10 +471,7 @@ impl App {
             page: start_page,
             locale: settings.locale,
             compact_mode,
-            expanded_size: expanded_window_size(
-                [settings.window_width, settings.window_height],
-                None,
-            ),
+            expanded_size: expanded_window_size([settings.window_width, settings.window_height], None),
             sidebar_open: true,
             pro_density: settings.pro_density,
             temp_unit: settings.temp_unit,
@@ -535,11 +496,7 @@ impl App {
             sampling_control: Arc::new(SamplingControl::default()),
             libre_monitor_enabled: settings.libre_monitor_enabled,
             hwinfo_gadget_enabled: settings.hwinfo_gadget_enabled,
-            libre_monitor_port: if settings.libre_monitor_port == 0 {
-                8085
-            } else {
-                settings.libre_monitor_port
-            },
+            libre_monitor_port: if settings.libre_monitor_port == 0 { 8085 } else { settings.libre_monitor_port },
             stop: Arc::new(AtomicBool::new(false)),
             stats_reset: Arc::new(AtomicBool::new(false)),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -557,10 +514,11 @@ impl App {
             stress_passes: settings.stress_passes.clamp(1, 10_000),
             workers: settings.workers.clamp(1, MAX_WORKERS),
             cpu_workload: CpuWorkload::Blend,
+            dataset: DatasetSize::Medium,
+            stop_on_error: true,
+            delay_start_secs: 0,
             mib: settings.mib.clamp(1, 16_384),
-            disk_write_limit_mib: settings
-                .disk_write_limit_mib
-                .clamp(settings.mib.clamp(1, 16_384) as u64, MAX_DISK_WRITE_CAP_MIB),
+            disk_write_limit_mib: settings.disk_write_limit_mib.clamp(settings.mib.clamp(1, 16_384) as u64, MAX_DISK_WRITE_CAP_MIB),
             directory: if settings.directory.trim().is_empty() {
                 std::env::temp_dir().to_string_lossy().into_owned()
             } else {
@@ -613,11 +571,7 @@ impl App {
             frame_message: String::new(),
             frame_update: None,
             alert: alerts::Monitor::default(),
-            alert_celsius: if settings.alert_celsius.is_finite() {
-                settings.alert_celsius.clamp(30.0, 125.0)
-            } else {
-                85.0
-            },
+            alert_celsius: if settings.alert_celsius.is_finite() { settings.alert_celsius.clamp(30.0, 125.0) } else { 85.0 },
             alert_sensor_key: settings.alert_sensor_key,
             alert_hold_secs: settings.alert_hold_secs.clamp(1, 120),
             alert_severity: Severity::Warning,
@@ -635,20 +589,11 @@ impl App {
     }
 
     pub(crate) fn history_gap(&self) -> Duration {
-        Duration::from_millis(
-            self.poll_ms
-                .load(Ordering::Relaxed)
-                .saturating_mul(2)
-                .max(500),
-        )
+        Duration::from_millis(self.poll_ms.load(Ordering::Relaxed).saturating_mul(2).max(500))
     }
 
     pub(crate) fn stale_secs(&self) -> f32 {
-        self.poll_ms
-            .load(Ordering::Relaxed)
-            .saturating_mul(2)
-            .max(1000) as f32
-            / 1000.0
+        self.poll_ms.load(Ordering::Relaxed).saturating_mul(2).max(1000) as f32 / 1000.0
     }
 
     fn persist_settings(&mut self) {
@@ -705,18 +650,14 @@ impl App {
             || self.message.starts_with("Stopping CSV recording")
             || (!running && self.message.starts_with("Finishing the recording"))
         {
-            self.message = format!(
-                "Stopped CSV recording · {} batches written · {} dropped",
-                status.batches, status.dropped
-            );
+            self.message = format!("Stopped CSV recording · {} batches written · {} dropped", status.batches, status.dropped);
         }
     }
 
     fn render(&mut self, ctx: &egui::Context) {
         set_temp_unit(ctx, self.temp_unit);
         if self.dark_titlebar_ticks == 0 {
-            let (window, monitor) =
-                ctx.input(|i| (i.viewport().inner_rect, i.viewport().monitor_size));
+            let (window, monitor) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().monitor_size));
             if let (Some(window), Some(monitor)) = (window, monitor) {
                 let current: [f32; 2] = window.size().into();
                 let size = expanded_window_size(current, Some(monitor));
@@ -739,10 +680,7 @@ impl App {
             if let Some(rect) = ctx.input(|i| i.viewport().inner_rect) {
                 if rect.width() >= SECONDARY_NAV_MIN_WIDTH
                     && rect.height() >= MIN_WINDOW_SIZE[1]
-                    && !ctx.input(|i| {
-                        i.viewport().maximized.unwrap_or(false)
-                            || i.viewport().fullscreen.unwrap_or(false)
-                    })
+                    && !ctx.input(|i| i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false))
                 {
                     self.expanded_size = [rect.width(), rect.height()];
                 }
@@ -754,20 +692,11 @@ impl App {
             ctx.request_repaint();
         }
 
-        let (running, run_started) = self
-            .state
-            .lock()
-            .map(|s| (s.running, s.started))
-            .unwrap_or_default();
-        if !running
-            && (self.message.starts_with("Stopping after") || self.message == "Test started")
-        {
+        let (running, run_started) = self.state.lock().map(|s| (s.running, s.started)).unwrap_or_default();
+        if !running && (self.message.starts_with("Stopping after") || self.message == "Test started") {
             if let Ok(state) = self.state.lock() {
                 if let Some(result) = state.results.last() {
-                    self.message = format!(
-                        "Test {}. See Reports for details.",
-                        result.status.to_string().to_lowercase()
-                    );
+                    self.message = format!("Test {}. See Reports for details.", result.status.to_string().to_lowercase());
                 }
             }
         }
@@ -790,24 +719,14 @@ impl App {
             }
             if !notices.is_empty() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                self.message = format!(
-                    "{}. Close again when it has stopped.",
-                    notices.join(" and ")
-                );
+                self.message = format!("{}. Close again when it has stopped.", notices.join(" and "));
             }
         }
 
-        let snapshot = self
-            .snapshot
-            .lock()
-            .map(|guard| Arc::clone(&guard))
-            .unwrap_or_default();
+        let snapshot = self.snapshot.lock().map(|guard| Arc::clone(&guard)).unwrap_or_default();
         let now = Instant::now();
         let fresh_for = Duration::from_secs_f32(self.stale_secs());
-        let fresh_until = snapshot
-            .updated_at
-            .map(|at| at + fresh_for)
-            .filter(|deadline| *deadline > now);
+        let fresh_until = snapshot.updated_at.map(|at| at + fresh_for).filter(|deadline| *deadline > now);
         let hottest = fresh_until
             .is_some()
             .then(|| {
@@ -815,33 +734,18 @@ impl App {
                     .temperatures
                     .iter()
                     .filter_map(|t| t.celsius.filter(|v| v.is_finite()))
-                    .fold(None::<f32>, |peak, value| {
-                        Some(peak.map_or(value, |previous: f32| previous.max(value)))
-                    })
+                    .fold(None::<f32>, |peak, value| Some(peak.map_or(value, |previous: f32| previous.max(value))))
             })
             .flatten();
 
-        if running
-            && fresh_until.is_some()
-            && snapshot
-                .updated_at
-                .zip(run_started)
-                .is_some_and(|(sample_at, started)| sample_at >= started)
+        if running && fresh_until.is_some() && snapshot.updated_at.zip(run_started).is_some_and(|(sample_at, started)| sample_at >= started)
         {
             if let Some(value) = hottest {
                 self.run_peak_c = Some(self.run_peak_c.map_or(value, |peak| peak.max(value)));
             }
             if let Some((sample_at, rule)) = snapshot.updated_at.zip(self.run_thermal_rule) {
-                if !self.cancel.load(Ordering::Relaxed)
-                    && self
-                        .thermal_stop
-                        .observe(sample_at, hottest, rule, fresh_for)
-                {
-                    let reason = format!(
-                        "Thermal stop: readings stayed at or above {:.0} °C for {} s.",
-                        rule.celsius,
-                        rule.hold.as_secs()
-                    );
+                if !self.cancel.load(Ordering::Relaxed) && self.thermal_stop.observe(sample_at, hottest, rule, fresh_for) {
+                    let reason = format!("Thermal stop: readings stayed at or above {:.0} °C for {} s.", rule.celsius, rule.hold.as_secs());
                     if let Ok(mut state) = self.state.lock() {
                         state.request_thermal_stop(&self.cancel, reason.clone());
                     }
@@ -850,29 +754,17 @@ impl App {
             }
         }
 
-        let rule = Threshold {
-            celsius: self.alert_celsius,
-            hold: Duration::from_secs(self.alert_hold_secs),
-            severity: self.alert_severity,
-        };
+        let rule =
+            Threshold { celsius: self.alert_celsius, hold: Duration::from_secs(self.alert_hold_secs), severity: self.alert_severity };
         let advisory_temperature = snapshot.advisory_temperature(&self.alert_sensor_key, hottest);
-        if self.alert.observe(
-            snapshot.updated_at.filter(|_| fresh_until.is_some()),
-            advisory_temperature,
-            rule,
-            fresh_for,
-        ) {
+        if self.alert.observe(snapshot.updated_at.filter(|_| fresh_until.is_some()), advisory_temperature, rule, fresh_for) {
             let source = snapshot
                 .temperatures
                 .iter()
                 .find(|sensor| sensor.key == self.alert_sensor_key)
                 .map_or("Hottest sensor", |sensor| sensor.label.as_str());
-            self.message = format!(
-                "{} · {source} stayed at or above {:.0} °C for {} s.",
-                rule.severity.label(),
-                rule.celsius,
-                self.alert_hold_secs
-            );
+            self.message =
+                format!("{} · {source} stayed at or above {:.0} °C for {} s.", rule.severity.label(), rule.celsius, self.alert_hold_secs);
         }
         if let Some(stale_at) = fresh_until {
             // Wake once to show STALE if sampling stalls.
@@ -888,12 +780,9 @@ impl App {
         // A modifier can be released before this frame processes the keypress.
         let shortcut_modifiers = |input: &egui::InputState, shortcut| {
             input.events.iter().find_map(|event| match event {
-                egui::Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } if *key == shortcut && (modifiers.command || modifiers.ctrl) => Some(*modifiers),
+                egui::Event::Key { key, pressed: true, modifiers, .. } if *key == shortcut && (modifiers.command || modifiers.ctrl) => {
+                    Some(*modifiers)
+                }
                 _ => None,
             })
         };
@@ -946,9 +835,7 @@ impl App {
             };
         }
         if !self.show_palette {
-            let help_key = ctx.input(|i| {
-                i.key_pressed(egui::Key::F1) || (!typing && i.key_pressed(egui::Key::Questionmark))
-            });
+            let help_key = ctx.input(|i| i.key_pressed(egui::Key::F1) || (!typing && i.key_pressed(egui::Key::Questionmark)));
             if help_key {
                 self.show_help = !self.show_help;
             }
@@ -971,11 +858,7 @@ impl App {
         }
 
         if snapshot.ready && !self.gpu_initialized {
-            self.gpu_index = snapshot
-                .adapters
-                .iter()
-                .position(|a| !a.software)
-                .unwrap_or(0);
+            self.gpu_index = snapshot.adapters.iter().position(|a| !a.software).unwrap_or(0);
             self.gpu_initialized = true;
         }
         self.history.record(&snapshot, Instant::now());
@@ -994,12 +877,7 @@ impl App {
         let pad_top = if narrow { 8 } else { 15 };
         let frame = egui::Frame {
             fill: BG,
-            inner_margin: egui::Margin {
-                left: pad_x,
-                right: pad_x,
-                top: pad_top,
-                bottom: 0,
-            },
+            inner_margin: egui::Margin { left: pad_x, right: pad_x, top: pad_top, bottom: 0 },
             ..Default::default()
         };
 
@@ -1016,37 +894,23 @@ impl App {
             }
             ui.horizontal(|ui| {
                 ui.heading(
-                    RichText::new(self.page.localized(locale).title)
-                        .size(if narrow { 19.5 } else { TYPE_TITLE })
-                        .strong()
-                        .color(TEXT),
+                    RichText::new(self.page.localized(locale).title).size(if narrow { 19.5 } else { TYPE_TITLE }).strong().color(TEXT),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let pages = self.page.workspace().pages();
                     if inline_nav && pages.len() == 2 {
-                        let other = if self.page == pages[0] {
-                            pages[1]
-                        } else {
-                            pages[0]
-                        };
+                        let other = if self.page == pages[0] { pages[1] } else { pages[0] };
                         if ghost_button(ui, other.localized(locale).nav_label).clicked() {
                             self.page = other;
                         }
                     }
                     if self.page == Page::Overview
                         && !inline_nav
-                        && ghost_button(
-                            ui,
-                            locale.text("Open Stress Lab", "開啟壓力測試", "打开压力测试"),
-                        )
-                        .clicked()
+                        && ghost_button(ui, locale.text("Open Stress Lab", "開啟壓力測試", "打开压力测试")).clicked()
                     {
                         self.page = Page::Tests;
                     }
-                    if matches!(
-                        self.page,
-                        Page::Details | Page::Motherboard | Page::Bluetooth
-                    ) {
+                    if matches!(self.page, Page::Details | Page::Motherboard | Page::Bluetooth) {
                         let ready = self.specs.lock().is_ok_and(|s| s.is_some());
                         let refreshed = self.specs_refreshed.load(Ordering::Relaxed);
                         let (label, color) = if !ready {
@@ -1063,11 +927,7 @@ impl App {
                 });
             });
             if !narrow {
-                ui.label(
-                    RichText::new(self.page.localized(locale).subtitle)
-                        .size(TYPE_SUBTITLE)
-                        .color(MUTED),
-                );
+                ui.label(RichText::new(self.page.localized(locale).subtitle).size(TYPE_SUBTITLE).color(MUTED));
             }
             ui.add_space(if narrow { 4.0 } else { 11.0 });
 
@@ -1076,33 +936,28 @@ impl App {
                 ui.add_space(8.0);
             }
 
-            let page_scroll = egui::ScrollArea::vertical()
-                .id_salt(self.page.label())
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.add_space(2.0);
-                    match self.page {
-                        Page::Overview => self.view_overview(ui, &snapshot),
-                        Page::Thermal => self.view_thermal(ui, &snapshot),
-                        Page::Cpu
-                        | Page::Gpu
-                        | Page::Memory
-                        | Page::Storage
-                        | Page::Motherboard
-                        | Page::Drivers
-                        | Page::Network
-                        | Page::Bluetooth => self.view_hardware_page(ui, &snapshot),
-                        Page::Details => self.view_details(ui, &snapshot),
-                        Page::Processes => self.view_processes(ui, &snapshot),
-                        Page::Frames => self.view_frames(ui),
-                        Page::Tests => self.view_stress_lab(ui, &snapshot, None),
-                        Page::Reports => self.view_reports(ui, &snapshot),
-                    }
-                    ui.add_space(22.0);
-                });
-            if page_scroll.state.offset.y + page_scroll.inner_rect.height() + 1.0
-                < page_scroll.content_size.y
-            {
+            let page_scroll = egui::ScrollArea::vertical().id_salt(self.page.label()).auto_shrink([false, false]).show(ui, |ui| {
+                ui.add_space(2.0);
+                match self.page {
+                    Page::Overview => self.view_overview(ui, &snapshot),
+                    Page::Thermal => self.view_thermal(ui, &snapshot),
+                    Page::Cpu
+                    | Page::Gpu
+                    | Page::Memory
+                    | Page::Storage
+                    | Page::Motherboard
+                    | Page::Drivers
+                    | Page::Network
+                    | Page::Bluetooth => self.view_hardware_page(ui, &snapshot),
+                    Page::Details => self.view_details(ui, &snapshot),
+                    Page::Processes => self.view_processes(ui, &snapshot),
+                    Page::Frames => self.view_frames(ui),
+                    Page::Tests => self.view_stress_lab(ui, &snapshot, None),
+                    Page::Reports => self.view_reports(ui, &snapshot),
+                }
+                ui.add_space(22.0);
+            });
+            if page_scroll.state.offset.y + page_scroll.inner_rect.height() + 1.0 < page_scroll.content_size.y {
                 scroll_fade(ui, page_scroll.inner_rect, BG);
             }
         });
@@ -1122,41 +977,19 @@ impl App {
                     .with_min_inner_size([252.0, 128.0])
                     .with_always_on_top(),
                 |ctx, class| {
-                    let hud_frame = egui::Frame::NONE
-                        .fill(PANEL)
-                        .inner_margin(egui::Margin::same(11));
+                    let hud_frame = egui::Frame::NONE.fill(PANEL).inner_margin(egui::Margin::same(11));
                     if class == egui::ViewportClass::Embedded {
                         egui::Window::new("Monitor Hub · HUD")
                             .open(&mut keep_open)
                             .frame(hud_frame)
-                            .show(ctx, |ui| {
-                                floating_hud(
-                                    ui,
-                                    &snapshot,
-                                    &self.history,
-                                    hud_gap,
-                                    &pinned,
-                                    monitor_stale,
-                                )
-                            });
+                            .show(ctx, |ui| floating_hud(ui, &snapshot, &self.history, hud_gap, &pinned, monitor_stale));
                     } else {
                         apply_dark_titlebar();
-                        egui::CentralPanel::default()
-                            .frame(hud_frame)
-                            .show(ctx, |ui| {
-                                egui::ScrollArea::vertical()
-                                    .auto_shrink([false, false])
-                                    .show(ui, |ui| {
-                                        floating_hud(
-                                            ui,
-                                            &snapshot,
-                                            &self.history,
-                                            hud_gap,
-                                            &pinned,
-                                            monitor_stale,
-                                        )
-                                    });
-                            });
+                        egui::CentralPanel::default().frame(hud_frame).show(ctx, |ui| {
+                            egui::ScrollArea::vertical()
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| floating_hud(ui, &snapshot, &self.history, hud_gap, &pinned, monitor_stale));
+                        });
                         if ctx.input(|input| input.viewport().close_requested()) {
                             keep_open = false;
                         }
@@ -1171,54 +1004,31 @@ impl App {
         self.text_focus_last_frame = ctx.wants_keyboard_input();
 
         // Switch collection on the frame that handles navigation.
-        self.process_wanted.store(
-            self.page == Page::Processes
-                || (self.show_palette && !self.palette_query.trim().is_empty()),
-            Ordering::Relaxed,
-        );
+        self.process_wanted
+            .store(self.page == Page::Processes || (self.show_palette && !self.palette_query.trim().is_empty()), Ordering::Relaxed);
         if self.last_page != self.page {
             ctx.request_repaint();
         }
 
         // Stress progress and the CSV writer can change between telemetry
         // batches. The idle dashboard wakes on input, animation or new data.
-        let recording = self
-            .recorder
-            .as_ref()
-            .is_some_and(|recorder| !recorder.status().closed);
+        let recording = self.recorder.as_ref().is_some_and(|recorder| !recorder.status().closed);
         let minimized = ctx.input(|input| input.viewport().minimized.unwrap_or(false));
         let paused = minimized && !running && !recording && !self.show_widget;
-        let port = if self.libre_monitor_enabled {
-            self.libre_monitor_port
-        } else {
-            0
-        };
+        let port = if self.libre_monitor_enabled { self.libre_monitor_port } else { 0 };
         let previous_pause = self.sampling_control.paused.swap(paused, Ordering::Relaxed);
         let previous_port = self.sampling_control.lhm_port.swap(port, Ordering::Relaxed);
-        let previous_hwinfo = self
-            .sampling_control
-            .hwinfo_gadget_enabled
-            .swap(self.hwinfo_gadget_enabled, Ordering::Relaxed);
-        if paused != previous_pause
-            || port != previous_port
-            || self.hwinfo_gadget_enabled != previous_hwinfo
-        {
+        let previous_hwinfo = self.sampling_control.hwinfo_gadget_enabled.swap(self.hwinfo_gadget_enabled, Ordering::Relaxed);
+        if paused != previous_pause || port != previous_port || self.hwinfo_gadget_enabled != previous_hwinfo {
             self.sampling_control.wake();
         }
-        let pending_recorder_notice = self
-            .recorder
-            .as_ref()
-            .is_some_and(|recorder| recorder.status().closed)
-            && !self.recorder_closed_noticed;
+        let pending_recorder_notice =
+            self.recorder.as_ref().is_some_and(|recorder| recorder.status().closed) && !self.recorder_closed_noticed;
         if pending_recorder_notice {
             ctx.request_repaint();
         } else if running || recording {
             let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
-            ctx.request_repaint_after(if focused {
-                Duration::from_millis(250)
-            } else {
-                Duration::from_secs(1)
-            });
+            ctx.request_repaint_after(if focused { Duration::from_millis(250) } else { Duration::from_secs(1) });
         }
     }
 }
@@ -1255,14 +1065,7 @@ mod tests {
             memory_total: 32 << 30,
             memory_used: 8 << 30,
             memory_available: 24 << 30,
-            processes: (0..500)
-                .map(|pid| Process {
-                    name: format!("process-{pid}"),
-                    pid,
-                    cpu_usage: 0.5,
-                    memory: 32 << 20,
-                })
-                .collect(),
+            processes: (0..500).map(|pid| Process { name: format!("process-{pid}"), pid, cpu_usage: 0.5, memory: 32 << 20 }).collect(),
             temperatures: (0..100)
                 .map(|n| Temperature {
                     key: format!("TEMP{n}"),
@@ -1272,11 +1075,7 @@ mod tests {
                     max: Some(48.0),
                     average: Some(42.0),
                     cpu_core: n < 64,
-                    domain: if n < 64 {
-                        telemetry::HardwareDomain::Cpu
-                    } else {
-                        telemetry::HardwareDomain::Motherboard
-                    },
+                    domain: if n < 64 { telemetry::HardwareDomain::Cpu } else { telemetry::HardwareDomain::Motherboard },
                     source: "fixture",
                     ..Default::default()
                 })
@@ -1285,11 +1084,7 @@ mod tests {
         });
         let inventory = Arc::new(SystemSpecs {
             drivers: (0..350)
-                .map(|n| specs::DriverSpec {
-                    name: format!("Driver {n}"),
-                    class_name: "Display".into(),
-                    ..Default::default()
-                })
+                .map(|n| specs::DriverSpec { name: format!("Driver {n}"), class_name: "Display".into(), ..Default::default() })
                 .collect(),
             memory: specs::MemoryProfile {
                 modules: (0..16)
@@ -1304,12 +1099,7 @@ mod tests {
             },
             ..SystemSpecs::default()
         });
-        for (width, height, compact) in [
-            (360.0, 440.0, true),
-            (416.0, 650.0, true),
-            (853.0, 416.0, false),
-            (1120.0, 720.0, false),
-        ] {
+        for (width, height, compact) in [(360.0, 440.0, true), (416.0, 650.0, true), (853.0, 416.0, false), (1120.0, 720.0, false)] {
             let ctx = egui::Context::default();
             install_theme(&ctx);
             set_reduce_motion(&ctx, true);
@@ -1321,22 +1111,13 @@ mod tests {
             for page in Page::ALL {
                 app.page = page;
                 let input = egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(width, height),
-                    )),
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
                     ..Default::default()
                 };
                 let output = ctx.run(input, |ctx| app.render(ctx));
+                assert!(!output.shapes.is_empty(), "{page:?} did not render at {width}×{height}");
                 assert!(
-                    !output.shapes.is_empty(),
-                    "{page:?} did not render at {width}×{height}"
-                );
-                assert!(
-                    output
-                        .shapes
-                        .iter()
-                        .all(|clipped| !has_duplicate_widget(&clipped.shape)),
+                    output.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)),
                     "{page:?} reused a widget ID at {width}×{height}"
                 );
             }
@@ -1373,16 +1154,8 @@ mod tests {
             cores: vec![10.0, 44.0],
             memory_used: 6 << 30,
             memory_total: 16 << 30,
-            disks: vec![telemetry::Disk {
-                total: 100 << 30,
-                available: 40 << 30,
-                ..Default::default()
-            }],
-            networks: vec![telemetry::Network {
-                received: 4096,
-                transmitted: 2048,
-                ..Default::default()
-            }],
+            disks: vec![telemetry::Disk { total: 100 << 30, available: 40 << 30, ..Default::default() }],
+            networks: vec![telemetry::Network { received: 4096, transmitted: 2048, ..Default::default() }],
             network_interval_seconds: Some(2.0),
             temperatures: vec![telemetry::Temperature {
                 key: "test-core-0".into(),
@@ -1404,10 +1177,7 @@ mod tests {
         });
         let output = ctx.run(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(400.0, 520.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 520.0))),
                 ..Default::default()
             },
             |ctx| app.render(ctx),
@@ -1416,31 +1186,15 @@ mod tests {
         for shape in &output.shapes {
             walk(&shape.shape, &mut rendered);
         }
-        for needle in [
-            "27%",
-            "6.0/16.0 GiB",
-            "GPU",
-            "60%",
-            "2 KiB/s RX",
-            "63 °C",
-            "1420 RPM",
-            "Core 0",
-        ] {
-            assert!(
-                rendered.iter().any(|text| text.contains(needle)),
-                "Missing {needle:?} from compact Overview (rendered: {rendered:?})"
-            );
+        for needle in ["27%", "6.0/16.0 GiB", "GPU", "60%", "2 KiB/s RX", "63 °C", "1420 RPM", "Core 0"] {
+            assert!(rendered.iter().any(|text| text.contains(needle)), "Missing {needle:?} from compact Overview (rendered: {rendered:?})");
         }
     }
 
     #[test]
     fn advisory_alert_tracks_the_selected_sensor_and_never_substitutes_a_hotter_one() {
         let snapshot = Snapshot {
-            temperatures: vec![telemetry::Temperature {
-                key: "core-0".into(),
-                celsius: Some(52.0),
-                ..Default::default()
-            }],
+            temperatures: vec![telemetry::Temperature { key: "core-0".into(), celsius: Some(52.0), ..Default::default() }],
             ..Default::default()
         };
         let hottest = Some(93.0);
@@ -1484,10 +1238,7 @@ mod tests {
         ] {
             let _ = ctx.run(
                 egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(400.0, 520.0),
-                    )),
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 520.0))),
                     events,
                     ..Default::default()
                 },
@@ -1504,15 +1255,11 @@ mod tests {
         fn text_center(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
             match shape {
                 egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| text_center(s, label)),
-                egui::Shape::Text(t) if t.galley.job.text == label => {
-                    Some(t.visual_bounding_rect().center())
-                }
+                egui::Shape::Text(t) if t.galley.job.text == label => Some(t.visual_bounding_rect().center()),
                 _ => None,
             }
         }
-        for (width, compact, destination) in
-            [(400.0, true, "Stress"), (1120.0, false, "Open Stress Lab")]
-        {
+        for (width, compact, destination) in [(400.0, true, "Stress"), (1120.0, false, "Open Stress Lab")] {
             let ctx = egui::Context::default();
             install_theme(&ctx);
             let mut app = App::from_settings(Settings::default(), compact);
@@ -1522,10 +1269,7 @@ mod tests {
             let mut frame = |events| {
                 ctx.run(
                     egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(width, 520.0),
-                        )),
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 520.0))),
                         events,
                         ..Default::default()
                     },
@@ -1534,27 +1278,15 @@ mod tests {
             };
             let _ = frame(vec![]);
             let output = frame(vec![]);
-            let pos = output
-                .shapes
-                .iter()
-                .find_map(|s| text_center(&s.shape, destination))
-                .unwrap();
+            let pos = output.shapes.iter().find_map(|s| text_center(&s.shape, destination)).unwrap();
             for pressed in [true, false] {
                 let _ = frame(vec![
                     egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
+                    egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE },
                 ]);
             }
             let output = frame(vec![]);
-            assert!(output
-                .shapes
-                .iter()
-                .any(|s| text_center(&s.shape, "Start stability check").is_some()));
+            assert!(output.shapes.iter().any(|s| text_center(&s.shape, "Start stability check").is_some()));
             assert_eq!(app.page, Page::Tests);
             assert!(!app.state.lock().unwrap().running);
         }
@@ -1567,42 +1299,21 @@ mod tests {
         let mut app = App::from_settings(Settings::default(), true);
         app.dark_titlebar_ticks = 3;
         app.show_widget = false;
-        for (minimized, running, expected_pause) in [
-            (false, false, false),
-            (true, false, true),
-            (true, true, false),
-            (false, false, false),
-        ] {
+        for (minimized, running, expected_pause) in [(false, false, false), (true, false, true), (true, true, false), (false, false, false)]
+        {
             app.state.lock().unwrap().running = running;
             let mut input = egui::RawInput::default();
-            input
-                .viewports
-                .get_mut(&egui::ViewportId::ROOT)
-                .unwrap()
-                .minimized = Some(minimized);
+            input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().minimized = Some(minimized);
             let _ = ctx.run(input, |ctx| app.render(ctx));
-            assert_eq!(
-                app.sampling_control.paused.load(Ordering::Relaxed),
-                expected_pause
-            );
+            assert_eq!(app.sampling_control.paused.load(Ordering::Relaxed), expected_pause);
         }
     }
 
     #[test]
     fn every_page_label_roundtrips_through_from_label() {
         for page in Page::ALL {
-            assert_eq!(
-                Page::from_label(page.label()),
-                Some(page),
-                "label {:?} did not round-trip",
-                page.label()
-            );
-            assert_eq!(
-                Page::from_label(page.nav_label()),
-                Some(page),
-                "nav_label {:?} did not round-trip",
-                page.nav_label()
-            );
+            assert_eq!(Page::from_label(page.label()), Some(page), "label {:?} did not round-trip", page.label());
+            assert_eq!(Page::from_label(page.nav_label()), Some(page), "nav_label {:?} did not round-trip", page.nav_label());
         }
         assert_eq!(Page::from_label("nonsense"), None);
     }
@@ -1645,10 +1356,7 @@ mod tests {
 
     #[test]
     fn cpu_captions_drop_vendor_noise() {
-        assert_eq!(
-            short_cpu_name("Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"),
-            "i7-8565U"
-        );
+        assert_eq!(short_cpu_name("Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"), "i7-8565U");
         assert_eq!(short_cpu_name("Apple M2 Pro"), "M2 Pro");
         assert_eq!(short_cpu_name("Unknown CPU"), "Unknown CPU");
     }
@@ -1685,9 +1393,7 @@ mod tests {
         fn text_center(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
             match shape {
                 egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| text_center(s, label)),
-                egui::Shape::Text(t) if t.galley.job.text == label => {
-                    Some(t.visual_bounding_rect().center())
-                }
+                egui::Shape::Text(t) if t.galley.job.text == label => Some(t.visual_bounding_rect().center()),
                 _ => None,
             }
         }
@@ -1700,10 +1406,7 @@ mod tests {
         let mut frame = |events| {
             ctx.run(
                 egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(416.0, 650.0),
-                    )),
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(416.0, 650.0))),
                     events,
                     ..Default::default()
                 },
@@ -1761,11 +1464,7 @@ mod tests {
                     max: Some(61.0),
                     average: Some(44.0),
                     cpu_core: n < 16,
-                    domain: if n < 16 {
-                        telemetry::HardwareDomain::Cpu
-                    } else {
-                        telemetry::HardwareDomain::Motherboard
-                    },
+                    domain: if n < 16 { telemetry::HardwareDomain::Cpu } else { telemetry::HardwareDomain::Motherboard },
                     source: "fixture",
                     ..Default::default()
                 })
@@ -1778,16 +1477,8 @@ mod tests {
                 rpm: Some(1_420.0),
                 ..Default::default()
             }],
-            disks: vec![Disk {
-                total: 512 << 30,
-                available: 231 << 30,
-                ..Default::default()
-            }],
-            networks: vec![Network {
-                received: 4096,
-                transmitted: 2048,
-                ..Default::default()
-            }],
+            disks: vec![Disk { total: 512 << 30, available: 231 << 30, ..Default::default() }],
+            networks: vec![Network { received: 4096, transmitted: 2048, ..Default::default() }],
             network_interval_seconds: Some(2.0),
             ..Default::default()
         })
@@ -1796,11 +1487,7 @@ mod tests {
     fn qa_specs() -> Arc<SystemSpecs> {
         Arc::new(SystemSpecs {
             drivers: (0..80)
-                .map(|n| specs::DriverSpec {
-                    name: format!("QA Driver {n}"),
-                    class_name: "Display".into(),
-                    ..Default::default()
-                })
+                .map(|n| specs::DriverSpec { name: format!("QA Driver {n}"), class_name: "Display".into(), ..Default::default() })
                 .collect(),
             memory: specs::MemoryProfile {
                 modules: (0..4)
@@ -1830,18 +1517,12 @@ mod tests {
             timestamp: 1_700_000_000,
             config: Config {
                 kind,
-                run_mode: RunMode::Timed,
                 seconds: 1,
                 target_passes: 1,
                 workers: 1,
                 cpu_workload: CpuWorkload::Blend,
                 mib: 64,
-                directory: std::env::temp_dir(),
-                gpu_adapter: None,
-                disk_write_limit_mib: 64,
-                mem_pattern: MemPattern::Alternating,
-                disk_pattern: DiskPattern::Constant,
-                gpu_intensity: GpuIntensity::Standard,
+                ..Config::default()
             },
             context: ReportContext {
                 cpu: "QA fixture CPU".into(),
@@ -1865,19 +1546,20 @@ mod tests {
         app
     }
 
-    fn qa_frame(
-        ctx: &egui::Context,
-        app: &mut App,
-        width: f32,
-        height: f32,
-        events: Vec<egui::Event>,
-    ) -> egui::FullOutput {
+    fn qa_ctx_app(compact: bool) -> (egui::Context, App) {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        set_reduce_motion(&ctx, true);
+        let app = qa_app(compact, &snapshot, &specs);
+        (ctx, app)
+    }
+
+    fn qa_frame(ctx: &egui::Context, app: &mut App, width: f32, height: f32, events: Vec<egui::Event>) -> egui::FullOutput {
         ctx.run(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(width, height),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
                 events,
                 ..Default::default()
             },
@@ -1889,10 +1571,7 @@ mod tests {
         fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Pos2)>) {
             match shape {
                 egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, out)),
-                egui::Shape::Text(text) => out.push((
-                    text.galley.job.text.clone(),
-                    text.visual_bounding_rect().center(),
-                )),
+                egui::Shape::Text(text) => out.push((text.galley.job.text.clone(), text.visual_bounding_rect().center())),
                 _ => {}
             }
         }
@@ -1903,13 +1582,7 @@ mod tests {
         labels
     }
 
-    fn qa_click_pos(
-        ctx: &egui::Context,
-        app: &mut App,
-        width: f32,
-        height: f32,
-        pos: egui::Pos2,
-    ) -> egui::FullOutput {
+    fn qa_click_pos(ctx: &egui::Context, app: &mut App, width: f32, height: f32, pos: egui::Pos2) -> egui::FullOutput {
         let mut last = qa_frame(ctx, app, width, height, vec![]);
         for pressed in [true, false] {
             last = qa_frame(
@@ -1919,47 +1592,30 @@ mod tests {
                 height,
                 vec![
                     egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
+                    egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE },
                 ],
             );
         }
         last
     }
 
-    fn qa_click_label(
-        ctx: &egui::Context,
-        app: &mut App,
-        width: f32,
-        height: f32,
-        label: &str,
-    ) -> Option<egui::FullOutput> {
+    fn qa_click_label(ctx: &egui::Context, app: &mut App, width: f32, height: f32, label: &str) -> Option<egui::FullOutput> {
         let output = qa_frame(ctx, app, width, height, vec![]);
         let pos = qa_labels(&output)
             .into_iter()
-            .find(|(text, pos)| {
-                text == label && pos.x >= 0.0 && pos.y >= 0.0 && pos.x <= width && pos.y <= height
-            })
+            .find(|(text, pos)| text == label && pos.x >= 0.0 && pos.y >= 0.0 && pos.x <= width && pos.y <= height)
             .map(|(_, pos)| pos)?;
         Some(qa_click_pos(ctx, app, width, height, pos))
     }
 
     #[test]
     fn thermals_selects_and_clears_additional_comparison_sensors() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         app.page = Page::Thermal;
         app.selected_temp_key = "QA0".into();
         app.compare_temp_keys = vec!["missing".into()];
         let now = Instant::now();
+        let snapshot = qa_snapshot();
         app.history.record(&snapshot, now);
         let (width, height) = (1120.0, 1100.0);
         assert!(qa_click_label(&ctx, &mut app, width, height, "+ Compare sensors").is_some());
@@ -1972,16 +1628,13 @@ mod tests {
 
     #[test]
     fn overview_copies_the_rig_summary() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        let mut app = qa_app(false, &snapshot, &specs);
-        let output = qa_click_label(&ctx, &mut app, 1120.0, 1000.0, "Copy Summary")
-            .expect("Overview summary control is visible");
-        assert!(output.platform_output.commands.iter().any(|command| {
-            matches!(command, egui::OutputCommand::CopyText(value) if value.contains("QA fixture CPU"))
-        }));
+        let (ctx, mut app) = qa_ctx_app(false);
+        let output = qa_click_label(&ctx, &mut app, 1120.0, 1000.0, "Copy Summary").expect("Overview summary control is visible");
+        assert!(output
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| { matches!(command, egui::OutputCommand::CopyText(value) if value.contains("QA fixture CPU")) }));
     }
 
     #[test]
@@ -1999,16 +1652,8 @@ mod tests {
             (2560.0, 1440.0, false),
         ];
         for rich in [true, false] {
-            let snap = if rich {
-                Arc::clone(&snapshot)
-            } else {
-                Arc::new(Snapshot::default())
-            };
-            let sp = if rich {
-                Arc::clone(&specs)
-            } else {
-                Arc::new(SystemSpecs::default())
-            };
+            let snap = if rich { Arc::clone(&snapshot) } else { Arc::new(Snapshot::default()) };
+            let sp = if rich { Arc::clone(&specs) } else { Arc::new(SystemSpecs::default()) };
             for (width, height, compact) in sizes {
                 let ctx = egui::Context::default();
                 install_theme(&ctx);
@@ -2017,15 +1662,9 @@ mod tests {
                 for page in Page::ALL {
                     app.page = page;
                     let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+                    assert!(!output.shapes.is_empty(), "{page:?} rendered nothing at {width}x{height} (rich={rich})");
                     assert!(
-                        !output.shapes.is_empty(),
-                        "{page:?} rendered nothing at {width}x{height} (rich={rich})"
-                    );
-                    assert!(
-                        output
-                            .shapes
-                            .iter()
-                            .all(|clipped| !has_duplicate_widget(&clipped.shape)),
+                        output.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)),
                         "{page:?} reused a widget ID at {width}x{height} (rich={rich})"
                     );
                 }
@@ -2071,15 +1710,9 @@ mod tests {
                     let clicked = qa_click_label(&ctx, &mut app, width, height, label);
                     assert!(clicked.is_some(), "could not click {label:?} on {page:?}");
                     let after = qa_frame(&ctx, &mut app, width, height, vec![]);
+                    assert!(!after.shapes.is_empty(), "{page:?} went blank after clicking {label:?}");
                     assert!(
-                        !after.shapes.is_empty(),
-                        "{page:?} went blank after clicking {label:?}"
-                    );
-                    assert!(
-                        after
-                            .shapes
-                            .iter()
-                            .all(|clipped| !has_duplicate_widget(&clipped.shape)),
+                        after.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)),
                         "{page:?} reused a widget ID after clicking {label:?}"
                     );
                     app.page = page;
@@ -2091,12 +1724,7 @@ mod tests {
 
     #[test]
     fn expanded_sidebar_navigates_to_every_page() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 1000.0);
         for page in Page::ALL {
             let output = qa_frame(&ctx, &mut app, width, height, vec![]);
@@ -2115,12 +1743,7 @@ mod tests {
     fn stress_button_runs_to_completion_and_reports_export() {
         use monitor_hub::stress::Status;
 
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 720.0);
         app.page = Page::Tests;
         app.kind = Kind::Cpu;
@@ -2129,14 +1752,8 @@ mod tests {
         app.workers = 1;
         app.auto_stop_on_heat = false;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some(),
-            "Start control missing"
-        );
-        assert!(
-            app.state.lock().unwrap().running,
-            "clicking Start did not launch a check"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some(), "Start control missing");
+        assert!(app.state.lock().unwrap().running, "clicking Start did not launch a check");
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
@@ -2146,14 +1763,7 @@ mod tests {
                 break;
             }
         }
-        let result = app
-            .state
-            .lock()
-            .unwrap()
-            .results
-            .last()
-            .cloned()
-            .expect("stress check did not record a result");
+        let result = app.state.lock().unwrap().results.last().cloned().expect("stress check did not record a result");
         assert_eq!(result.kind, Kind::Cpu);
         assert_eq!(result.status, Status::Completed);
         assert_eq!(result.error_count, 0);
@@ -2164,40 +1774,27 @@ mod tests {
         let labels = qa_labels(&output);
         assert!(labels.iter().any(|(text, _)| text == "COMPLETED"));
 
-        let dir = std::env::temp_dir().join(format!(
-            "monitor-hub-qa-{}-{}",
-            std::process::id(),
-            Instant::now().elapsed().as_nanos()
-        ));
+        let dir = std::env::temp_dir().join(format!("monitor-hub-qa-{}-{}", std::process::id(), Instant::now().elapsed().as_nanos()));
         std::fs::create_dir_all(&dir).unwrap();
         let report = dir.join("qa-report.txt");
         app.report = report.to_string_lossy().into_owned();
         app.report_format = Format::Text;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Export Results").is_some(),
-            "Export Results control missing"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Export Results").is_some(), "Export Results control missing");
         assert!(report.exists(), "Export Results did not write a file");
         assert!(std::fs::metadata(&report).unwrap().len() > 0);
 
         let cert = dir.join("qa-certificate.txt");
         app.certificate_path = cert.to_string_lossy().into_owned();
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Save Run Summary").is_some(),
-            "Save Run Summary control missing"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Save Run Summary").is_some(), "Save Run Summary control missing");
         assert!(cert.exists(), "Save Run Summary did not write a file");
 
         let system_txt = dir.join("qa-system.txt");
         app.system_report_path = system_txt.to_string_lossy().into_owned();
         app.system_report_format = Format::Text;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Export System Report").is_some(),
-            "Export System Report control missing"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Export System Report").is_some(), "Export System Report control missing");
         assert!(system_txt.exists(), "system report was not written");
         assert!(std::fs::metadata(&system_txt).unwrap().len() > 0);
 
@@ -2211,8 +1808,7 @@ mod tests {
         );
         assert!(system_json.exists(), "JSON system report was not written");
 
-        let copy = qa_click_label(&ctx, &mut app, width, height, "Copy Summary")
-            .expect("Copy Summary control missing");
+        let copy = qa_click_label(&ctx, &mut app, width, height, "Copy Summary").expect("Copy Summary control missing");
         assert!(
             copy.platform_output.commands.iter().any(|command| matches!(
                 command,
@@ -2231,63 +1827,35 @@ mod tests {
 
     #[test]
     fn stress_cockpit_controls_update_the_configuration() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 900.0);
         app.page = Page::Tests;
         app.workers = 1;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
 
-        for (label, kind) in [
-            ("GPU", Kind::Gpu),
-            ("Memory", Kind::Memory),
-            ("File I/O", Kind::Disk),
-            ("CPU + RAM", Kind::Combined),
-            ("CPU", Kind::Cpu),
-        ] {
-            assert!(
-                qa_click_label(&ctx, &mut app, width, height, label).is_some(),
-                "stress kind {label:?} missing"
-            );
+        for (label, kind) in
+            [("GPU", Kind::Gpu), ("Memory", Kind::Memory), ("File I/O", Kind::Disk), ("CPU + RAM", Kind::Combined), ("CPU", Kind::Cpu)]
+        {
+            assert!(qa_click_label(&ctx, &mut app, width, height, label).is_some(), "stress kind {label:?} missing");
             assert_eq!(app.kind, kind, "stress kind {label:?} did not select");
         }
 
         for (label, workers) in [("1T", 1), ("Half", 8), ("All Logical", 16)] {
-            assert!(
-                qa_click_label(&ctx, &mut app, width, height, label).is_some(),
-                "thread preset {label:?} missing"
-            );
+            assert!(qa_click_label(&ctx, &mut app, width, height, label).is_some(), "thread preset {label:?} missing");
             assert_eq!(app.workers, workers, "thread preset {label:?} failed");
         }
 
-        for (label, mode) in [
-            ("Continuous", RunMode::Continuous),
-            ("Pass count", RunMode::Passes),
-            ("Timed (Default)", RunMode::Timed),
-        ] {
-            assert!(
-                qa_click_label(&ctx, &mut app, width, height, label).is_some(),
-                "run mode {label:?} missing"
-            );
+        for (label, mode) in [("Continuous", RunMode::Continuous), ("Pass count", RunMode::Passes), ("Timed (Default)", RunMode::Timed)] {
+            assert!(qa_click_label(&ctx, &mut app, width, height, label).is_some(), "run mode {label:?} missing");
             assert_eq!(app.stress_mode, mode, "run mode {label:?} failed");
         }
 
         for (label, seconds) in [("5m", 300), ("30m", 1_800), ("4h", 14_400)] {
-            assert!(
-                qa_click_label(&ctx, &mut app, width, height, label).is_some(),
-                "duration preset {label:?} missing"
-            );
+            assert!(qa_click_label(&ctx, &mut app, width, height, label).is_some(), "duration preset {label:?} missing");
             assert_eq!(app.seconds, seconds, "duration preset {label:?} failed");
         }
 
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Thermal auto-stop").is_some(),
-            "thermal auto-stop toggle missing"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Thermal auto-stop").is_some(), "thermal auto-stop toggle missing");
         assert!(app.auto_stop_on_heat, "thermal auto-stop did not flip");
     }
 
@@ -2307,9 +1875,7 @@ mod tests {
             let height = 1050.0;
             let output = qa_frame(&ctx, &mut app, width, height, vec![]);
             let labels = qa_labels(&output);
-            assert!(labels
-                .iter()
-                .any(|(text, _)| text == "Alternating values (Default)"));
+            assert!(labels.iter().any(|(text, _)| text == "Alternating values (Default)"));
             assert!(qa_click_label(&ctx, &mut app, width, height, "100% of safe max").is_some());
             assert_eq!(app.mib, 512);
             assert!(!app.state.lock().unwrap().running);
@@ -2335,20 +1901,12 @@ mod tests {
             }
         });
 
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 900.0);
         app.page = Page::Network;
         app.network_target = format!("127.0.0.1:{port}");
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Start check").is_some(),
-            "TCP start control missing"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Start check").is_some(), "TCP start control missing");
 
         let deadline = Instant::now() + Duration::from_secs(8);
         let mut result = None;
@@ -2376,38 +1934,21 @@ mod tests {
             app.network_target = target.into();
             app.network_message.clear();
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-            assert!(
-                qa_click_label(&ctx, &mut app, width, height, "Start check").is_some(),
-                "TCP start control missing for {target}"
-            );
-            assert!(
-                !app.network_message.is_empty(),
-                "invalid target {target} produced no error message"
-            );
-            assert!(
-                !app.network_check.lock().unwrap().running,
-                "invalid target {target} started a background check"
-            );
+            assert!(qa_click_label(&ctx, &mut app, width, height, "Start check").is_some(), "TCP start control missing for {target}");
+            assert!(!app.network_message.is_empty(), "invalid target {target} produced no error message");
+            assert!(!app.network_check.lock().unwrap().running, "invalid target {target} started a background check");
         }
     }
 
     #[test]
     fn storage_benchmark_runs_and_copies_its_results() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 2400.0);
         app.page = Page::Storage;
         app.disk_bench_direct = false;
         app.disk_bench_mib = 16;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Run benchmark").is_some(),
-            "benchmark control missing"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Run benchmark").is_some(), "benchmark control missing");
 
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut started = false;
@@ -2423,19 +1964,11 @@ mod tests {
             assert!(Instant::now() < deadline, "benchmark did not finish");
             std::thread::sleep(Duration::from_millis(20));
         }
-        let progress = app
-            .disk_benchmark
-            .as_ref()
-            .expect("benchmark disappeared")
-            .progress();
+        let progress = app.disk_benchmark.as_ref().expect("benchmark disappeared").progress();
         assert!(!progress.running);
-        assert!(
-            !progress.rows.is_empty(),
-            "benchmark finished without any measurements"
-        );
+        assert!(!progress.rows.is_empty(), "benchmark finished without any measurements");
 
-        let copy = qa_click_label(&ctx, &mut app, width, height, "Copy benchmark results")
-            .expect("Copy benchmark results control missing");
+        let copy = qa_click_label(&ctx, &mut app, width, height, "Copy benchmark results").expect("Copy benchmark results control missing");
         assert!(
             copy.platform_output.commands.iter().any(|command| matches!(
                 command,
@@ -2447,16 +1980,10 @@ mod tests {
 
     #[test]
     fn toolbar_menu_help_palette_and_compact_toggle_work() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 720.0);
 
-        let copy = qa_click_label(&ctx, &mut app, width, height, "Copy Specs")
-            .expect("Copy Specs control missing");
+        let copy = qa_click_label(&ctx, &mut app, width, height, "Copy Specs").expect("Copy Specs control missing");
         assert!(
             copy.platform_output.commands.iter().any(|command| matches!(
                 command,
@@ -2468,25 +1995,16 @@ mod tests {
 
         assert!(qa_click_label(&ctx, &mut app, width, height, "View").is_some());
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Reduce motion").is_some(),
-            "Reduce motion menu item missing"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Reduce motion").is_some(), "Reduce motion menu item missing");
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(app.reduce_motion, "Reduce motion did not flip");
 
         let menu = qa_frame(&ctx, &mut app, width, height, vec![]);
-        if !qa_labels(&menu)
-            .iter()
-            .any(|(text, _)| text == "Keyboard shortcuts")
-        {
+        if !qa_labels(&menu).iter().any(|(text, _)| text == "Keyboard shortcuts") {
             assert!(qa_click_label(&ctx, &mut app, width, height, "View").is_some());
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         }
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Keyboard shortcuts").is_some(),
-            "Keyboard shortcuts menu item missing"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Keyboard shortcuts").is_some(), "Keyboard shortcuts menu item missing");
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(app.show_help, "Keyboard shortcuts did not open help");
         let _ = qa_frame(
@@ -2536,18 +2054,8 @@ mod tests {
             (app.show_palette, app.page)
         };
 
-        assert_eq!(
-            press(egui::Key::Num4, egui::Modifiers::CTRL).1,
-            Page::Memory
-        );
-        assert_eq!(
-            press(
-                egui::Key::Num6,
-                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT
-            )
-            .1,
-            Page::Tests
-        );
+        assert_eq!(press(egui::Key::Num4, egui::Modifiers::CTRL).1, Page::Memory);
+        assert_eq!(press(egui::Key::Num6, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT).1, Page::Tests);
         assert_eq!(press(egui::Key::Num1, egui::Modifiers::NONE).1, Page::Tests);
         assert!(press(egui::Key::K, egui::Modifiers::COMMAND).0);
         assert!(!press(egui::Key::K, egui::Modifiers::CTRL).0);
@@ -2555,12 +2063,7 @@ mod tests {
 
     #[test]
     fn view_language_changes_navigation_in_both_layouts() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 720.0);
 
         assert!(qa_click_label(&ctx, &mut app, width, height, "View").is_some());
@@ -2568,21 +2071,15 @@ mod tests {
         assert_eq!(app.locale, Locale::TraditionalChinese);
 
         let expanded = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(qa_labels(&expanded)
-            .iter()
-            .any(|(text, _)| text == "系統總覽"));
-        assert!(qa_labels(&expanded)
-            .iter()
-            .any(|(text, _)| text == "處理器（CPU）"));
+        assert!(qa_labels(&expanded).iter().any(|(text, _)| text == "系統總覽"));
+        assert!(qa_labels(&expanded).iter().any(|(text, _)| text == "處理器（CPU）"));
 
         app.compact_mode = true;
         let compact = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![]);
         let labels = qa_labels(&compact);
         for expected in ["系統總覽", "監控", "溫度與警報", "展開"] {
             assert!(
-                labels
-                    .iter()
-                    .any(|(text, pos)| text == expected && (0.0..=360.0).contains(&pos.x)),
+                labels.iter().any(|(text, pos)| text == expected && (0.0..=360.0).contains(&pos.x)),
                 "{expected} missing or outside the compact window"
             );
         }
@@ -2600,29 +2097,14 @@ mod tests {
         ] {
             let ctx = egui::Context::default();
             install_theme(&ctx);
-            let settings = Settings {
-                locale,
-                ..Settings::default()
-            };
+            let settings = Settings { locale, ..Settings::default() };
             let mut app = App::from_settings(settings, true);
             app.dark_titlebar_ticks = 3;
             app.show_widget = false;
             app.open_palette();
             let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![]);
-            let _ = qa_frame(
-                &ctx,
-                &mut app,
-                360.0,
-                520.0,
-                vec![egui::Event::Text(query.into())],
-            );
-            let _ = qa_frame(
-                &ctx,
-                &mut app,
-                360.0,
-                520.0,
-                vec![qa_key(egui::Key::Enter, egui::Modifiers::NONE)],
-            );
+            let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![egui::Event::Text(query.into())]);
+            let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![qa_key(egui::Key::Enter, egui::Modifiers::NONE)]);
             assert_eq!(app.page, expected, "query {query:?} in {locale:?}");
             assert!(!app.show_palette);
         }
@@ -2632,10 +2114,7 @@ mod tests {
     fn quick_jump_ime_commit_does_not_open_the_highlighted_page() {
         let ctx = egui::Context::default();
         install_theme(&ctx);
-        let settings = Settings {
-            locale: Locale::TraditionalChinese,
-            ..Settings::default()
-        };
+        let settings = Settings { locale: Locale::TraditionalChinese, ..Settings::default() };
         let mut app = App::from_settings(settings, true);
         app.dark_titlebar_ticks = 3;
         app.show_widget = false;
@@ -2646,22 +2125,10 @@ mod tests {
             &mut app,
             360.0,
             520.0,
-            vec![
-                egui::Event::Ime(egui::ImeEvent::Enabled),
-                egui::Event::Ime(egui::ImeEvent::Preedit("儲".into())),
-            ],
+            vec![egui::Event::Ime(egui::ImeEvent::Enabled), egui::Event::Ime(egui::ImeEvent::Preedit("儲".into()))],
         );
         let enter = qa_key(egui::Key::Enter, egui::Modifiers::NONE);
-        let _ = qa_frame(
-            &ctx,
-            &mut app,
-            360.0,
-            520.0,
-            vec![
-                egui::Event::Ime(egui::ImeEvent::Commit("儲存".into())),
-                enter.clone(),
-            ],
-        );
+        let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![egui::Event::Ime(egui::ImeEvent::Commit("儲存".into())), enter.clone()]);
         assert!(app.show_palette);
         assert_eq!(app.palette_query, "儲存");
         let _ = qa_frame(&ctx, &mut app, 360.0, 520.0, vec![]);
@@ -2683,10 +2150,7 @@ mod tests {
             app.pro_density = true;
             let output = qa_frame(&ctx, &mut app, width, height, vec![]);
             assert!(!output.shapes.is_empty());
-            assert!(output
-                .shapes
-                .iter()
-                .all(|clipped| !has_duplicate_widget(&clipped.shape)));
+            assert!(output.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)));
         }
     }
 
@@ -2694,23 +2158,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "monitor-hub-qa-{tag}-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
     fn qa_key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
-        egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers,
-        }
+        egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }
     }
 
     #[test]
@@ -2749,9 +2204,7 @@ mod tests {
         assert!(!app.directory.trim().is_empty());
         assert!(!app.report.is_empty());
         assert!(
-            app.expanded_size
-                .iter()
-                .all(|value| value.is_finite() && *value >= 360.0),
+            app.expanded_size.iter().all(|value| value.is_finite() && *value >= 360.0),
             "hostile window size survived sanitisation: {:?}",
             app.expanded_size
         );
@@ -2764,13 +2217,7 @@ mod tests {
             app.page = page;
             let output = qa_frame(&ctx, &mut app, 360.0, 400.0, vec![]);
             assert!(!output.shapes.is_empty(), "{page:?} went blank");
-            assert!(
-                output
-                    .shapes
-                    .iter()
-                    .all(|clipped| !has_duplicate_widget(&clipped.shape)),
-                "{page:?} reused a widget ID"
-            );
+            assert!(output.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)), "{page:?} reused a widget ID");
         }
     }
 
@@ -2778,12 +2225,7 @@ mod tests {
     fn typing_owns_the_keyboard_and_escape_never_cancels_a_run() {
         use monitor_hub::stress::Status;
 
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 900.0);
 
         app.page = Page::Tests;
@@ -2798,10 +2240,7 @@ mod tests {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(
-            app.state.lock().unwrap().running,
-            "continuous check did not start"
-        );
+        assert!(app.state.lock().unwrap().running, "continuous check did not start");
 
         app.page = Page::Processes;
         let output = qa_frame(&ctx, &mut app, width, height, vec![]);
@@ -2812,49 +2251,19 @@ mod tests {
             .expect("process filter hint is missing");
         let _ = qa_click_pos(&ctx, &mut app, width, height, field);
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            ctx.wants_keyboard_input(),
-            "process filter did not take keyboard focus"
-        );
+        assert!(ctx.wants_keyboard_input(), "process filter did not take keyboard focus");
 
-        let _ = qa_frame(
-            &ctx,
-            &mut app,
-            width,
-            height,
-            vec![qa_key(egui::Key::Questionmark, egui::Modifiers::SHIFT)],
-        );
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![qa_key(egui::Key::Questionmark, egui::Modifiers::SHIFT)]);
         assert!(!app.show_help, "typing ? opened the help overlay");
-        let _ = qa_frame(
-            &ctx,
-            &mut app,
-            width,
-            height,
-            vec![qa_key(egui::Key::Num1, egui::Modifiers::CTRL)],
-        );
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![qa_key(egui::Key::Num1, egui::Modifiers::CTRL)]);
         assert_eq!(app.page, Page::Processes, "Ctrl+1 navigated while typing");
-        let _ = qa_frame(
-            &ctx,
-            &mut app,
-            width,
-            height,
-            vec![qa_key(egui::Key::Escape, egui::Modifiers::NONE)],
-        );
-        assert!(
-            app.state.lock().unwrap().running,
-            "Escape while typing cancelled a running check"
-        );
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![qa_key(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(app.state.lock().unwrap().running, "Escape while typing cancelled a running check");
 
         // egui clears the text focus as part of handling that Escape.
         assert!(!ctx.wants_keyboard_input());
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        let _ = qa_frame(
-            &ctx,
-            &mut app,
-            width,
-            height,
-            vec![qa_key(egui::Key::Escape, egui::Modifiers::NONE)],
-        );
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![qa_key(egui::Key::Escape, egui::Modifiers::NONE)]);
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
@@ -2872,43 +2281,26 @@ mod tests {
 
         app.page = Page::Tests;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some(),
-            "restart control missing after a stop"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some(), "restart control missing after a stop");
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline && !app.state.lock().unwrap().running {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(
-            app.state.lock().unwrap().running,
-            "a check could not restart after stopping"
-        );
+        assert!(app.state.lock().unwrap().running, "a check could not restart after stopping");
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, width, height, "Stop Check (Esc)").is_some(),
-            "Stop control is missing while a check runs"
-        );
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Stop Check (Esc)").is_some(), "Stop control is missing while a check runs");
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline && app.state.lock().unwrap().running {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(
-            !app.state.lock().unwrap().running,
-            "the restarted check did not stop"
-        );
+        assert!(!app.state.lock().unwrap().running, "the restarted check did not stop");
     }
 
     #[test]
     fn exports_fail_gracefully_and_never_overwrite() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 1000.0);
         app.state.lock().unwrap().results.push(qa_result(Kind::Cpu));
         app.page = Page::Reports;
@@ -2921,16 +2313,8 @@ mod tests {
         app.report_format = Format::Text;
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Export Results").is_some());
-        assert_eq!(
-            std::fs::read_to_string(&existing).unwrap(),
-            "KEEP",
-            "session export overwrote an existing file"
-        );
-        assert!(
-            app.message.to_ascii_lowercase().contains("export failed"),
-            "expected a visible export error, got {:?}",
-            app.message
-        );
+        assert_eq!(std::fs::read_to_string(&existing).unwrap(), "KEEP", "session export overwrote an existing file");
+        assert!(app.message.to_ascii_lowercase().contains("export failed"), "expected a visible export error, got {:?}", app.message);
 
         app.report = dir.to_string_lossy().into_owned();
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
@@ -2957,12 +2341,7 @@ mod tests {
 
     #[test]
     fn smart_import_and_frame_analysis_work_end_to_end() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let dir = qa_temp_dir("imports");
 
         let smart = dir.join("smart.json");
@@ -2973,22 +2352,13 @@ mod tests {
         .unwrap();
         app.page = Page::Storage;
         let _ = qa_frame(&ctx, &mut app, 1120.0, 2400.0, vec![]);
-        assert!(
-            qa_click_label(&ctx, &mut app, 1120.0, 2400.0, "Import report from file").is_some(),
-            "SMART import section missing"
-        );
+        assert!(qa_click_label(&ctx, &mut app, 1120.0, 2400.0, "Import report from file").is_some(), "SMART import section missing");
         app.smart_path = smart.to_string_lossy().into_owned();
         let _ = qa_frame(&ctx, &mut app, 1120.0, 2400.0, vec![]);
         assert!(qa_click_label(&ctx, &mut app, 1120.0, 2400.0, "Open report").is_some());
-        assert!(
-            app.smart_report.is_some(),
-            "valid SMART JSON was not imported"
-        );
+        assert!(app.smart_report.is_some(), "valid SMART JSON was not imported");
         assert_eq!(app.smart_source, "Imported file");
-        assert_eq!(
-            app.smart_report.as_ref().map(|report| report.health),
-            Some(Some(true))
-        );
+        assert_eq!(app.smart_report.as_ref().map(|report| report.health), Some(Some(true)));
 
         let bad = dir.join("bad.json");
         std::fs::write(&bad, "{ not json").unwrap();
@@ -2997,10 +2367,7 @@ mod tests {
         let _ = qa_frame(&ctx, &mut app, 1120.0, 2400.0, vec![]);
         assert!(qa_click_label(&ctx, &mut app, 1120.0, 2400.0, "Open report").is_some());
         assert!(app.smart_report.is_none());
-        assert!(
-            !app.smart_message.is_empty(),
-            "invalid JSON was not reported"
-        );
+        assert!(!app.smart_message.is_empty(), "invalid JSON was not reported");
 
         // Discovery is optional. Without smartmontools the UI must report an
         // error instead of hanging, and it must never panic.
@@ -3012,10 +2379,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(app.smart_update.is_none(), "SMART discovery never finished");
-        assert!(
-            !app.smart_message.is_empty() || !app.smart_devices.is_empty(),
-            "SMART discovery produced neither a result nor an error"
-        );
+        assert!(!app.smart_message.is_empty() || !app.smart_devices.is_empty(), "SMART discovery produced neither a result nor an error");
 
         let capture = dir.join("presentmon.csv");
         std::fs::write(
@@ -3032,20 +2396,12 @@ mod tests {
             let _ = qa_frame(&ctx, &mut app, 1120.0, 900.0, vec![]);
             std::thread::sleep(Duration::from_millis(20));
         }
-        let summary = app
-            .frame_summary
-            .as_ref()
-            .expect("frame analysis did not return a summary");
+        let summary = app.frame_summary.as_ref().expect("frame analysis did not return a summary");
         assert_eq!(summary.application, "QA Game");
         assert_eq!(summary.valid, 2);
         assert_eq!(summary.skipped, 1);
         let output = qa_frame(&ctx, &mut app, 1120.0, 900.0, vec![]);
-        assert!(
-            qa_labels(&output)
-                .iter()
-                .any(|(text, _)| text.contains("FPS")),
-            "frame summary did not render its FPS figures"
-        );
+        assert!(qa_labels(&output).iter().any(|(text, _)| text.contains("FPS")), "frame summary did not render its FPS figures");
         assert!(qa_click_label(&ctx, &mut app, 1120.0, 900.0, "Clear").is_some());
         let _ = qa_frame(&ctx, &mut app, 1120.0, 900.0, vec![]);
         assert!(app.frame_summary.is_none(), "Clear kept the frame summary");
@@ -3058,18 +2414,14 @@ mod tests {
 
     #[test]
     fn recording_starts_writes_and_never_overwrites() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 4000.0);
         let dir = qa_temp_dir("recording");
         app.page = Page::Overview;
         app.overview.log = true;
         let record_path = dir.join("session.csv");
         app.log_path = record_path.to_string_lossy().into_owned();
+        let snapshot = qa_snapshot();
         let mut fresh = (*snapshot).clone();
         fresh.updated_at = Some(Instant::now());
         *app.snapshot.lock().unwrap() = Arc::new(fresh.clone());
@@ -3078,85 +2430,38 @@ mod tests {
         assert!(app.recorder.is_some(), "recording did not start");
         assert!(app.message.starts_with("Recording to "));
         let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline
-            && app
-                .recorder
-                .as_ref()
-                .is_none_or(|recorder| recorder.status().batches == 0)
-        {
+        while Instant::now() < deadline && app.recorder.as_ref().is_none_or(|recorder| recorder.status().batches == 0) {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(
-            app.recorder
-                .as_ref()
-                .is_some_and(|recorder| recorder.status().batches > 0),
-            "recording wrote no batches"
-        );
+        assert!(app.recorder.as_ref().is_some_and(|recorder| recorder.status().batches > 0), "recording wrote no batches");
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Stop recording").is_some());
-        assert!(
-            !app.message.contains("Recording to "),
-            "footer still showed active recording immediately after stop: {:?}",
-            app.message
-        );
+        assert!(!app.message.contains("Recording to "), "footer still showed active recording immediately after stop: {:?}", app.message);
         let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline
-            && !app
-                .recorder
-                .as_ref()
-                .is_some_and(|recorder| recorder.status().closed)
-        {
+        while Instant::now() < deadline && !app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed) {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(app
-            .recorder
-            .as_ref()
-            .is_some_and(|recorder| recorder.status().closed));
+        assert!(app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed));
         let stopped_out = qa_frame(&ctx, &mut app, width, height, vec![]);
         let stopped_labels = qa_labels(&stopped_out);
+        assert!(stopped_labels.iter().any(|(text, _)| text.starts_with("Stopped · ")), "card did not show Stopped state");
+        assert!(!app.message.contains("Recording to "), "footer still claimed Recording after stop: {:?}", app.message);
+        assert!(app.message.contains("Stopped CSV recording"), "footer did not confirm stopped CSV recording: {:?}", app.message);
+        assert!(stopped_labels.iter().all(|(text, _)| !text.contains("Recording to ")), "rendered footer still contained 'Recording to'");
         assert!(
-            stopped_labels
-                .iter()
-                .any(|(text, _)| text.starts_with("Stopped · ")),
-            "card did not show Stopped state"
-        );
-        assert!(
-            !app.message.contains("Recording to "),
-            "footer still claimed Recording after stop: {:?}",
-            app.message
-        );
-        assert!(
-            app.message.contains("Stopped CSV recording"),
-            "footer did not confirm stopped CSV recording: {:?}",
-            app.message
-        );
-        assert!(
-            stopped_labels
-                .iter()
-                .all(|(text, _)| !text.contains("Recording to ")),
-            "rendered footer still contained 'Recording to'"
-        );
-        assert!(
-            stopped_labels
-                .iter()
-                .any(|(text, _)| text.contains("Stopped CSV recording")),
+            stopped_labels.iter().any(|(text, _)| text.contains("Stopped CSV recording")),
             "rendered footer did not display stopped summary"
         );
         let contents = std::fs::read_to_string(&record_path).unwrap();
         assert!(contents.starts_with("recorded_unix_ms,category,sensor_key,label,value,unit"));
-        assert!(
-            contents.lines().count() > 1,
-            "recording file has no data rows"
-        );
+        assert!(contents.lines().count() > 1, "recording file has no data rows");
 
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Record CSV").is_some());
         assert!(
-            app.message
-                .to_ascii_lowercase()
-                .contains("recording failed"),
+            app.message.to_ascii_lowercase().contains("recording failed"),
             "re-recording did not refuse to overwrite: {:?}",
             app.message
         );
@@ -3205,21 +2510,14 @@ mod tests {
             }
         }
 
+        let (ctx, mut app) = qa_ctx_app(false);
         let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
         app.page = Page::Overview;
         app.overview.log = true;
 
         // 1. Verify dropped batch count surfaces cleanly in the footer when stopped.
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut recorder = Recorder::from_writer(GatedWriter {
-            release: rx,
-            first_write: true,
-        });
+        let mut recorder = Recorder::from_writer(GatedWriter { release: rx, first_write: true });
         let base = Instant::now();
         for offset in 0..40u64 {
             let at = base + Duration::from_millis(offset);
@@ -3227,10 +2525,7 @@ mod tests {
             sample.updated_at = Some(at);
             recorder.record(&sample, at);
         }
-        assert!(
-            recorder.status().dropped > 0,
-            "expected sync channel backpressure to record dropped batches"
-        );
+        assert!(recorder.status().dropped > 0, "expected sync channel backpressure to record dropped batches");
         app.recorder = Some(recorder);
         app.recorder_closed_noticed = false;
         app.message = "Recording to gated.csv".into();
@@ -3238,12 +2533,7 @@ mod tests {
         app.recorder.as_mut().unwrap().stop();
         app.message = "Stopping CSV recording…".into();
         let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline
-            && !app
-                .recorder
-                .as_ref()
-                .is_some_and(|recorder| recorder.status().closed)
-        {
+        while Instant::now() < deadline && !app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed) {
             std::thread::sleep(Duration::from_millis(10));
         }
         let _ = qa_frame(&ctx, &mut app, 1120.0, 4000.0, vec![]);
@@ -3263,32 +2553,18 @@ mod tests {
         app.recorder_closed_noticed = false;
         app.message = "Recording to failing.csv".into();
         let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline
-            && !app
-                .recorder
-                .as_ref()
-                .is_some_and(|recorder| recorder.status().closed)
-        {
+        while Instant::now() < deadline && !app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed) {
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(app
-            .recorder
-            .as_ref()
-            .is_some_and(|recorder| recorder.status().closed));
+        assert!(app.recorder.as_ref().is_some_and(|recorder| recorder.status().closed));
         let err_out = qa_frame(&ctx, &mut app, 1120.0, 4000.0, vec![]);
         let err_labels = qa_labels(&err_out);
         assert!(
-            app.message.contains("Recording failed:")
-                && app.message.contains("simulated disk full"),
+            app.message.contains("Recording failed:") && app.message.contains("simulated disk full"),
             "footer did not preserve writer error: {:?}",
             app.message
         );
-        assert!(
-            err_labels
-                .iter()
-                .any(|(text, _)| text.contains("Recording error:")),
-            "card did not show writer error"
-        );
+        assert!(err_labels.iter().any(|(text, _)| text.contains("Recording error:")), "card did not show writer error");
     }
 
     #[test]
@@ -3315,23 +2591,13 @@ mod tests {
 
         std::thread::sleep(Duration::from_millis(1_100));
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            app.alert.active_since().is_none(),
-            "repaint reused the hot sample"
-        );
+        assert!(app.alert.active_since().is_none(), "repaint reused the hot sample");
         let mut newer = (*hot).clone();
         newer.updated_at = Some(Instant::now());
         *app.snapshot.lock().unwrap() = Arc::new(newer);
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            app.alert.active_since().is_some(),
-            "sustained heat did not raise the advisory alert"
-        );
-        assert!(
-            app.message.contains("WARNING"),
-            "alert message missing: {:?}",
-            app.message
-        );
+        assert!(app.alert.active_since().is_some(), "sustained heat did not raise the advisory alert");
+        assert!(app.message.contains("WARNING"), "alert message missing: {:?}", app.message);
 
         let mut cool = (*hot).clone();
         for sensor in &mut cool.temperatures {
@@ -3343,10 +2609,7 @@ mod tests {
         assert!(app.alert.active_since().is_some());
         std::thread::sleep(Duration::from_millis(2_100));
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            app.alert.active_since().is_some(),
-            "repaint reused the cool sample"
-        );
+        assert!(app.alert.active_since().is_some(), "repaint reused the cool sample");
         let mut cooler = (*hot).clone();
         for sensor in &mut cooler.temperatures {
             sensor.celsius = Some(40.0);
@@ -3354,10 +2617,7 @@ mod tests {
         cooler.updated_at = Some(Instant::now());
         *app.snapshot.lock().unwrap() = Arc::new(cooler);
         let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert!(
-            app.alert.active_since().is_none(),
-            "alert did not recover after the recovery hold"
-        );
+        assert!(app.alert.active_since().is_none(), "alert did not recover after the recovery hold");
     }
 
     #[test]
@@ -3389,15 +2649,9 @@ mod tests {
                 for page in Page::ALL {
                     app.page = page;
                     let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+                    assert!(!output.shapes.is_empty(), "{page:?} blank at scale {scale}, {width}x{height}");
                     assert!(
-                        !output.shapes.is_empty(),
-                        "{page:?} blank at scale {scale}, {width}x{height}"
-                    );
-                    assert!(
-                        output
-                            .shapes
-                            .iter()
-                            .all(|clipped| !has_duplicate_widget(&clipped.shape)),
+                        output.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)),
                         "{page:?} reused a widget ID at scale {scale}"
                     );
                 }
@@ -3410,13 +2664,7 @@ mod tests {
                     app.palette_query = "q".repeat(5_000);
                     let output = qa_frame(&ctx, &mut app, width, height, vec![]);
                     assert!(!output.shapes.is_empty());
-                    assert!(
-                        output
-                            .shapes
-                            .iter()
-                            .all(|clipped| !has_duplicate_widget(&clipped.shape)),
-                        "long filters reused a widget ID"
-                    );
+                    assert!(output.shapes.iter().all(|clipped| !has_duplicate_widget(&clipped.shape)), "long filters reused a widget ID");
                 }
             }
         }
@@ -3424,10 +2672,7 @@ mod tests {
 
     fn rich_hardware_fixture() -> (Arc<Snapshot>, Arc<SystemSpecs>) {
         use monitor_hub::sensors::win_storage::DriveLiveHealth;
-        use monitor_hub::telemetry::{
-            Disk, Fan, GpuFanTelemetry, GpuTelemetry, HardwareDomain, MetricReading, Network,
-            Temperature,
-        };
+        use monitor_hub::telemetry::{Disk, Fan, GpuFanTelemetry, GpuTelemetry, HardwareDomain, MetricReading, Network, Temperature};
 
         let drive_health = DriveLiveHealth {
             device_index: 2,
@@ -3477,11 +2722,7 @@ mod tests {
                 written: 2048,
             }],
             drive_health: vec![drive_health.clone()],
-            networks: vec![Network {
-                name: "Ethernet".into(),
-                received: 8192,
-                transmitted: 4096,
-            }],
+            networks: vec![Network { name: "Ethernet".into(), received: 8192, transmitted: 4096 }],
             network_interval_seconds: Some(1.0),
             gpu_telemetry: vec![GpuTelemetry {
                 name: "NVIDIA GeForce RTX 2080 Ti".into(),
@@ -3518,11 +2759,7 @@ mod tests {
                 pcie_width_current: Some(8),
                 pcie_width_max: Some(16),
                 pstate: "P5".into(),
-                fans: vec![GpuFanTelemetry {
-                    index: 0,
-                    rpm: Some(1150),
-                    duty_pct: Some(38),
-                }],
+                fans: vec![GpuFanTelemetry { index: 0, rpm: Some(1150), duty_pct: Some(38) }],
                 ..Default::default()
             }],
             temperatures: vec![
@@ -3731,43 +2968,27 @@ mod tests {
             let mut app = qa_app(compact, &snapshot, &specs);
             app.libre_monitor_enabled = true;
             app.hwinfo_gadget_enabled = true;
+            let check = |output: &egui::FullOutput, where_: &str| {
+                for (text, _) in qa_labels(output) {
+                    let lower = text.to_ascii_lowercase();
+                    for banned in BANNED {
+                        assert!(!lower.contains(banned), "Banned brand {banned:?} leaked {where_}: {text:?}");
+                    }
+                }
+            };
             for page in Page::ALL {
                 app.page = page;
                 let output = qa_frame(&ctx, &mut app, width, height, vec![]);
-                for (text, _) in qa_labels(&output) {
-                    let lower = text.to_ascii_lowercase();
-                    for banned in BANNED {
-                        assert!(
-                            !lower.contains(banned),
-                            "Banned brand {banned:?} leaked on {page:?} ({width}x{height}): {text:?}"
-                        );
-                    }
-                }
+                check(&output, &format!("on {page:?} ({width}x{height})"));
             }
             // Also verify Help overlay and Quick-Jump Palette
             app.show_help = true;
             let help_out = qa_frame(&ctx, &mut app, width, height, vec![]);
-            for (text, _) in qa_labels(&help_out) {
-                let lower = text.to_ascii_lowercase();
-                for banned in BANNED {
-                    assert!(
-                        !lower.contains(banned),
-                        "Banned brand {banned:?} leaked in Help overlay: {text:?}"
-                    );
-                }
-            }
+            check(&help_out, "in Help overlay");
             app.show_help = false;
             app.open_palette();
             let pal_out = qa_frame(&ctx, &mut app, width, height, vec![]);
-            for (text, _) in qa_labels(&pal_out) {
-                let lower = text.to_ascii_lowercase();
-                for banned in BANNED {
-                    assert!(
-                        !lower.contains(banned),
-                        "Banned brand {banned:?} leaked in Quick Jump palette: {text:?}"
-                    );
-                }
-            }
+            check(&pal_out, "in Quick Jump palette");
         }
     }
 
@@ -3808,26 +3029,11 @@ mod tests {
         app.page = Page::Overview;
         let out = qa_frame(&ctx, &mut app, 1280.0, 2400.0, vec![]);
         let texts: Vec<String> = qa_labels(&out).into_iter().map(|(t, _)| t).collect();
-        assert!(
-            texts.iter().any(|t| t == "Voltages"),
-            "missing Voltages section"
-        );
-        assert!(
-            texts.iter().any(|t| t == "Temperatures"),
-            "missing Temperatures section"
-        );
-        assert!(
-            texts.iter().any(|t| t == "Fans PWM"),
-            "missing Fans PWM section"
-        );
-        assert!(
-            texts.iter().any(|t| t == "Performance Limits"),
-            "missing Performance Limits section"
-        );
-        assert!(
-            texts.iter().any(|t| t.contains("°F")),
-            "missing dual Fahrenheit rendering when TempUnit::Both"
-        );
+        assert!(texts.iter().any(|t| t == "Voltages"), "missing Voltages section");
+        assert!(texts.iter().any(|t| t == "Temperatures"), "missing Temperatures section");
+        assert!(texts.iter().any(|t| t == "Fans PWM"), "missing Fans PWM section");
+        assert!(texts.iter().any(|t| t == "Performance Limits"), "missing Performance Limits section");
+        assert!(texts.iter().any(|t| t.contains("°F")), "missing dual Fahrenheit rendering when TempUnit::Both");
         assert!(
             texts.iter().any(|t| t.contains("Unlock Ring-0 Sensors")),
             "missing Ring-0 UAC elevation button when PawnIoStatus::NeedsElevation"
@@ -3855,108 +3061,56 @@ mod tests {
 
         // GPU page: shows Hot Spot, Core Temp, GDDR6, 352-bit, Samsung, CUDA cores, PCIe link
         let gpu_text = render_page_text(&mut app, Page::Gpu);
-        for needle in [
-            "HOT SPOT TEMP",
-            "64.2 °C",
-            "GDDR6",
-            "352-bit",
-            "Samsung",
-            "4352",
-            "Gen 3 x8",
-        ] {
-            assert!(
-                gpu_text.iter().any(|t| t.contains(needle)),
-                "GPU page missing {needle:?}"
-            );
+        for needle in ["HOT SPOT TEMP", "64.2 °C", "GDDR6", "352-bit", "Samsung", "4352", "Gen 3 x8"] {
+            assert!(gpu_text.iter().any(|t| t.contains(needle)), "GPU page missing {needle:?}");
         }
 
         // Memory page: shows Dual Channel, ADATA brand, DDR4 3600 2OZ model, 1R rank
         let mem_text = render_page_text(&mut app, Page::Memory);
         for needle in ["Dual Channel", "ADATA", "DDR4 3600 2OZ", "1R"] {
-            assert!(
-                mem_text.iter().any(|t| t.contains(needle)),
-                "Memory page missing {needle:?}"
-            );
+            assert!(mem_text.iter().any(|t| t.contains(needle)), "Memory page missing {needle:?}");
         }
 
         // Storage page: shows Brand, 3D TLC NAND, Controller, Live temp, Health %, TBW, POH
         let sto_text = render_page_text(&mut app, Page::Storage);
-        for needle in [
-            "ADATA / XPG",
-            "3D TLC NAND",
-            "SM2262EN",
-            "48.9 °C",
-            "94% HEALTH",
-            "35.2 TB",
-            "14322 h",
-        ] {
-            assert!(
-                sto_text.iter().any(|t| t.contains(needle)),
-                "Storage page missing {needle:?}"
-            );
+        for needle in ["ADATA / XPG", "3D TLC NAND", "SM2262EN", "48.9 °C", "94% HEALTH", "35.2 TB", "14322 h"] {
+            assert!(sto_text.iter().any(|t| t.contains(needle)), "Storage page missing {needle:?}");
         }
 
         // Motherboard page: shows Chipset, Display size, Audio, NEVER shows Physical Network Adapters
         let mb_text = render_page_text(&mut app, Page::Motherboard);
-        for needle in [
-            "AMD X570",
-            "Xiaomi",
-            "34.1\"",
-            "Realtek High Definition Audio",
-        ] {
-            assert!(
-                mb_text.iter().any(|t| t.contains(needle)),
-                "Motherboard page missing {needle:?}"
-            );
+        for needle in ["AMD X570", "Xiaomi", "34.1\"", "Realtek High Definition Audio"] {
+            assert!(mb_text.iter().any(|t| t.contains(needle)), "Motherboard page missing {needle:?}");
         }
-        assert!(
-            !mb_text
-                .iter()
-                .any(|t| t.contains("Physical Network Adapters")),
-            "Network adapters must not live on Motherboard page"
-        );
+        assert!(!mb_text.iter().any(|t| t.contains("Physical Network Adapters")), "Network adapters must not live on Motherboard page");
 
         // Network page: owns Physical Network Adapters
         let net_text = render_page_text(&mut app, Page::Network);
-        assert!(net_text
-            .iter()
-            .any(|t| t.contains("Physical Network Adapters")));
+        assert!(net_text.iter().any(|t| t.contains("Physical Network Adapters")));
         assert!(net_text.iter().any(|t| t.contains("Intel I211")));
 
         // Details page: does NOT duplicate SMART diagnostics scanner
         let det_text = render_page_text(&mut app, Page::Details);
         assert!(
-            !det_text
-                .iter()
-                .any(|t| t.contains("Deep S.M.A.R.T. Attribute Reader")),
+            !det_text.iter().any(|t| t.contains("Deep S.M.A.R.T. Attribute Reader")),
             "Details page must not duplicate the Storage S.M.A.R.T. reader"
         );
     }
 
     #[test]
     fn cli_parser_handles_version_help_and_export_flags() {
-        let os = |items: &[&str]| -> Vec<std::ffi::OsString> {
-            items.iter().map(std::ffi::OsString::from).collect()
-        };
+        let os = |items: &[&str]| -> Vec<std::ffi::OsString> { items.iter().map(std::ffi::OsString::from).collect() };
         assert_eq!(parse_cli_args(&os(&[])), Ok(CliAction::Gui));
         assert_eq!(parse_cli_args(&os(&["--version"])), Ok(CliAction::Version));
         assert_eq!(parse_cli_args(&os(&["-V"])), Ok(CliAction::Version));
         assert_eq!(parse_cli_args(&os(&["--help"])), Ok(CliAction::Help));
         assert_eq!(
             parse_cli_args(&os(&["--export-system", "audit.json"])),
-            Ok(CliAction::ExportSystem {
-                path: std::path::PathBuf::from("audit.json"),
-                format: Format::Json,
-                redact: true,
-            })
+            Ok(CliAction::ExportSystem { path: std::path::PathBuf::from("audit.json"), format: Format::Json, redact: true })
         );
         assert_eq!(
             parse_cli_args(&os(&["--export-system", "audit.txt", "--no-redact"])),
-            Ok(CliAction::ExportSystem {
-                path: std::path::PathBuf::from("audit.txt"),
-                format: Format::Text,
-                redact: false,
-            })
+            Ok(CliAction::ExportSystem { path: std::path::PathBuf::from("audit.txt"), format: Format::Text, redact: false })
         );
         assert!(parse_cli_args(&os(&["--export-system"])).is_err());
         assert!(parse_cli_args(&os(&["--bogus-flag"])).is_err());
@@ -3964,12 +3118,7 @@ mod tests {
 
     #[test]
     fn every_page_renders_in_all_three_locales_without_id_collisions() {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
-        let mut app = qa_app(false, &snapshot, &specs);
+        let (ctx, mut app) = qa_ctx_app(false);
         for locale in Locale::ALL {
             app.locale = locale;
             for page in Page::ALL {
@@ -3978,10 +3127,7 @@ mod tests {
                 let labels = qa_labels(&output);
                 assert!(!labels.is_empty(), "{page:?} rendered empty in {locale:?}");
                 for (text, _) in &labels {
-                    assert!(
-                        !text.contains("ID clash"),
-                        "ID collision on {page:?} in {locale:?}: {text}"
-                    );
+                    assert!(!text.contains("ID clash"), "ID collision on {page:?} in {locale:?}: {text}");
                 }
             }
         }

@@ -69,11 +69,7 @@ fn is_valid_sfnt_or_ttc(bytes: &[u8]) -> bool {
     }
 }
 
-fn load_first_font(
-    candidates: Vec<PathBuf>,
-    max_bytes: u64,
-    scale: f32,
-) -> Option<std::sync::Arc<egui::FontData>> {
+fn load_first_font(candidates: Vec<PathBuf>, max_bytes: u64, scale: f32) -> Option<std::sync::Arc<egui::FontData>> {
     candidates.into_iter().find_map(|path| {
         let metadata = fs::metadata(&path).ok()?;
         if !metadata.is_file() || metadata.len() == 0 || metadata.len() > max_bytes {
@@ -96,12 +92,7 @@ fn system_ui_font() -> Option<std::sync::Arc<egui::FontData>> {
             "windows" => {
                 let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
                 // Segoe UI reports a taller Windows OS/2 line box (~1.33em) than Inter (~1.21em).
-                (
-                    ["segoeui.ttf", "SegUIVar.ttf", "arial.ttf", "tahoma.ttf"]
-                        .map(|file| directory.join(file))
-                        .into(),
-                    0.90,
-                )
+                (["segoeui.ttf", "SegUIVar.ttf", "arial.ttf", "tahoma.ttf"].map(|file| directory.join(file)).into(), 0.90)
             }
             "macos" => (
                 [
@@ -142,22 +133,13 @@ fn system_display_font() -> Option<std::sync::Arc<egui::FontData>> {
         let (candidates, scale): (Vec<PathBuf>, f32) = match std::env::consts::OS {
             "windows" => {
                 let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
-                (
-                    ["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf"]
-                        .map(|file| directory.join(file))
-                        .into(),
-                    0.90,
-                )
+                (["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf"].map(|file| directory.join(file)).into(), 0.90)
             }
             "macos" => (
-                [
-                    "/System/Library/Fonts/SFNS.ttf",
-                    "/System/Library/Fonts/HelveticaNeue.ttc",
-                    "/System/Library/Fonts/Helvetica.ttc",
-                ]
-                .into_iter()
-                .map(PathBuf::from)
-                .collect(),
+                ["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Helvetica.ttc"]
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .collect(),
                 1.0,
             ),
             "linux" => (
@@ -186,17 +168,12 @@ fn system_cjk_font() -> Option<std::sync::Arc<egui::FontData>> {
         let candidates: Vec<PathBuf> = match std::env::consts::OS {
             "windows" => {
                 let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
-                ["msjh.ttc", "msyh.ttc", "meiryo.ttc", "malgun.ttf"]
-                    .map(|file| directory.join(file))
-                    .into()
+                ["msjh.ttc", "msyh.ttc", "meiryo.ttc", "malgun.ttf"].map(|file| directory.join(file)).into()
             }
-            "macos" => [
-                "/System/Library/Fonts/PingFang.ttc",
-                "/System/Library/Fonts/Hiragino Sans GB.ttc",
-            ]
-            .into_iter()
-            .map(PathBuf::from)
-            .collect(),
+            "macos" => ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"]
+                .into_iter()
+                .map(PathBuf::from)
+                .collect(),
             "linux" => [
                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
                 "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
@@ -218,18 +195,12 @@ fn system_mono_font() -> Option<std::sync::Arc<egui::FontData>> {
         let candidates: Vec<PathBuf> = match std::env::consts::OS {
             "windows" => {
                 let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
-                ["consola.ttf", "CascadiaMono.ttf", "lucon.ttf"]
-                    .map(|file| directory.join(file))
-                    .into()
+                ["consola.ttf", "CascadiaMono.ttf", "lucon.ttf"].map(|file| directory.join(file)).into()
             }
-            "macos" => [
-                "/System/Library/Fonts/Menlo.ttc",
-                "/System/Library/Fonts/SFNSMono.ttf",
-                "/System/Library/Fonts/Monaco.ttf",
-            ]
-            .into_iter()
-            .map(PathBuf::from)
-            .collect(),
+            "macos" => ["/System/Library/Fonts/Menlo.ttc", "/System/Library/Fonts/SFNSMono.ttf", "/System/Library/Fonts/Monaco.ttf"]
+                .into_iter()
+                .map(PathBuf::from)
+                .collect(),
             "linux" => [
                 "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
                 "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
@@ -282,13 +253,9 @@ pub fn install_theme(ctx: &egui::Context) {
         heading.push(NAME.to_owned());
         monospace.push(NAME.to_owned());
     }
-    fonts
-        .families
-        .insert(egui::FontFamily::Proportional, proportional);
+    fonts.families.insert(egui::FontFamily::Proportional, proportional);
     fonts.families.insert(display_font(), heading);
-    fonts
-        .families
-        .insert(egui::FontFamily::Monospace, monospace);
+    fonts.families.insert(egui::FontFamily::Monospace, monospace);
     ctx.set_fonts(fonts);
     ctx.set_theme(egui::Theme::Dark);
     let mut style = (*ctx.style()).clone();
@@ -311,8 +278,7 @@ pub fn install_theme(ctx: &egui::Context) {
     visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
     visuals.widgets.hovered.weak_bg_fill = CARD_HI;
     visuals.widgets.hovered.bg_fill = CARD_HI;
-    visuals.widgets.hovered.bg_stroke =
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(78, 242, 202, 110));
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(78, 242, 202, 110));
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
     visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
     visuals.widgets.active.weak_bg_fill = ACCENT_SOFT;
@@ -321,10 +287,7 @@ pub fn install_theme(ctx: &egui::Context) {
     visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, ACTION_INK);
     visuals.widgets.active.corner_radius = CornerRadius::same(8);
     style.text_styles = [
-        (
-            egui::TextStyle::Heading,
-            egui::FontId::new(18.0, display_font()),
-        ),
+        (egui::TextStyle::Heading, egui::FontId::new(18.0, display_font())),
         (egui::TextStyle::Body, egui::FontId::proportional(TYPE_BODY)),
         (egui::TextStyle::Button, egui::FontId::proportional(12.0)),
         (egui::TextStyle::Small, egui::FontId::proportional(10.5)),
@@ -346,18 +309,8 @@ pub fn install_theme(ctx: &egui::Context) {
     visuals.window_corner_radius = CornerRadius::same(13);
     visuals.menu_corner_radius = CornerRadius::same(10);
     visuals.window_stroke = Stroke::new(1.0_f32, BORDER);
-    visuals.window_shadow = egui::epaint::Shadow {
-        offset: [0, 14],
-        blur: 36,
-        spread: 0,
-        color: Color32::from_black_alpha(135),
-    };
-    visuals.popup_shadow = egui::epaint::Shadow {
-        offset: [0, 8],
-        blur: 24,
-        spread: 0,
-        color: Color32::from_black_alpha(110),
-    };
+    visuals.window_shadow = egui::epaint::Shadow { offset: [0, 14], blur: 36, spread: 0, color: Color32::from_black_alpha(135) };
+    visuals.popup_shadow = egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(110) };
     visuals.widgets.open.corner_radius = CornerRadius::same(8);
     ctx.set_style(style);
 }
@@ -377,8 +330,7 @@ pub fn set_temp_unit(ctx: &egui::Context, unit: monitor_hub::settings::TempUnit)
 }
 
 pub fn get_temp_unit(ctx: &egui::Context) -> monitor_hub::settings::TempUnit {
-    ctx.data(|d| d.get_temp(egui::Id::new("mh_temp_unit")))
-        .unwrap_or_default()
+    ctx.data(|d| d.get_temp(egui::Id::new("mh_temp_unit"))).unwrap_or_default()
 }
 
 pub fn animated_bool(ctx: &egui::Context, id: egui::Id, target: bool, seconds: f32) -> f32 {
@@ -399,82 +351,54 @@ pub fn animated_value(ctx: &egui::Context, id: egui::Id, target: f32, seconds: f
     }
 }
 
-pub fn card_frame() -> egui::Frame {
+fn card_frame_inner(radius: u8, margin_x: i8, margin_y: i8, shadow_offset: i8, blur: u8, alpha: u8) -> egui::Frame {
     egui::Frame {
         fill: CARD,
         stroke: Stroke::new(1.0_f32, BORDER),
-        corner_radius: CornerRadius::same(13),
-        inner_margin: egui::Margin {
-            left: 15,
-            right: 15,
-            top: 13,
-            bottom: 13,
-        },
-        shadow: egui::epaint::Shadow {
-            offset: [0, 6],
-            blur: 16,
-            spread: 0,
-            color: Color32::from_black_alpha(52),
-        },
+        corner_radius: CornerRadius::same(radius),
+        inner_margin: egui::Margin { left: margin_x, right: margin_x, top: margin_y, bottom: margin_y },
+        shadow: egui::epaint::Shadow { offset: [0, shadow_offset], blur, spread: 0, color: Color32::from_black_alpha(alpha) },
         ..Default::default()
     }
 }
 
+pub fn card_frame() -> egui::Frame {
+    card_frame_inner(13, 15, 13, 6, 16, 52)
+}
+
 pub fn compact_card_frame() -> egui::Frame {
-    egui::Frame {
-        fill: CARD,
-        stroke: Stroke::new(1.0_f32, BORDER),
-        corner_radius: CornerRadius::same(11),
-        inner_margin: egui::Margin {
-            left: 11,
-            right: 11,
-            top: 9,
-            bottom: 9,
-        },
-        shadow: egui::epaint::Shadow {
-            offset: [0, 3],
-            blur: 10,
-            spread: 0,
-            color: Color32::from_black_alpha(36),
-        },
-        ..Default::default()
-    }
+    card_frame_inner(11, 11, 9, 3, 10, 36)
 }
 
 /// Paint an optical 1px top specular light-catch rim along a card rect.
 pub fn paint_specular_rim(painter: &egui::Painter, rect: egui::Rect, radius: f32, color: Color32) {
     let inset = radius.max(6.0);
     if rect.width() > inset * 2.0 {
-        painter.hline(
-            (rect.left() + inset)..=(rect.right() - inset),
-            rect.top() + 0.75,
-            Stroke::new(1.0_f32, color),
-        );
+        painter.hline((rect.left() + inset)..=(rect.right() - inset), rect.top() + 0.75, Stroke::new(1.0_f32, color));
     }
+}
+
+fn glass_card_with<R>(
+    frame: egui::Frame,
+    radius: f32,
+    ui: &mut egui::Ui,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let inner = frame.show(ui, add_contents);
+    if ui.is_rect_visible(inner.response.rect) {
+        paint_specular_rim(ui.painter(), inner.response.rect, radius, SPECULAR);
+    }
+    inner
 }
 
 /// Render an optical glass card with a subtle top specular rim highlight.
-pub fn glass_card<R>(
-    ui: &mut egui::Ui,
-    add_contents: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::InnerResponse<R> {
-    let inner = card_frame().show(ui, add_contents);
-    if ui.is_rect_visible(inner.response.rect) {
-        paint_specular_rim(ui.painter(), inner.response.rect, 13.0, SPECULAR);
-    }
-    inner
+pub fn glass_card<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<R> {
+    glass_card_with(card_frame(), 13.0, ui, add_contents)
 }
 
 /// Render a compact optical glass card with a subtle top specular rim highlight.
-pub fn compact_glass_card<R>(
-    ui: &mut egui::Ui,
-    add_contents: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::InnerResponse<R> {
-    let inner = compact_card_frame().show(ui, add_contents);
-    if ui.is_rect_visible(inner.response.rect) {
-        paint_specular_rim(ui.painter(), inner.response.rect, 11.0, SPECULAR);
-    }
-    inner
+pub fn compact_glass_card<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<R> {
+    glass_card_with(compact_card_frame(), 11.0, ui, add_contents)
 }
 
 /// Split a headline reading (e.g. `"39%"`, `"45 °C"`, `"8.0 GB"`) into a single
@@ -489,15 +413,7 @@ pub fn split_metric_galley(
 ) -> std::sync::Arc<egui::Galley> {
     let split_at = text
         .char_indices()
-        .find(|&(idx, ch)| {
-            idx > 0
-                && !ch.is_ascii_digit()
-                && ch != '.'
-                && ch != ','
-                && ch != '-'
-                && ch != '+'
-                && ch != '<'
-        })
+        .find(|&(idx, ch)| idx > 0 && !ch.is_ascii_digit() && ch != '.' && ch != ',' && ch != '-' && ch != '+' && ch != '<')
         .map(|(idx, _)| idx);
 
     let mut job = egui::text::LayoutJob::default();
@@ -507,11 +423,7 @@ pub fn split_metric_galley(
             job.append(
                 num,
                 0.0,
-                egui::TextFormat {
-                    font_id: egui::FontId::new(main_size, display_font()),
-                    color: main_color,
-                    ..Default::default()
-                },
+                egui::TextFormat { font_id: egui::FontId::new(main_size, display_font()), color: main_color, ..Default::default() },
             );
             job.append(
                 unit,
@@ -527,11 +439,7 @@ pub fn split_metric_galley(
             job.append(
                 text,
                 0.0,
-                egui::TextFormat {
-                    font_id: egui::FontId::new(main_size, display_font()),
-                    color: main_color,
-                    ..Default::default()
-                },
+                egui::TextFormat { font_id: egui::FontId::new(main_size, display_font()), color: main_color, ..Default::default() },
             );
         }
     }
@@ -613,11 +521,7 @@ pub fn smart_color(smart: &str) -> Color32 {
     if lower.is_empty() {
         return MUTED;
     }
-    if lower.contains("unhealthy")
-        || lower.contains("fail")
-        || lower.contains("bad")
-        || lower.contains("error")
-    {
+    if lower.contains("unhealthy") || lower.contains("fail") || lower.contains("bad") || lower.contains("error") {
         return RED;
     }
     if lower.contains("warn") || lower.contains("caution") || lower.contains("degrad") {
@@ -774,12 +678,7 @@ pub fn timestamp_text(unix: u64) -> String {
     let days = (unix / 86_400) as i64;
     let seconds = (unix % 86_400) as u32;
     let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC",
-        seconds / 3600,
-        (seconds % 3600) / 60,
-        seconds % 60
-    )
+    format!("{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
 }
 
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
@@ -823,12 +722,7 @@ pub fn apply_dark_titlebar() {
     }
     #[link(name = "dwmapi")]
     extern "system" {
-        fn DwmSetWindowAttribute(
-            hwnd: Hwnd,
-            attr: Dword,
-            value: *const c_void,
-            size: Dword,
-        ) -> Hresult;
+        fn DwmSetWindowAttribute(hwnd: Hwnd, attr: Dword, value: *const c_void, size: Dword) -> Hresult;
     }
 
     extern "system" fn callback(hwnd: Hwnd, target_pid: isize) -> Bool {

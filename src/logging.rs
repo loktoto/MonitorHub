@@ -28,11 +28,7 @@ pub struct Recorder {
 }
 impl Recorder {
     pub fn start(path: &Path) -> Result<Self, String> {
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map_err(|e| format!("Cannot create log: {e}"))?;
+        let file = OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| format!("Cannot create log: {e}"))?;
         Ok(Self::from_writer(file))
     }
 
@@ -43,16 +39,7 @@ impl Recorder {
         std::thread::spawn(move || {
             let result = (|| -> Result<(), String> {
                 let mut writer = csv::Writer::from_writer(output);
-                writer
-                    .write_record([
-                        "recorded_unix_ms",
-                        "category",
-                        "sensor_key",
-                        "label",
-                        "value",
-                        "unit",
-                    ])
-                    .map_err(|e| e.to_string())?;
+                writer.write_record(["recorded_unix_ms", "category", "sensor_key", "label", "value", "unit"]).map_err(|e| e.to_string())?;
                 let mut count = 0;
                 for batch in receiver {
                     if count + batch.rows.len() > MAX_ROWS {
@@ -86,11 +73,7 @@ impl Recorder {
                 s.closed = true;
             }
         });
-        Self {
-            sender: Some(sender),
-            status,
-            last: None,
-        }
+        Self { sender: Some(sender), status, last: None }
     }
     pub fn record(&mut self, snapshot: &Snapshot, now: Instant) {
         let Some(at) = snapshot.updated_at else {
@@ -98,9 +81,7 @@ impl Recorder {
         };
         if !snapshot.ready
             || self.last.is_some_and(|last| at <= last)
-            || now
-                .checked_duration_since(at)
-                .is_none_or(|age| age >= Duration::from_secs(3))
+            || now.checked_duration_since(at).is_none_or(|age| age >= Duration::from_secs(3))
         {
             return;
         }
@@ -122,10 +103,7 @@ impl Recorder {
                 "cpu".into(),
                 "total".into(),
                 "CPU usage".into(),
-                snapshot
-                    .cpu_usage
-                    .is_finite()
-                    .then_some(snapshot.cpu_usage as f64),
+                snapshot.cpu_usage.is_finite().then_some(snapshot.cpu_usage as f64),
                 "%".into(),
             ));
         }
@@ -148,13 +126,7 @@ impl Recorder {
             ));
         }
         for f in &snapshot.fans {
-            rows.push((
-                "fan".into(),
-                f.key.clone(),
-                f.label.clone(),
-                f.rpm.filter(|v| v.is_finite()).map(f64::from),
-                "RPM".into(),
-            ));
+            rows.push(("fan".into(), f.key.clone(), f.label.clone(), f.rpm.filter(|v| v.is_finite()).map(f64::from), "RPM".into()));
         }
         match sender.try_send(Batch { unix_ms, rows }) {
             Ok(()) => {}
@@ -172,14 +144,11 @@ impl Recorder {
         self.sender = None;
     }
     pub fn status(&self) -> LogStatus {
-        self.status
-            .lock()
-            .map(|s| s.clone())
-            .unwrap_or_else(|_| LogStatus {
-                error: Some("Cannot read logging status.".into()),
-                closed: true,
-                ..Default::default()
-            })
+        self.status.lock().map(|s| s.clone()).unwrap_or_else(|_| LogStatus {
+            error: Some("Cannot read logging status.".into()),
+            closed: true,
+            ..Default::default()
+        })
     }
     pub fn active(&self) -> bool {
         self.sender.is_some() && !self.status().closed
@@ -193,10 +162,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "hub-log-{}-{}.csv",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
         let now = Instant::now();
         let snapshot = Snapshot {

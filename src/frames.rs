@@ -29,9 +29,7 @@ pub fn read(path: &Path) -> Result<FrameSummary, String> {
     }
     let file = File::open(path).map_err(|e| format!("Cannot open capture: {e}"))?;
     let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("Cannot read capture: {e}"))?;
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|e| format!("Cannot read capture: {e}"))?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err("Capture exceeds the 32 MiB limit.".into());
     }
@@ -39,21 +37,12 @@ pub fn read(path: &Path) -> Result<FrameSummary, String> {
 }
 fn parse(bytes: &[u8]) -> Result<FrameSummary, String> {
     let mut reader = csv::Reader::from_reader(bytes);
-    let headers = reader
-        .headers()
-        .map_err(|e| format!("Invalid CSV header: {e}"))?
-        .clone();
+    let headers = reader.headers().map_err(|e| format!("Invalid CSV header: {e}"))?.clone();
     let index = |name: &str| -> Result<Option<usize>, String> {
-        let mut matches = headers.iter().enumerate().filter(|(_, header)| {
-            header
-                .trim_start_matches('\u{feff}')
-                .eq_ignore_ascii_case(name)
-        });
+        let mut matches = headers.iter().enumerate().filter(|(_, header)| header.trim_start_matches('\u{feff}').eq_ignore_ascii_case(name));
         let index = matches.next().map(|(index, _)| index);
         if matches.next().is_some() {
-            return Err(format!(
-                "Duplicate {name} columns; each recognized column must appear only once."
-            ));
+            return Err(format!("Duplicate {name} columns; each recognized column must appear only once."));
         }
         Ok(index)
     };
@@ -74,18 +63,11 @@ fn parse(bytes: &[u8]) -> Result<FrameSummary, String> {
     let mut cpu_busy = (0.0, 0_usize);
     let mut gpu_busy = (0.0, 0_usize);
     let mut row = csv::StringRecord::new();
-    while reader
-        .read_record(&mut row)
-        .map_err(|e| format!("Invalid CSV row: {e}"))?
-    {
+    while reader.read_record(&mut row).map_err(|e| format!("Invalid CSV row: {e}"))? {
         if times.len() >= MAX_ROWS {
             return Err("Capture exceeds the 500,000-row limit.".into());
         }
-        let id = (
-            row.get(application).unwrap_or(""),
-            row.get(pid).unwrap_or(""),
-            row.get(chain).unwrap_or(""),
-        );
+        let id = (row.get(application).unwrap_or(""), row.get(pid).unwrap_or(""), row.get(chain).unwrap_or(""));
         if id.0.is_empty() || id.1.is_empty() || id.2.is_empty() {
             return Err("A row has incomplete process or swap-chain identity.".into());
         }
@@ -96,11 +78,7 @@ fn parse(bytes: &[u8]) -> Result<FrameSummary, String> {
         } else {
             identity = Some((id.0.to_owned(), id.1.to_owned(), id.2.to_owned()));
         }
-        let value = |index: usize| {
-            row.get(index)
-                .and_then(|v| v.parse::<f64>().ok())
-                .filter(|v| v.is_finite() && *v >= 0.0)
-        };
+        let value = |index: usize| row.get(index).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0);
         let milliseconds = value(time).unwrap_or(0.0);
         times.push(milliseconds);
         if milliseconds == 0.0 {
@@ -121,10 +99,7 @@ fn parse(bytes: &[u8]) -> Result<FrameSummary, String> {
         .chunks(rows_per_point)
         .enumerate()
         .filter_map(|(group, values)| {
-            let (offset, &ms) = values
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.total_cmp(b.1))?;
+            let (offset, &ms) = values.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1))?;
             (ms > 0.0).then_some([(group * rows_per_point + offset + 1) as f64, ms])
         })
         .collect();
@@ -136,13 +111,8 @@ fn parse(bytes: &[u8]) -> Result<FrameSummary, String> {
     let count = times.len();
     let slow_count = count.div_ceil(100);
     let average_fps = count as f64 * 1000.0 / times.iter().sum::<f64>();
-    let one_percent_low_fps =
-        slow_count as f64 * 1000.0 / times[count - slow_count..].iter().sum::<f64>();
-    if !average_fps.is_finite()
-        || average_fps <= 0.0
-        || !one_percent_low_fps.is_finite()
-        || one_percent_low_fps <= 0.0
-    {
+    let one_percent_low_fps = slow_count as f64 * 1000.0 / times[count - slow_count..].iter().sum::<f64>();
+    if !average_fps.is_finite() || average_fps <= 0.0 || !one_percent_low_fps.is_finite() || one_percent_low_fps <= 0.0 {
         return Err("Displayed-frame times are outside the supported numeric range.".into());
     }
     let p99_ms = times[(count * 99).div_ceil(100).saturating_sub(1)];
@@ -150,8 +120,7 @@ fn parse(bytes: &[u8]) -> Result<FrameSummary, String> {
         let mean = sum / count as f64;
         mean.is_finite().then_some(mean)
     };
-    let (application, process_id, swap_chain) =
-        identity.ok_or("No frame samples carried a process identity.")?;
+    let (application, process_id, swap_chain) = identity.ok_or("No frame samples carried a process identity.")?;
     Ok(FrameSummary {
         application,
         process_id,
@@ -173,7 +142,10 @@ mod tests {
     use super::*;
     #[test]
     fn computes_display_intervals_and_excludes_missing_rows() {
-        let r = parse(b"Application,ProcessID,SwapChainAddress,MsBetweenDisplayChange,MsCPUBusy\nGame,1,0x1,10,2\nGame,1,0x1,NA,5\nGame,1,0x1,20,4\n").unwrap();
+        let r = parse(
+            b"Application,ProcessID,SwapChainAddress,MsBetweenDisplayChange,MsCPUBusy\nGame,1,0x1,10,2\nGame,1,0x1,NA,5\nGame,1,0x1,20,4\n",
+        )
+        .unwrap();
         assert_eq!(r.valid, 2);
         assert_eq!(r.skipped, 1);
         assert!((r.average_fps - 66.6667).abs() < 0.01);
@@ -199,10 +171,7 @@ mod tests {
         assert_eq!(summary.rows_per_point, 2);
         assert_eq!(summary.timeline.len(), MAX_PLOT_POINTS - 1);
         assert!(summary.timeline.contains(&[7.0, 75.0]));
-        assert!(!summary
-            .timeline
-            .iter()
-            .any(|point| point[0] == 3.0 || point[0] == 4.0));
+        assert!(!summary.timeline.iter().any(|point| point[0] == 3.0 || point[0] == 4.0));
         assert_eq!(summary.p99_ms, 16.0);
     }
     #[test]
@@ -220,47 +189,32 @@ mod tests {
             ("MsCPUBusy", "mscpubusy"),
             ("MsGPUBusy", "msgpubusy"),
         ] {
-            let mut headers = vec![
-                "Application",
-                "ProcessID",
-                "SwapChainAddress",
-                "DisplayedTime",
-            ];
+            let mut headers = vec!["Application", "ProcessID", "SwapChainAddress", "DisplayedTime"];
             if !headers.contains(&name) {
                 headers.push(name);
             }
             headers.push(duplicate);
             let csv = format!("{}\n", headers.join(","));
-            assert!(
-                matches!(parse(csv.as_bytes()), Err(err) if err.starts_with(&format!("Duplicate {name} columns")))
-            );
+            assert!(matches!(parse(csv.as_bytes()), Err(err) if err.starts_with(&format!("Duplicate {name} columns"))));
         }
         for values in ["10,100", "100,10"] {
-            let csv = format!(
-                "Application,ProcessID,SwapChainAddress,DisplayedTime,DisplayedTime\nGame,1,0x1,{values}\n"
-            );
-            assert!(
-                matches!(parse(csv.as_bytes()), Err(err) if err.starts_with("Duplicate DisplayedTime columns"))
-            );
+            let csv = format!("Application,ProcessID,SwapChainAddress,DisplayedTime,DisplayedTime\nGame,1,0x1,{values}\n");
+            assert!(matches!(parse(csv.as_bytes()), Err(err) if err.starts_with("Duplicate DisplayedTime columns")));
         }
     }
 
     #[test]
     fn allows_distinct_timing_fields_and_repeated_unused_headers() {
-        let summary = parse(b"Application,ProcessID,SwapChainAddress,DisplayedTime,MsBetweenDisplayChange,Unused,Unused\nGame,1,0x1,10,100,x,y\n").unwrap();
+        let summary =
+            parse(b"Application,ProcessID,SwapChainAddress,DisplayedTime,MsBetweenDisplayChange,Unused,Unused\nGame,1,0x1,10,100,x,y\n")
+                .unwrap();
         assert_eq!(summary.column, "DisplayedTime");
         assert_eq!(summary.average_fps, 100.0);
     }
 
     #[test]
     fn refuses_ambiguous_or_missing_display_data() {
-        assert!(parse(
-            b"Application,ProcessID,SwapChainAddress,MsBetweenPresents\nGame,1,0x1,10\n"
-        )
-        .is_err());
-        assert!(parse(
-            b"Application,ProcessID,SwapChainAddress,DisplayedTime\nGame,1,0x1,10\nGame,1,0x2,10\n"
-        )
-        .is_err());
+        assert!(parse(b"Application,ProcessID,SwapChainAddress,MsBetweenPresents\nGame,1,0x1,10\n").is_err());
+        assert!(parse(b"Application,ProcessID,SwapChainAddress,DisplayedTime\nGame,1,0x1,10\nGame,1,0x2,10\n").is_err());
     }
 }

@@ -10,22 +10,12 @@ use monitor_hub::{
 use std::{sync::Arc, time::Instant};
 
 fn main() {
-    let mut snapshot = Snapshot {
-        ready: true,
-        cpu_usage: 42.0,
-        ..Default::default()
-    };
+    let mut snapshot = Snapshot { ready: true, cpu_usage: 42.0, ..Default::default() };
     // Simulate a heavy workstation: 128 threads, 500 processes, 100 sensors.
     snapshot.cores = (0..128).map(|i| ((i * 7) % 100) as f32).collect();
     snapshot.core_mhz = vec![3600; 128];
-    snapshot.processes = (0..500)
-        .map(|pid| Process {
-            pid,
-            name: format!("process-{pid}"),
-            cpu_usage: pid as f32 / 10.0,
-            memory: 1_000_000,
-        })
-        .collect();
+    snapshot.processes =
+        (0..500).map(|pid| Process { pid, name: format!("process-{pid}"), cpu_usage: pid as f32 / 10.0, memory: 1_000_000 }).collect();
     snapshot.temperatures = (0..100)
         .map(|i| Temperature {
             key: format!("T{i:03}"),

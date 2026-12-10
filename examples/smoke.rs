@@ -1,9 +1,7 @@
 //! Bounded local smoke run: CPU, 1 MiB RAM, 1 MiB file, unavailable GPU, JSON export.
 use monitor_hub::{
     report::{self, Format},
-    stress::{
-        self, Config, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext, State, Status,
-    },
+    stress::{self, Config, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext, State, Status},
     telemetry::{self, Snapshot},
 };
 use std::{
@@ -25,30 +23,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             test_gpu = true;
         } else if arg == "--gpu-worker-exe" {
             test_gpu = true;
-            worker_executable = Some(PathBuf::from(
-                args.next().ok_or("Missing GPU worker executable path")?,
-            ));
+            worker_executable = Some(PathBuf::from(args.next().ok_or("Missing GPU worker executable path")?));
         } else {
             return Err(format!("Unknown smoke option: {}", arg.to_string_lossy()).into());
         }
     }
-    let root = std::env::temp_dir().join(format!(
-        "hub-smoke-{}-{}",
-        std::process::id(),
-        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
-    ));
+    let root =
+        std::env::temp_dir().join(format!("hub-smoke-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()));
     fs::create_dir(&root)?;
     let snapshot = Arc::new(Mutex::new(Arc::new(Snapshot::default())));
     let stop = Arc::new(AtomicBool::new(false));
     let reset = Arc::new(AtomicBool::new(false));
     let interval = Arc::new(AtomicU64::new(1000));
-    let telemetry = telemetry::spawn(
-        snapshot.clone(),
-        stop.clone(),
-        reset.clone(),
-        interval.clone(),
-        Arc::new(AtomicBool::new(true)),
-    );
+    let telemetry = telemetry::spawn(snapshot.clone(), stop.clone(), reset.clone(), interval.clone(), Arc::new(AtomicBool::new(true)));
     let until = Instant::now() + Duration::from_secs(20);
     while !snapshot.lock().unwrap().ready && Instant::now() < until {
         thread::sleep(Duration::from_millis(50));
@@ -61,29 +48,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if test_gpu && physical_gpu.is_none() {
         return Err("--gpu requested, but the platform reported no hardware adapter".into());
     }
-    println!("Telemetry: CPU {}, {} logical CPUs, {} bytes RAM, {} volumes, {} adapters, {} temperature sensors, {} fans",sample.cpu_name,sample.cores.len(),sample.memory_total,sample.disks.len(),sample.adapters.len(),sample.temperatures.len(),sample.fans.len());
+    println!(
+        "Telemetry: CPU {}, {} logical CPUs, {} bytes RAM, {} volumes, {} adapters, {} temperature sensors, {} fans",
+        sample.cpu_name,
+        sample.cores.len(),
+        sample.memory_total,
+        sample.disks.len(),
+        sample.adapters.len(),
+        sample.temperatures.len(),
+        sample.fans.len()
+    );
     println!(
         "Graphics sources: {} total, {} IORegistry utilization sources",
         sample.gpus.len(),
-        sample
-            .gpus
-            .iter()
-            .filter(|g| g.name.starts_with("IORegistry source:"))
-            .count()
+        sample.gpus.iter().filter(|g| g.name.starts_with("IORegistry source:")).count()
     );
     if !sample.processes.iter().any(|p| p.pid == std::process::id()) {
         return Err("The telemetry process list did not include the smoke process".into());
     }
-    println!(
-        "Process telemetry: own PID found among {} reported processes",
-        sample.processes.len()
-    );
+    println!("Process telemetry: own PID found among {} reported processes", sample.processes.len());
     println!(
         "CPU range: {:?}-{:?}% · memory range: {:?}-{:?}%",
-        sample.cpu_range.min,
-        sample.cpu_range.max,
-        sample.memory_range.min,
-        sample.memory_range.max
+        sample.cpu_range.min, sample.cpu_range.max, sample.memory_range.min, sample.memory_range.max
     );
     let state = Arc::new(Mutex::new(State::default()));
     let cancel = Arc::new(AtomicBool::new(false));
@@ -91,11 +77,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cpu: sample.cpu_name.clone(),
         logical_cpus: sample.cores.len(),
         memory_total: sample.memory_total,
-        adapters: sample
-            .adapters
-            .iter()
-            .map(|a| format!("{} · {}", a.name, a.backend))
-            .collect(),
+        adapters: sample.adapters.iter().map(|a| format!("{} · {}", a.name, a.backend)).collect(),
         os: sysinfo::System::long_os_version().unwrap_or_default(),
         snapshot_age_seconds: sample.updated_at.map(|x| x.elapsed().as_secs_f64()),
     };
@@ -113,13 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         gpu_intensity: GpuIntensity::Standard,
         ..Config::default()
     };
-    stress::start(
-        cancel_config,
-        state.clone(),
-        cancel.clone(),
-        None,
-        context.clone(),
-    )?;
+    stress::start(cancel_config, state.clone(), cancel.clone(), None, context.clone())?;
     thread::sleep(Duration::from_millis(50));
     cancel.store(true, Ordering::Relaxed);
     let until = Instant::now() + Duration::from_secs(20);
@@ -133,16 +109,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     println!("CPU cancellation: Stopped; restarting");
-    for kind in [
-        Kind::Cpu,
-        Kind::Memory,
-        Kind::Disk,
-        Kind::Gpu,
-        Kind::Combined,
-    ] {
-        let adapter = (test_gpu && kind == Kind::Gpu)
-            .then_some(physical_gpu)
-            .flatten();
+    for kind in [Kind::Cpu, Kind::Memory, Kind::Disk, Kind::Gpu, Kind::Combined] {
+        let adapter = (test_gpu && kind == Kind::Gpu).then_some(physical_gpu).flatten();
         let cfg = Config {
             kind,
             seconds: if adapter.is_some() { 3 } else { 1 },
@@ -153,11 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             disk_write_limit_mib: 1,
             mem_pattern: MemPattern::Alternating,
             disk_pattern: DiskPattern::Constant,
-            gpu_intensity: if adapter.is_some() {
-                GpuIntensity::Light
-            } else {
-                GpuIntensity::Standard
-            },
+            gpu_intensity: if adapter.is_some() { GpuIntensity::Light } else { GpuIntensity::Standard },
             ..Config::default()
         };
         if let (Some(adapter), Some(executable)) = (adapter, worker_executable.as_ref()) {
@@ -170,13 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 executable.clone(),
             )?;
         } else {
-            stress::start(
-                cfg,
-                state.clone(),
-                cancel.clone(),
-                adapter.map(|a| a.handle.clone()),
-                context.clone(),
-            )?;
+            stress::start(cfg, state.clone(), cancel.clone(), adapter.map(|a| a.handle.clone()), context.clone())?;
         }
         let until = Instant::now() + Duration::from_secs(20);
         while state.lock().unwrap().running && Instant::now() < until {
@@ -188,11 +146,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err(format!("{kind:?} did not stop").into());
         }
         let result = guard.results.last().ok_or("missing result")?;
-        let expected = if kind == Kind::Gpu && adapter.is_none() {
-            Status::Unavailable
-        } else {
-            Status::Completed
-        };
+        let expected = if kind == Kind::Gpu && adapter.is_none() { Status::Unavailable } else { Status::Completed };
         println!("{kind:?}: {} — {}", result.status, result.detail);
         if result.status != expected {
             return Err(format!("{kind:?}: expected {expected}, got {}", result.status).into());
@@ -200,12 +154,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if let (Some(executable), Some(adapter)) = (worker_executable, physical_gpu) {
         stress::start_gpu_in_worker(
-            Config {
-                kind: Kind::Gpu,
-                run_mode: stress::RunMode::Continuous,
-                gpu_intensity: GpuIntensity::Light,
-                ..Config::default()
-            },
+            Config { kind: Kind::Gpu, run_mode: stress::RunMode::Continuous, gpu_intensity: GpuIntensity::Light, ..Config::default() },
             state.clone(),
             cancel.clone(),
             Some(adapter.handle.clone()),
@@ -223,13 +172,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             thread::sleep(Duration::from_millis(25));
         }
         let guard = state.lock().unwrap();
-        if !made_progress
-            || guard.running
-            || !guard
-                .results
-                .last()
-                .is_some_and(|result| result.status == Status::Stopped)
-        {
+        if !made_progress || guard.running || !guard.results.last().is_some_and(|result| result.status == Status::Stopped) {
             return Err("Isolated GPU worker did not stop after verified work".into());
         }
         println!("Isolated GPU cancellation: Stopped after verified work");
@@ -245,9 +188,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if report_json["results"].as_array().map(Vec::len) != Some(records.len()) {
         return Err("report did not contain all results".into());
     }
-    if report::export(&report_path, Format::Json, &records).is_ok()
-        || fs::read(&report_path)? != bytes
-    {
+    if report::export(&report_path, Format::Json, &records).is_ok() || fs::read(&report_path)? != bytes {
         return Err("report overwrite protection failed".into());
     }
     println!("JSON report, overwrite protection and scratch cleanup: OK");

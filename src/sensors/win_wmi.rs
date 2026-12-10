@@ -19,19 +19,11 @@ struct Guid {
     data4: [u8; 8],
 }
 
-const CLSID_WBEM_LOCATOR: Guid = Guid {
-    data1: 0x4590_f811,
-    data2: 0x1d3a,
-    data3: 0x11d0,
-    data4: [0x89, 0x1f, 0x00, 0xaa, 0x00, 0x4b, 0x2e, 0x24],
-};
+const CLSID_WBEM_LOCATOR: Guid =
+    Guid { data1: 0x4590_f811, data2: 0x1d3a, data3: 0x11d0, data4: [0x89, 0x1f, 0x00, 0xaa, 0x00, 0x4b, 0x2e, 0x24] };
 
-const IID_IWBEM_LOCATOR: Guid = Guid {
-    data1: 0xdc12_a687,
-    data2: 0x737f,
-    data3: 0x11cf,
-    data4: [0x88, 0x4d, 0x00, 0xaa, 0x00, 0x4b, 0x2e, 0x24],
-};
+const IID_IWBEM_LOCATOR: Guid =
+    Guid { data1: 0xdc12_a687, data2: 0x737f, data3: 0x11cf, data4: [0x88, 0x4d, 0x00, 0xaa, 0x00, 0x4b, 0x2e, 0x24] };
 
 const COINIT_MULTITHREADED: u32 = 0x0;
 const CLSCTX_INPROC_SERVER: u32 = 0x1;
@@ -63,13 +55,7 @@ struct Variant {
 
 impl Variant {
     fn empty() -> Self {
-        Self {
-            vt: 0,
-            reserved1: 0,
-            reserved2: 0,
-            reserved3: 0,
-            data: [0; 2],
-        }
+        Self { vt: 0, reserved1: 0, reserved2: 0, reserved3: 0, data: [0; 2] }
     }
 
     fn as_string(&self) -> Option<String> {
@@ -91,9 +77,7 @@ impl Variant {
     fn as_u32(&self) -> Option<u32> {
         let bytes = self.data[0].to_ne_bytes();
         match self.vt {
-            VT_I4 => i32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
-                .try_into()
-                .ok(),
+            VT_I4 => i32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]).try_into().ok(),
             VT_UI4 => Some(u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])),
             VT_I2 => i16::from_ne_bytes([bytes[0], bytes[1]]).try_into().ok(),
             VT_UI2 => Some(u32::from(u16::from_ne_bytes([bytes[0], bytes[1]]))),
@@ -110,8 +94,7 @@ impl Variant {
                 #[cfg(target_pointer_width = "64")]
                 let val = f64::from_bits(self.data[0] as u64) as f32;
                 #[cfg(target_pointer_width = "32")]
-                let val =
-                    f64::from_bits((self.data[0] as u64) | ((self.data[1] as u64) << 32)) as f32;
+                let val = f64::from_bits((self.data[0] as u64) | ((self.data[1] as u64) << 32)) as f32;
                 Some(val)
             }
             VT_I4 => Some(i32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f32),
@@ -133,13 +116,7 @@ impl Drop for Variant {
 #[link(name = "ole32")]
 extern "system" {
     fn CoInitializeEx(reserved: *mut c_void, coinit: u32) -> i32;
-    fn CoCreateInstance(
-        rclsid: *const Guid,
-        outer: *mut c_void,
-        clsctx: u32,
-        riid: *const Guid,
-        ppv: *mut *mut c_void,
-    ) -> i32;
+    fn CoCreateInstance(rclsid: *const Guid, outer: *mut c_void, clsctx: u32, riid: *const Guid, ppv: *mut *mut c_void) -> i32;
     fn CoSetProxyBlanket(
         proxy: *mut c_void,
         authn_svc: u32,
@@ -197,8 +174,7 @@ impl Drop for ComPtr {
     fn drop(&mut self) {
         if !self.0.is_null() {
             unsafe {
-                let release: extern "system" fn(*mut c_void) -> u32 =
-                    std::mem::transmute(self.vtable_fn(2));
+                let release: extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(self.vtable_fn(2));
                 release(self.0);
             }
         }
@@ -221,22 +197,9 @@ impl WmiRow {
         let wide: Vec<u16> = property.encode_utf16().chain(std::iter::once(0)).collect();
         let mut val = Variant::empty();
         let hr = unsafe {
-            let get_fn: extern "system" fn(
-                *mut c_void,
-                *const u16,
-                i32,
-                *mut Variant,
-                *mut i32,
-                *mut i32,
-            ) -> i32 = std::mem::transmute(self.obj.vtable_fn(4));
-            get_fn(
-                self.obj.as_ptr(),
-                wide.as_ptr(),
-                0,
-                &mut val,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
+            let get_fn: extern "system" fn(*mut c_void, *const u16, i32, *mut Variant, *mut i32, *mut i32) -> i32 =
+                std::mem::transmute(self.obj.vtable_fn(4));
+            get_fn(self.obj.as_ptr(), wide.as_ptr(), 0, &mut val, std::ptr::null_mut(), std::ptr::null_mut())
         };
         (hr >= 0).then_some(val)
     }
@@ -261,13 +224,7 @@ impl WmiNamespace {
         }
         let mut locator_ptr: *mut c_void = std::ptr::null_mut();
         let hr = unsafe {
-            CoCreateInstance(
-                &CLSID_WBEM_LOCATOR,
-                std::ptr::null_mut(),
-                CLSCTX_INPROC_SERVER,
-                &IID_IWBEM_LOCATOR,
-                &mut locator_ptr,
-            )
+            CoCreateInstance(&CLSID_WBEM_LOCATOR, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_IWBEM_LOCATOR, &mut locator_ptr)
         };
         if hr < 0 || locator_ptr.is_null() {
             return None;
@@ -323,14 +280,8 @@ impl WmiNamespace {
         let query = Bstr::new(wql)?;
         let mut enum_ptr: *mut c_void = std::ptr::null_mut();
         let hr = unsafe {
-            let exec_fn: extern "system" fn(
-                *mut c_void,
-                *const u16,
-                *const u16,
-                i32,
-                *mut c_void,
-                *mut *mut c_void,
-            ) -> i32 = std::mem::transmute(self.services.vtable_fn(20));
+            let exec_fn: extern "system" fn(*mut c_void, *const u16, *const u16, i32, *mut c_void, *mut *mut c_void) -> i32 =
+                std::mem::transmute(self.services.vtable_fn(20));
             exec_fn(
                 self.services.as_ptr(),
                 lang.as_ptr(),
@@ -350,19 +301,11 @@ impl WmiNamespace {
         for _ in 0..4096 {
             let mut obj_ptr: *mut c_void = std::ptr::null_mut();
             let mut returned = 0u32;
-            let hr = next_fn(
-                enumerator.as_ptr(),
-                WBEM_INFINITE,
-                1,
-                &mut obj_ptr,
-                &mut returned,
-            );
+            let hr = next_fn(enumerator.as_ptr(), WBEM_INFINITE, 1, &mut obj_ptr, &mut returned);
             if hr != 0 || returned == 0 || obj_ptr.is_null() {
                 break;
             }
-            rows.push(WmiRow {
-                obj: ComPtr(obj_ptr),
-            });
+            rows.push(WmiRow { obj: ComPtr(obj_ptr) });
         }
         Some(rows)
     }

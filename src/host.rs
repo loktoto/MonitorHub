@@ -20,10 +20,7 @@ use egui_winit::winit::{
 };
 use glutin::{
     config::ConfigTemplateBuilder,
-    context::{
-        ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext,
-        PossiblyCurrentGlContext,
-    },
+    context::{ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext, PossiblyCurrentGlContext},
     display::{Display, GetGlDisplay, GlDisplay},
     surface::{GlSurface, Surface, SurfaceAttributesBuilder, SwapInterval, WindowSurface},
 };
@@ -61,51 +58,30 @@ struct GlutinSurface {
 }
 
 impl GlutinSurface {
-    unsafe fn create(
-        event_loop: &ActiveEventLoop,
-        cfg: &WindowConfig,
-    ) -> Result<(Self, Arc<glow::Context>), String> {
+    unsafe fn create(event_loop: &ActiveEventLoop, cfg: &WindowConfig) -> Result<(Self, Arc<glow::Context>), String> {
         let mut attrs = WindowAttributes::default()
             .with_title(&cfg.title)
             .with_resizable(true)
-            .with_inner_size(LogicalSize::new(
-                f64::from(cfg.inner_size[0]),
-                f64::from(cfg.inner_size[1]),
-            ))
-            .with_min_inner_size(LogicalSize::new(
-                f64::from(cfg.min_inner_size[0]),
-                f64::from(cfg.min_inner_size[1]),
-            ))
+            .with_inner_size(LogicalSize::new(f64::from(cfg.inner_size[0]), f64::from(cfg.inner_size[1])))
+            .with_min_inner_size(LogicalSize::new(f64::from(cfg.min_inner_size[0]), f64::from(cfg.min_inner_size[1])))
             .with_visible(false);
         if let Ok(icon) = Icon::from_rgba(cfg.icon_rgba.clone(), cfg.icon_width, cfg.icon_height) {
             attrs = attrs.with_window_icon(Some(icon));
         }
 
-        let template = ConfigTemplateBuilder::new()
-            .prefer_hardware_accelerated(None)
-            .with_depth_size(0)
-            .with_stencil_size(0)
-            .with_transparency(false);
+        let template =
+            ConfigTemplateBuilder::new().prefer_hardware_accelerated(None).with_depth_size(0).with_stencil_size(0).with_transparency(false);
 
         let (mut window, gl_config) = glutin_winit::DisplayBuilder::new()
             .with_window_attributes(Some(attrs.clone()))
-            .build(event_loop, template, |mut configs| {
-                configs
-                    .next()
-                    .expect("no compatible OpenGL framebuffer configuration found")
-            })
+            .build(event_loop, template, |mut configs| configs.next().expect("no compatible OpenGL framebuffer configuration found"))
             .map_err(|e| format!("Could not initialize OpenGL display: {e}"))?;
 
         let gl_display = gl_config.display();
-        let raw_handle = window
-            .as_ref()
-            .and_then(|w| w.window_handle().ok())
-            .map(|h| h.as_raw());
+        let raw_handle = window.as_ref().and_then(|w| w.window_handle().ok()).map(|h| h.as_raw());
 
         let ctx_attrs = ContextAttributesBuilder::new().build(raw_handle);
-        let gles_attrs = ContextAttributesBuilder::new()
-            .with_context_api(ContextApi::Gles(None))
-            .build(raw_handle);
+        let gles_attrs = ContextAttributesBuilder::new().with_context_api(ContextApi::Gles(None)).build(raw_handle);
 
         let not_current = gl_display
             .create_context(&gl_config, &ctx_attrs)
@@ -114,15 +90,11 @@ impl GlutinSurface {
 
         let window = match window.take() {
             Some(w) => w,
-            None => glutin_winit::finalize_window(event_loop, attrs, &gl_config)
-                .map_err(|e| format!("Could not finalize window: {e}"))?,
+            None => glutin_winit::finalize_window(event_loop, attrs, &gl_config).map_err(|e| format!("Could not finalize window: {e}"))?,
         };
 
         // Center window on primary monitor when monitor geometry is known.
-        if let Some(monitor) = window
-            .primary_monitor()
-            .or_else(|| window.current_monitor())
-        {
+        if let Some(monitor) = window.primary_monitor().or_else(|| window.current_monitor()) {
             let scale = monitor.scale_factor().max(1.0);
             let mon_pos = monitor.position().to_logical::<f64>(scale);
             let mon_size = monitor.size().to_logical::<f64>(scale);
@@ -134,19 +106,13 @@ impl GlutinSurface {
         let (w, h): (u32, u32) = window.inner_size().into();
         let w = NonZeroU32::new(w.max(1)).unwrap();
         let h = NonZeroU32::new(h.max(1)).unwrap();
-        let raw = window
-            .window_handle()
-            .map_err(|e| format!("Window handle unavailable: {e}"))?
-            .as_raw();
+        let raw = window.window_handle().map_err(|e| format!("Window handle unavailable: {e}"))?.as_raw();
         let surf_attrs = SurfaceAttributesBuilder::<WindowSurface>::new().build(raw, w, h);
         let gl_surface = gl_display
             .create_window_surface(&gl_config, &surf_attrs)
             .map_err(|e| format!("Could not create OpenGL window surface: {e}"))?;
-        let gl_context = not_current
-            .make_current(&gl_surface)
-            .map_err(|e| format!("Could not activate OpenGL context: {e}"))?;
-        let _ = gl_surface
-            .set_swap_interval(&gl_context, SwapInterval::Wait(NonZeroU32::new(1).unwrap()));
+        let gl_context = not_current.make_current(&gl_surface).map_err(|e| format!("Could not activate OpenGL context: {e}"))?;
+        let _ = gl_surface.set_swap_interval(&gl_context, SwapInterval::Wait(NonZeroU32::new(1).unwrap()));
 
         let gl = Arc::new(glow::Context::from_loader_function(|symbol| {
             let Ok(cstr) = std::ffi::CString::new(symbol) else {
@@ -155,15 +121,7 @@ impl GlutinSurface {
             gl_display.get_proc_address(&cstr) as *const _
         }));
 
-        Ok((
-            Self {
-                window,
-                gl_context,
-                _gl_display: gl_display,
-                gl_surface,
-            },
-            gl,
-        ))
+        Ok((Self { window, gl_context, _gl_display: gl_display, gl_surface }, gl))
     }
 
     fn resize(&self, size: PhysicalSize<u32>) {
@@ -215,34 +173,16 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> HostState<A, F> {
         let close_requested_this_frame = self.pending_close;
         if close_requested_this_frame {
             self.pending_close = false;
-            raw_input
-                .viewports
-                .entry(ViewportId::ROOT)
-                .or_default()
-                .events
-                .push(egui::ViewportEvent::Close);
+            raw_input.viewports.entry(ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
         }
 
-        let egui::FullOutput {
-            platform_output,
-            textures_delta,
-            shapes,
-            pixels_per_point,
-            viewport_output,
-        } = ctx.run(raw_input, |ctx| app.update(ctx));
+        let egui::FullOutput { platform_output, textures_delta, shapes, pixels_per_point, viewport_output } =
+            ctx.run(raw_input, |ctx| app.update(ctx));
 
         let mut cancel_close = false;
         let mut explicit_close = false;
         let mut next_delay = Duration::MAX;
-        for (
-            id,
-            ViewportOutput {
-                commands,
-                repaint_delay,
-                ..
-            },
-        ) in viewport_output
-        {
+        for (id, ViewportOutput { commands, repaint_delay, .. }) in viewport_output {
             if id == ViewportId::ROOT {
                 next_delay = next_delay.min(repaint_delay);
                 for cmd in &commands {
@@ -253,13 +193,7 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> HostState<A, F> {
                     }
                 }
                 let mut actions: HashSet<egui_winit::ActionRequested> = Default::default();
-                egui_winit::process_viewport_commands(
-                    ctx,
-                    &mut self.viewport_info,
-                    commands,
-                    &surface.window,
-                    &mut actions,
-                );
+                egui_winit::process_viewport_commands(ctx, &mut self.viewport_info, commands, &surface.window, &mut actions);
             }
         }
         self.repaint_delay = next_delay;
@@ -317,9 +251,7 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> HostState<A, F> {
     }
 }
 
-impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> ApplicationHandler<UserEvent>
-    for HostState<A, F>
-{
+impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> ApplicationHandler<UserEvent> for HostState<A, F> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.surface.is_some() {
             return;
@@ -367,12 +299,7 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> ApplicationHandler<UserEvent
         }
     }
 
-    fn window_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        _window_id: WindowId,
-        event: WindowEvent,
-    ) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: WindowId, event: WindowEvent) {
         match &event {
             WindowEvent::CloseRequested => {
                 self.pending_close = true;
@@ -394,17 +321,12 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> ApplicationHandler<UserEvent
                     surface.resize(*physical);
                 }
             }
-            WindowEvent::KeyboardInput { event: key_ev, .. }
-                if key_ev.state == winit::event::ElementState::Pressed =>
-            {
+            WindowEvent::KeyboardInput { event: key_ev, .. } if key_ev.state == winit::event::ElementState::Pressed => {
                 // Intercept Ctrl+V / Cmd+V for native clipboard paste when egui-winit
                 // is compiled without arboard.
                 if let winit::keyboard::Key::Character(ref ch) = key_ev.logical_key {
                     if ch.eq_ignore_ascii_case("v") {
-                        let paste_mod = self
-                            .egui_ctx
-                            .as_ref()
-                            .is_some_and(|ctx| ctx.input(|i| i.modifiers.command));
+                        let paste_mod = self.egui_ctx.as_ref().is_some_and(|ctx| ctx.input(|i| i.modifiers.command));
                         if paste_mod {
                             if let Some(text) = clipboard::get_text() {
                                 self.pending_paste = Some(text);
@@ -475,13 +397,8 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> ApplicationHandler<UserEvent
     }
 }
 
-pub fn run<A: DesktopApp>(
-    config: WindowConfig,
-    factory: impl FnOnce(&egui::Context) -> A,
-) -> Result<(), String> {
-    let event_loop = EventLoop::<UserEvent>::with_user_event()
-        .build()
-        .map_err(|e| format!("Could not create window event loop: {e}"))?;
+pub fn run<A: DesktopApp>(config: WindowConfig, factory: impl FnOnce(&egui::Context) -> A) -> Result<(), String> {
+    let event_loop = EventLoop::<UserEvent>::with_user_event().build().map_err(|e| format!("Could not create window event loop: {e}"))?;
     let proxy = event_loop.create_proxy();
     let mut state = HostState {
         config,
@@ -500,9 +417,7 @@ pub fn run<A: DesktopApp>(
         visible_shown: false,
         startup_error: None,
     };
-    event_loop
-        .run_app(&mut state)
-        .map_err(|e| format!("Event loop failed: {e}"))?;
+    event_loop.run_app(&mut state).map_err(|e| format!("Event loop failed: {e}"))?;
     if let Some(err) = state.startup_error {
         return Err(err);
     }
@@ -613,20 +528,14 @@ mod clipboard {
     #[cfg(target_os = "macos")]
     pub fn get_text() -> Option<String> {
         let out = std::process::Command::new("pbpaste").output().ok()?;
-        out.status
-            .success()
-            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     pub fn set_text(text: &str) {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        for (bin, args) in [
-            ("wl-copy", &[][..]),
-            ("xclip", &["-selection", "clipboard"][..]),
-            ("xsel", &["--clipboard", "--input"][..]),
-        ] {
+        for (bin, args) in [("wl-copy", &[][..]), ("xclip", &["-selection", "clipboard"][..]), ("xsel", &["--clipboard", "--input"][..])] {
             if let Ok(mut child) = Command::new(bin).args(args).stdin(Stdio::piped()).spawn() {
                 if let Some(mut stdin) = child.stdin.take() {
                     let _ = stdin.write_all(text.as_bytes());

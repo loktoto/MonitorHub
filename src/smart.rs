@@ -54,39 +54,17 @@ pub fn scan() -> Result<Vec<Device>, String> {
 }
 
 pub fn read_device(device: &Device) -> Result<SmartReport, String> {
-    parse(&command(&[
-        "--all",
-        "--json",
-        "--device",
-        &device.kind,
-        "--",
-        &device.name,
-    ])?)
+    parse(&command(&["--all", "--json", "--device", &device.kind, "--", &device.name])?)
 }
 
 fn parse_scan(bytes: &[u8]) -> Result<Vec<Device>, String> {
-    let json: Value =
-        serde_json::from_slice(bytes).map_err(|e| format!("Invalid device scan: {e}"))?;
-    if !json
-        .pointer("/smartctl/exit_status")
-        .is_some_and(|s| s.as_u64() == Some(0))
-    {
-        return Err(first_message(&json)
-            .unwrap_or("SMART device discovery failed.")
-            .to_owned());
+    let json: Value = serde_json::from_slice(bytes).map_err(|e| format!("Invalid device scan: {e}"))?;
+    if !json.pointer("/smartctl/exit_status").is_some_and(|s| s.as_u64() == Some(0)) {
+        return Err(first_message(&json).unwrap_or("SMART device discovery failed.").to_owned());
     }
     let mut devices = Vec::new();
-    for row in json
-        .get("devices")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .take(128)
-    {
-        let (Some(name), Some(kind)) = (
-            row.get("name").and_then(Value::as_str),
-            row.get("type").and_then(Value::as_str),
-        ) else {
+    for row in json.get("devices").and_then(Value::as_array).into_iter().flatten().take(128) {
+        let (Some(name), Some(kind)) = (row.get("name").and_then(Value::as_str), row.get("type").and_then(Value::as_str)) else {
             continue;
         };
         let is_device_path = name.starts_with("/dev/")
@@ -97,12 +75,8 @@ fn parse_scan(bytes: &[u8]) -> Result<Vec<Device>, String> {
             || name.chars().any(char::is_control)
             || kind.is_empty()
             || kind.len() > 100
-            || !kind
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"_,+-".contains(&c))
-            || devices
-                .iter()
-                .any(|d: &Device| d.name == name && d.kind == kind)
+            || !kind.bytes().all(|c| c.is_ascii_alphanumeric() || b"_,+-".contains(&c))
+            || devices.iter().any(|d: &Device| d.name == name && d.kind == kind)
         {
             continue;
         }
@@ -123,20 +97,13 @@ fn parse_scan(bytes: &[u8]) -> Result<Vec<Device>, String> {
 }
 
 fn first_message(json: &Value) -> Option<&str> {
-    json.pointer("/smartctl/messages/0/string")
-        .and_then(Value::as_str)
+    json.pointer("/smartctl/messages/0/string").and_then(Value::as_str)
 }
 
 fn executable() -> Option<PathBuf> {
     let paths = std::env::var_os("PATH").unwrap_or_default();
-    let binary = if cfg!(windows) {
-        "smartctl.exe"
-    } else {
-        "smartctl"
-    };
-    let mut folders: Vec<PathBuf> = std::env::split_paths(&paths)
-        .filter(|p| p.is_absolute())
-        .collect();
+    let binary = if cfg!(windows) { "smartctl.exe" } else { "smartctl" };
+    let mut folders: Vec<PathBuf> = std::env::split_paths(&paths).filter(|p| p.is_absolute()).collect();
     #[cfg(windows)]
     for name in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
         if let Some(folder) = std::env::var_os(name) {
@@ -145,28 +112,19 @@ fn executable() -> Option<PathBuf> {
     }
     #[cfg(unix)]
     folders.extend(["/usr/sbin", "/usr/local/sbin", "/opt/homebrew/sbin"].map(PathBuf::from));
-    folders
-        .into_iter()
-        .map(|folder| folder.join(binary))
-        .find(|path| path.is_absolute() && path.is_file())
+    folders.into_iter().map(|folder| folder.join(binary)).find(|path| path.is_absolute() && path.is_file())
 }
 
 fn command(args: &[&str]) -> Result<Vec<u8>, String> {
     let program = executable().ok_or("Install smartmontools to scan and read drives directly.")?;
     let mut command = Command::new(program);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped());
+    command.args(args).stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = command
-        .spawn()
-        .map_err(|e| format!("Cannot start smartctl: {e}"))?;
+    let mut child = command.spawn().map_err(|e| format!("Cannot start smartctl: {e}"))?;
     let stdout = child.stdout.take().expect("requested a pipe");
     std::thread::scope(|scope| {
         let reader = scope.spawn(move || {
@@ -178,23 +136,17 @@ fn command(args: &[&str]) -> Result<Vec<u8>, String> {
         loop {
             match child.try_wait() {
                 Ok(Some(_)) => break,
-                Ok(None) if started.elapsed() < Duration::from_secs(10) => {
-                    std::thread::sleep(Duration::from_millis(40))
-                }
+                Ok(None) if started.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(40)),
                 outcome => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(outcome.err().map_or_else(
-                        || "SMART request timed out.".into(),
-                        |e| format!("Cannot wait for smartctl: {e}"),
-                    ));
+                    return Err(outcome
+                        .err()
+                        .map_or_else(|| "SMART request timed out.".into(), |e| format!("Cannot wait for smartctl: {e}")));
                 }
             }
         }
-        let bytes = reader
-            .join()
-            .map_err(|_| "SMART output reader stopped.")?
-            .map_err(|e| format!("Cannot read smartctl output: {e}"))?;
+        let bytes = reader.join().map_err(|_| "SMART output reader stopped.")?.map_err(|e| format!("Cannot read smartctl output: {e}"))?;
         if bytes.len() as u64 > MAX_REPORT_BYTES {
             return Err("SMART output exceeds the 4 MiB limit.".into());
         }
@@ -217,9 +169,7 @@ pub fn read(path: &Path) -> Result<SmartReport, String> {
     }
     let file = File::open(path).map_err(|e| format!("Cannot open report: {e}"))?;
     let mut bytes = Vec::new();
-    file.take(MAX_REPORT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("Cannot read report: {e}"))?;
+    file.take(MAX_REPORT_BYTES + 1).read_to_end(&mut bytes).map_err(|e| format!("Cannot read report: {e}"))?;
     if bytes.len() as u64 > MAX_REPORT_BYTES {
         return Err("Report exceeds the 4 MiB limit.".into());
     }
@@ -227,14 +177,10 @@ pub fn read(path: &Path) -> Result<SmartReport, String> {
 }
 fn parse(bytes: &[u8]) -> Result<SmartReport, String> {
     let v: Value = serde_json::from_slice(bytes).map_err(|e| format!("Invalid JSON: {e}"))?;
-    if !v.get("json_format_version").is_some_and(Value::is_array)
-        || !v.get("smartctl").is_some_and(Value::is_object)
-    {
+    if !v.get("json_format_version").is_some_and(Value::is_array) || !v.get("smartctl").is_some_and(Value::is_object) {
         return Err("Not a recognized smartctl JSON report.".into());
     }
-    let all_rows = v
-        .pointer("/ata_smart_attributes/table")
-        .and_then(Value::as_array);
+    let all_rows = v.pointer("/ata_smart_attributes/table").and_then(Value::as_array);
     let attributes = all_rows
         .into_iter()
         .flatten()
@@ -263,10 +209,7 @@ fn parse(bytes: &[u8]) -> Result<SmartReport, String> {
         ("media_errors", "Media errors"),
         ("num_err_log_entries", "Error log entries"),
     ] {
-        if let Some(value) = v
-            .get("nvme_smart_health_information_log")
-            .and_then(|n| n.get(key))
-        {
+        if let Some(value) = v.get("nvme_smart_health_information_log").and_then(|n| n.get(key)) {
             nvme.push((label.into(), field(Some(value))));
         }
     }
@@ -280,10 +223,7 @@ fn parse(bytes: &[u8]) -> Result<SmartReport, String> {
         .map(str::to_owned)
         .collect();
     Ok(SmartReport {
-        model: field(
-            v.get("model_name")
-                .or_else(|| v.get("device").and_then(|d| d.get("name"))),
-        ),
+        model: field(v.get("model_name").or_else(|| v.get("device").and_then(|d| d.get("name")))),
         health: v.pointer("/smart_status/passed").and_then(Value::as_bool),
         exit_status: v.pointer("/smartctl/exit_status").and_then(Value::as_u64),
         messages,
@@ -301,10 +241,7 @@ fn parse(bytes: &[u8]) -> Result<SmartReport, String> {
             ("Supported transport speed", "/interface_speed/max/string"),
         ]
         .into_iter()
-        .filter_map(|(label, path)| {
-            v.pointer(path)
-                .map(|value| (label.into(), field(Some(value))))
-        })
+        .filter_map(|(label, path)| v.pointer(path).map(|value| (label.into(), field(Some(value)))))
         .collect(),
         truncated: all_rows.is_some_and(|v| v.len() > MAX_ROWS),
     })
@@ -325,10 +262,7 @@ mod tests {
     fn preserves_nvme_fields_and_refuses_unrelated_json() {
         let r = parse(br#"{"json_format_version":[1,0],"smartctl":{},"smart_status":{"passed":true},"nvme_smart_health_information_log":{"percentage_used":8,"media_errors":0}}"#).unwrap();
         assert_eq!(r.health, Some(true));
-        assert!(r
-            .nvme
-            .iter()
-            .any(|(name, value)| name == "Endurance used (%)" && value == "8"));
+        assert!(r.nvme.iter().any(|(name, value)| name == "Endurance used (%)" && value == "8"));
         assert!(parse(br#"{"smart_status":{"passed":true}}"#).is_err());
     }
 
@@ -347,13 +281,7 @@ mod tests {
         assert_eq!(devices.len(), 2);
         assert_eq!(devices[0].label(), "/dev/nvme0 · NVMe");
         assert_eq!(devices[1].kind, "sat,12");
-        assert_eq!(
-            parse_scan(
-                br#"{"smartctl":{"exit_status":2,"messages":[{"string":"Access denied"}]}}"#
-            )
-            .unwrap_err(),
-            "Access denied"
-        );
+        assert_eq!(parse_scan(br#"{"smartctl":{"exit_status":2,"messages":[{"string":"Access denied"}]}}"#).unwrap_err(), "Access denied");
     }
 
     #[cfg(target_os = "macos")]
@@ -367,10 +295,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(devices.len(), 1);
-        assert_eq!(
-            devices[0].name,
-            "IOService:/PCI0@0/IONVMeController/IONVMeBlockStorageDevice@1"
-        );
+        assert_eq!(devices[0].name, "IOService:/PCI0@0/IONVMeController/IONVMeBlockStorageDevice@1");
         assert_eq!(devices[0].kind, "nvme");
         assert_eq!(devices[0].protocol, "NVMe");
     }
@@ -385,16 +310,9 @@ mod tests {
         .unwrap();
         assert_eq!(report.health, Some(false));
         assert_eq!(report.exit_status, Some(8));
-        assert!(report
-            .details
-            .contains(&("Power cycles".into(), "0".into())));
-        assert!(report
-            .details
-            .contains(&("Temperature (°C)".into(), "33".into())));
-        assert!(!report
-            .details
-            .iter()
-            .any(|(label, _)| label == "Power-on hours"));
+        assert!(report.details.contains(&("Power cycles".into(), "0".into())));
+        assert!(report.details.contains(&("Temperature (°C)".into(), "33".into())));
+        assert!(!report.details.iter().any(|(label, _)| label == "Power-on hours"));
     }
 
     #[test]
@@ -410,10 +328,6 @@ mod tests {
             report.details.len() + report.nvme.len(),
             report.attributes.len()
         );
-        assert!(
-            report.health.is_some() || !report.nvme.is_empty() || !report.attributes.is_empty(),
-            "{:?}",
-            report.messages
-        );
+        assert!(report.health.is_some() || !report.nvme.is_empty() || !report.attributes.is_empty(), "{:?}", report.messages);
     }
 }

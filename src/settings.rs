@@ -58,11 +58,7 @@ pub enum Locale {
 }
 
 impl Locale {
-    pub const ALL: [Self; 3] = [
-        Self::English,
-        Self::TraditionalChinese,
-        Self::SimplifiedChinese,
-    ];
+    pub const ALL: [Self; 3] = [Self::English, Self::TraditionalChinese, Self::SimplifiedChinese];
 
     pub fn text<'a>(self, english: &'a str, traditional: &'a str, simplified: &'a str) -> &'a str {
         match self {
@@ -174,9 +170,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let logical = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1);
+        let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
         Self {
             page: "Overview".into(),
             locale: Locale::default(),
@@ -242,9 +236,7 @@ impl Settings {
             }
             result => result,
         };
-        text.ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        text.ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
     }
 
     /// Full path of the JSON settings file, if a config directory is known.
@@ -261,9 +253,7 @@ impl Settings {
     /// Read settings from disk. Any failure (missing file, bad JSON, no config
     /// directory) yields the defaults so startup is never blocked.
     pub fn load() -> Self {
-        Self::config_base()
-            .map(|base| Self::load_from(&base))
-            .unwrap_or_default()
+        Self::config_base().map(|base| Self::load_from(&base)).unwrap_or_default()
     }
 
     /// Write settings to disk, creating the config directory if needed. The
@@ -288,11 +278,8 @@ mod tests {
 
     #[test]
     fn uses_legacy_settings_only_until_a_new_file_exists() {
-        let base = std::env::temp_dir().join(format!(
-            "monitor-hub-settings-migration-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("monitor-hub-settings-migration-{}-{:?}", std::process::id(), std::thread::current().id()));
         let legacy = base.join("hardware-hub");
         let current = base.join("monitor-hub");
         for dir in [&legacy, &current] {
@@ -301,16 +288,9 @@ mod tests {
         let old_text = r#"{"report":"old-custom.txt"}"#;
         std::fs::write(legacy.join("settings.json"), old_text).unwrap();
         assert_eq!(Settings::load_from(&base).report, "old-custom.txt");
-        std::fs::write(
-            current.join("settings.json"),
-            r#"{"report":"new-custom.txt"}"#,
-        )
-        .unwrap();
+        std::fs::write(current.join("settings.json"), r#"{"report":"new-custom.txt"}"#).unwrap();
         assert_eq!(Settings::load_from(&base).report, "new-custom.txt");
-        assert_eq!(
-            std::fs::read_to_string(legacy.join("settings.json")).unwrap(),
-            old_text
-        );
+        assert_eq!(std::fs::read_to_string(legacy.join("settings.json")).unwrap(), old_text);
         std::fs::remove_dir_all(base).unwrap();
     }
 
@@ -364,8 +344,7 @@ mod tests {
 
     #[test]
     fn unknown_locale_falls_back_without_resetting_other_settings() {
-        let settings: Settings =
-            serde_json::from_str(r#"{"locale":"future","page":"CPU"}"#).unwrap();
+        let settings: Settings = serde_json::from_str(r#"{"locale":"future","page":"CPU"}"#).unwrap();
         assert_eq!(settings.locale, Locale::English);
         assert_eq!(settings.page, "CPU");
     }
@@ -374,14 +353,8 @@ mod tests {
     fn temp_unit_formats_celsius_fahrenheit_and_dual_and_roundtrips() {
         assert_eq!(TempUnit::Celsius.format_reading(50.0, true), "50.0 °C");
         assert_eq!(TempUnit::Fahrenheit.format_reading(50.0, true), "122.0 °F");
-        assert_eq!(
-            TempUnit::Both.format_reading(50.0, true),
-            "50.0 °C (122 °F)"
-        );
-        let s = Settings {
-            temp_unit: TempUnit::Both,
-            ..Settings::default()
-        };
+        assert_eq!(TempUnit::Both.format_reading(50.0, true), "50.0 °C (122 °F)");
+        let s = Settings { temp_unit: TempUnit::Both, ..Settings::default() };
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.temp_unit, TempUnit::Both);
     }

@@ -9,8 +9,7 @@ use std::collections::BTreeMap;
 const SOURCE: &str = "Sensor Bus";
 
 fn is_cpu_core_label(device: &str, label: &str) -> bool {
-    let dev_cpu =
-        device.starts_with("CPU [#") || classify_domain(device, label, "") == HardwareDomain::Cpu;
+    let dev_cpu = device.starts_with("CPU [#") || classify_domain(device, label, "") == HardwareDomain::Cpu;
     if !dev_cpu {
         return false;
     }
@@ -21,16 +20,11 @@ fn is_cpu_core_label(device: &str, label: &str) -> bool {
     if lower.contains("tctl") || lower.contains("tdie") || lower.contains("ccd") {
         return true;
     }
-    [
-        "Core ", "P-Core ", "E-Core ", "Core #", "P-Core #", "E-Core #",
-    ]
-    .iter()
-    .any(|prefix| {
+    ["Core ", "P-Core ", "E-Core ", "Core #", "P-Core #", "E-Core #"].iter().any(|prefix| {
         label.strip_prefix(prefix).is_some_and(|n| {
             let n = n.trim_start_matches('#');
             let (id, qualifier) = n.split_once(' ').unwrap_or((n, ""));
-            id.parse::<u32>().is_ok()
-                && matches!(qualifier, "" | "(P-core)" | "(E-core)" | "(Tdie)")
+            id.parse::<u32>().is_ok() && matches!(qualifier, "" | "(P-core)" | "(E-core)" | "(Tdie)")
         })
     })
 }
@@ -40,9 +34,7 @@ fn decode(rows: impl IntoIterator<Item = (String, String, String)>) -> Vec<Senso
     for (device, label, formatted) in rows {
         let device = device.trim();
         let label = label.trim();
-        if [device, label]
-            .iter()
-            .any(|s| s.is_empty() || s.len() > 512 || s.chars().any(char::is_control))
+        if [device, label].iter().any(|s| s.is_empty() || s.len() > 512 || s.chars().any(char::is_control))
             || label.to_ascii_lowercase().contains("distance to tjmax")
         {
             continue;
@@ -74,25 +66,8 @@ fn decode(rows: impl IntoIterator<Item = (String, String, String)>) -> Vec<Senso
             .replace(',', ".")
             .parse::<f32>()
             .ok()
-            .map(|n| {
-                if fahrenheit {
-                    (n - 32.0) * 5.0 / 9.0
-                } else {
-                    n * factor
-                }
-            })
-            .filter(|n| {
-                n.is_finite()
-                    && match unit {
-                        Unit::Celsius => (-20.0..=150.0).contains(n),
-                        Unit::Rpm => (0.0..=20_000.0).contains(n),
-                        Unit::Volts => (0.0..=25.0).contains(n),
-                        Unit::Watts => (0.0..=2_000.0).contains(n),
-                        Unit::Mhz => (0.0..=12_000.0).contains(n),
-                        Unit::Percent => (0.0..=100.0).contains(n),
-                        Unit::Flag => (0.0..=1.0).contains(n),
-                    }
-            });
+            .map(|n| if fahrenheit { (n - 32.0) * 5.0 / 9.0 } else { n * factor })
+            .filter(|n| crate::sensors::unit_plausible(unit, *n));
         let key = format!("bus:{unit:?}:{}:{device}/{label}", device.len());
         let domain = classify_domain(device, label, &key);
         let cpu_core = unit == Unit::Celsius && is_cpu_core_label(device, label);
@@ -108,10 +83,7 @@ fn decode(rows: impl IntoIterator<Item = (String, String, String)>) -> Vec<Senso
             cpu_core,
             hot_spot,
         };
-        sensors
-            .entry(key)
-            .and_modify(|row| *row = None)
-            .or_insert(Some(sensor));
+        sensors.entry(key).and_modify(|row| *row = None).or_insert(Some(sensor));
     }
     sensors.into_values().flatten().collect()
 }
@@ -132,8 +104,7 @@ pub(crate) fn sample(enabled: bool) -> (super::ExternalThermals, Vec<Sensor>) {
     }
     // 2. Fallback to read-only registry telemetry table.
     for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
-        let key = RegKey::predef(hive)
-            .open_subkey_with_flags(r"SOFTWARE\HWiNFO64\VSB", KEY_READ | KEY_WOW64_64KEY);
+        let key = RegKey::predef(hive).open_subkey_with_flags(r"SOFTWARE\HWiNFO64\VSB", KEY_READ | KEY_WOW64_64KEY);
         if let Some(rows) = key.ok().and_then(|key| read_key(&key)) {
             return (ExternalThermals::Connected, rows);
         }
@@ -153,13 +124,7 @@ fn read_shared_memory() -> Option<Vec<Sensor>> {
     #[link(name = "kernel32")]
     extern "system" {
         fn OpenFileMappingW(access: u32, inherit: i32, name: *const u16) -> *mut c_void;
-        fn MapViewOfFile(
-            mapping: *mut c_void,
-            access: u32,
-            off_hi: u32,
-            off_lo: u32,
-            bytes: usize,
-        ) -> *const c_void;
+        fn MapViewOfFile(mapping: *mut c_void, access: u32, off_hi: u32, off_lo: u32, bytes: usize) -> *const c_void;
         fn UnmapViewOfFile(ptr: *const c_void) -> i32;
         fn CloseHandle(handle: *mut c_void) -> i32;
     }
@@ -184,9 +149,7 @@ fn read_shared_memory() -> Option<Vec<Sensor>> {
         return None;
     }
     let hdr = unsafe { std::slice::from_raw_parts(hdr_ptr as *const u8, 44) };
-    let u32_at = |buf: &[u8], off: usize| -> u32 {
-        u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
-    };
+    let u32_at = |buf: &[u8], off: usize| -> u32 { u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]) };
     let sig = u32_at(hdr, 0);
     let sensor_off = u32_at(hdr, 20) as usize;
     let sensor_sz = u32_at(hdr, 24) as usize;
@@ -196,16 +159,8 @@ fn read_shared_memory() -> Option<Vec<Sensor>> {
     let read_cnt = u32_at(hdr, 40) as usize;
     unsafe { UnmapViewOfFile(hdr_ptr) };
 
-    let total_size = read_off
-        .checked_add(read_sz.checked_mul(read_cnt)?)?
-        .max(sensor_off.checked_add(sensor_sz.checked_mul(sensor_cnt)?)?);
-    if sig != SIG_SENSOR_BUS
-        || sensor_sz < 264
-        || read_sz < 312
-        || sensor_cnt > 1024
-        || read_cnt > 8192
-        || total_size > 16 * 1024 * 1024
-    {
+    let total_size = read_off.checked_add(read_sz.checked_mul(read_cnt)?)?.max(sensor_off.checked_add(sensor_sz.checked_mul(sensor_cnt)?)?);
+    if sig != SIG_SENSOR_BUS || sensor_sz < 264 || read_sz < 312 || sensor_cnt > 1024 || read_cnt > 8192 || total_size > 16 * 1024 * 1024 {
         unsafe { CloseHandle(handle) };
         return None;
     }
@@ -254,11 +209,7 @@ fn read_shared_memory() -> Option<Vec<Sensor>> {
         };
         let label_orig = cstr(&bytes[base + 12..base + 140]);
         let label_user = cstr(&bytes[base + 140..base + 268]);
-        let label = if label_user.is_empty() {
-            label_orig
-        } else {
-            label_user
-        };
+        let label = if label_user.is_empty() { label_orig } else { label_user };
         if label.is_empty() || label.to_ascii_lowercase().contains("distance to tjmax") {
             continue;
         }
@@ -272,36 +223,13 @@ fn read_shared_memory() -> Option<Vec<Sensor>> {
             bytes[base + 290],
             bytes[base + 291],
         ]);
-        let value = (val_f64.is_finite())
-            .then_some(val_f64 as f32)
-            .filter(|v| match unit {
-                Unit::Celsius => (-20.0..=150.0).contains(v),
-                Unit::Rpm => (0.0..=20_000.0).contains(v),
-                Unit::Volts => (0.0..=25.0).contains(v),
-                Unit::Watts => (0.0..=2_000.0).contains(v),
-                Unit::Mhz => (0.0..=12_000.0).contains(v),
-                Unit::Percent => (0.0..=100.0).contains(v),
-                Unit::Flag => (0.0..=1.0).contains(v),
-            });
-        let device = device_names
-            .get(sensor_idx)
-            .cloned()
-            .unwrap_or_else(|| "System".into());
+        let value = (val_f64.is_finite()).then_some(val_f64 as f32).filter(|v| crate::sensors::unit_plausible(unit, *v));
+        let device = device_names.get(sensor_idx).cloned().unwrap_or_else(|| "System".into());
         let key = format!("smbus:{unit:?}:{sensor_idx}:{label}");
         let domain = classify_domain(&device, &label, &key);
         let cpu_core = unit == Unit::Celsius && is_cpu_core_label(&device, &label);
         let hot_spot = unit == Unit::Celsius && is_hotspot_label(&label);
-        out.push(Sensor {
-            key,
-            label,
-            source: SOURCE,
-            domain,
-            device,
-            value,
-            unit,
-            cpu_core,
-            hot_spot,
-        });
+        out.push(Sensor { key, label, source: SOURCE, domain, device, value, unit, cpu_core, hot_spot });
     }
 
     unsafe {
@@ -318,10 +246,8 @@ fn read_key(key: &winreg::RegKey) -> Option<Vec<Sensor>> {
 
     const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
     const TICKS_PER_SECOND: u64 = 10_000_000;
-    let ticks = |info: &RegKeyMetadata| {
-        (u64::from(info.last_write_time.dwHighDateTime) << 32)
-            | u64::from(info.last_write_time.dwLowDateTime)
-    };
+    let ticks =
+        |info: &RegKeyMetadata| (u64::from(info.last_write_time.dwHighDateTime) << 32) | u64::from(info.last_write_time.dwLowDateTime);
     let initial = key.query_info().ok()?;
     let written = ticks(&initial).checked_sub(UNIX_EPOCH_TICKS)?;
     let now = UNIX_EPOCH.elapsed().ok()?.as_nanos() / 100;
@@ -343,15 +269,13 @@ fn read_key(key: &winreg::RegKey) -> Option<Vec<Sensor>> {
     if ticks(&key.query_info().ok()?) != ticks(&initial) {
         return None;
     }
-    Some(decode(values.iter().filter_map(
-        |(name, device): (&String, &String)| {
-            let index = name.strip_prefix("Sensor")?;
-            index.parse::<u32>().ok()?;
-            let label = values.get(&format!("Label{index}"))?;
-            let reading = values.get(&format!("Value{index}"))?;
-            Some((device.clone(), label.clone(), reading.clone()))
-        },
-    )))
+    Some(decode(values.iter().filter_map(|(name, device): (&String, &String)| {
+        let index = name.strip_prefix("Sensor")?;
+        index.parse::<u32>().ok()?;
+        let label = values.get(&format!("Label{index}"))?;
+        let reading = values.get(&format!("Value{index}"))?;
+        Some((device.clone(), label.clone(), reading.clone()))
+    })))
 }
 
 #[cfg(test)]
@@ -393,12 +317,8 @@ mod tests {
     #[test]
     fn ambiguous_labels_and_implausible_values_do_not_generate_measurements() {
         let rows = decode(
-            [
-                ("Board", "System", "42 °C"),
-                ("Board", "System", "43 °C"),
-                ("Board", "VRM", "300 °C"),
-            ]
-            .map(|(d, l, v)| (d.to_owned(), l.to_owned(), v.to_owned())),
+            [("Board", "System", "42 °C"), ("Board", "System", "43 °C"), ("Board", "VRM", "300 °C")]
+                .map(|(d, l, v)| (d.to_owned(), l.to_owned(), v.to_owned())),
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].label, "VRM");
@@ -413,11 +333,7 @@ mod tests {
         use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
         let hive = RegKey::predef(HKEY_CURRENT_USER);
-        let path = format!(
-            "Software\\MonitorHubTest-{}-{}",
-            std::process::id(),
-            UNIX_EPOCH.elapsed().unwrap().as_nanos()
-        );
+        let path = format!("Software\\MonitorHubTest-{}-{}", std::process::id(), UNIX_EPOCH.elapsed().unwrap().as_nanos());
         let readings = (|| {
             let (key, _) = hive.create_subkey(&path)?;
             key.set_value("Sensor12", &"CPU [#0]: Test chip")?;
@@ -431,8 +347,6 @@ mod tests {
         hive.delete_subkey(&path).unwrap();
         let readings = readings.unwrap().unwrap();
         assert!(readings.iter().any(|s| s.cpu_core && s.value == Some(49.0)));
-        assert!(readings
-            .iter()
-            .any(|s| s.unit == Unit::Rpm && s.value == Some(1510.0)));
+        assert!(readings.iter().any(|s| s.unit == Unit::Rpm && s.value == Some(1510.0)));
     }
 }

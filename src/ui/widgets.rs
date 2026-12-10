@@ -18,27 +18,12 @@ use monitor_hub::{
 use std::{f32::consts::TAU, sync::Arc};
 
 // ---------------------------------------------------------------- text & buttons
-pub fn elided(
-    ui: &egui::Ui,
-    text: &str,
-    size: f32,
-    color: Color32,
-    width: f32,
-) -> Arc<egui::Galley> {
+pub fn elided(ui: &egui::Ui, text: &str, size: f32, color: Color32, width: f32) -> Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::single_section(
         text.to_owned(),
-        egui::TextFormat {
-            font_id: egui::FontId::proportional(size),
-            color,
-            ..Default::default()
-        },
+        egui::TextFormat { font_id: egui::FontId::proportional(size), color, ..Default::default() },
     );
-    job.wrap = egui::text::TextWrapping {
-        max_width: width.max(12.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
+    job.wrap = egui::text::TextWrapping { max_width: width.max(12.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
     ui.fonts(|fonts| fonts.layout_job(job))
 }
 
@@ -46,13 +31,7 @@ pub fn text_field(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) 
     text_field_enabled(ui, true, text, hint, width)
 }
 
-pub fn text_field_enabled(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    text: &mut String,
-    hint: &str,
-    width: f32,
-) -> egui::Response {
+pub fn text_field_enabled(ui: &mut egui::Ui, enabled: bool, text: &mut String, hint: &str, width: f32) -> egui::Response {
     ui.add_enabled(
         enabled,
         egui::TextEdit::singleline(text)
@@ -63,33 +42,17 @@ pub fn text_field_enabled(
     )
 }
 
-pub fn primary_button(
-    ui: &mut egui::Ui,
-    text: &str,
-    full_width: bool,
-    height: f32,
-) -> egui::Response {
-    let mut button = egui::Button::new(
-        RichText::new(text)
-            .family(display_font())
-            .size(12.5)
-            .strong()
-            .color(ACTION_INK),
-    )
-    .fill(ACCENT)
-    .stroke(Stroke::new(
-        1.0_f32,
-        lerp_color(ACCENT, Color32::WHITE, 0.35),
-    ))
-    .corner_radius(CornerRadius::same(9));
+pub fn primary_button(ui: &mut egui::Ui, text: &str, full_width: bool, height: f32) -> egui::Response {
+    let mut button = egui::Button::new(RichText::new(text).family(display_font()).size(12.5).strong().color(ACTION_INK))
+        .fill(ACCENT)
+        .stroke(Stroke::new(1.0_f32, lerp_color(ACCENT, Color32::WHITE, 0.35)))
+        .corner_radius(CornerRadius::same(9));
     if full_width {
         button = button.min_size(egui::vec2(ui.available_width(), height));
     } else {
         button = button.min_size(egui::vec2(0.0, height));
     }
-    let response = ui
-        .add(button)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.hovered() && ui.is_rect_visible(response.rect) {
         ui.painter().rect_stroke(
             response.rect.expand(1.5),
@@ -101,30 +64,17 @@ pub fn primary_button(
     response
 }
 
-pub fn danger_button(
-    ui: &mut egui::Ui,
-    text: &str,
-    full_width: bool,
-    height: f32,
-) -> egui::Response {
-    let mut button = egui::Button::new(
-        RichText::new(text)
-            .family(display_font())
-            .size(12.5)
-            .strong()
-            .color(ACTION_INK),
-    )
-    .fill(RED)
-    .stroke(Stroke::new(1.0_f32, lerp_color(RED, Color32::WHITE, 0.30)))
-    .corner_radius(CornerRadius::same(9));
+pub fn danger_button(ui: &mut egui::Ui, text: &str, full_width: bool, height: f32) -> egui::Response {
+    let mut button = egui::Button::new(RichText::new(text).family(display_font()).size(12.5).strong().color(ACTION_INK))
+        .fill(RED)
+        .stroke(Stroke::new(1.0_f32, lerp_color(RED, Color32::WHITE, 0.30)))
+        .corner_radius(CornerRadius::same(9));
     if full_width {
         button = button.min_size(egui::vec2(ui.available_width(), height));
     } else {
         button = button.min_size(egui::vec2(0.0, height));
     }
-    let response = ui
-        .add(button)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.hovered() && ui.is_rect_visible(response.rect) {
         ui.painter().rect_stroke(
             response.rect.expand(1.5),
@@ -148,15 +98,10 @@ pub fn ghost_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 
 pub fn toggle(ui: &mut egui::Ui, value: &mut bool, label: &str) -> egui::Response {
     let font = egui::FontId::proportional(12.0);
-    let galley = ui.fonts(|fonts| {
-        fonts.layout_no_wrap(label.to_owned(), font.clone(), ui.visuals().text_color())
-    });
+    let galley = ui.fonts(|fonts| fonts.layout_no_wrap(label.to_owned(), font.clone(), ui.visuals().text_color()));
     let height: f32 = 22.0;
     let width = ui.available_width().min(galley.size().x + 42.0).max(120.0);
-    let (rect, mut response) = ui.allocate_exact_size(
-        egui::vec2(width, height.max(galley.size().y)),
-        egui::Sense::click(),
-    );
+    let (rect, mut response) = ui.allocate_exact_size(egui::vec2(width, height.max(galley.size().y)), egui::Sense::click());
     if response.clicked() {
         *value = !*value;
         response.mark_changed();
@@ -166,45 +111,23 @@ pub fn toggle(ui: &mut egui::Ui, value: &mut bool, label: &str) -> egui::Respons
         let on = animated_bool(ctx, response.id.with("on"), *value, MOTION_FAST);
         let painter = ui.painter();
         // Sleek pill switch (28x16)
-        let track = Rect::from_center_size(
-            Pos2::new(rect.left() + 14.0, rect.center().y),
-            Vec2::new(28.0, 15.0),
-        );
+        let track = Rect::from_center_size(Pos2::new(rect.left() + 14.0, rect.center().y), Vec2::new(28.0, 15.0));
         let fill = lerp_color(TRACK, ACCENT, on);
         painter.rect_filled(track, CornerRadius::same(8), fill);
         let knob_x = track.left() + 7.5 + on * (track.width() - 15.0);
         painter.circle_filled(Pos2::new(knob_x, track.center().y), 5.5, TEXT);
-        let text_color = if *value || response.hovered() {
-            TEXT
-        } else {
-            TEXT_DIM
-        };
-        painter.galley(
-            Pos2::new(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0),
-            galley,
-            text_color,
-        );
+        let text_color = if *value || response.hovered() { TEXT } else { TEXT_DIM };
+        painter.galley(Pos2::new(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0), galley, text_color);
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-pub fn segmented<T: PartialEq + Copy>(
-    ui: &mut egui::Ui,
-    current: &mut T,
-    options: &[(T, &'static str)],
-) -> bool {
+pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, options: &[(T, &'static str)]) -> bool {
     let mut changed = false;
     let font = egui::FontId::proportional(11.0);
     let widths: Vec<f32> = options
         .iter()
-        .map(|(_, label)| {
-            ui.fonts(|fonts| {
-                fonts
-                    .layout_no_wrap((*label).to_owned(), font.clone(), TEXT_DIM)
-                    .size()
-                    .x
-            })
-        })
+        .map(|(_, label)| ui.fonts(|fonts| fonts.layout_no_wrap((*label).to_owned(), font.clone(), TEXT_DIM).size().x))
         .collect();
     let seg_h = 23.0;
     let pad_x = 18.0;
@@ -214,61 +137,28 @@ pub fn segmented<T: PartialEq + Copy>(
         return changed;
     }
     ui.painter().rect_filled(rect, CornerRadius::same(8), INPUT);
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(8),
-        Stroke::new(1.0_f32, BORDER),
-        egui::StrokeKind::Inside,
-    );
+    ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
     let mut x = rect.left() + 2.0;
     for (index, (value, label)) in options.iter().enumerate() {
         let w = widths[index] + pad_x;
         let seg = Rect::from_min_size(Pos2::new(x, rect.top() + 2.0), Vec2::new(w, seg_h));
         let response = ui.interact(seg, group.id.with(index), egui::Sense::click());
         let selected = *current == *value;
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::SelectableLabel,
-                ui.is_enabled(),
-                selected,
-                *label,
-            )
-        });
+        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, ui.is_enabled(), selected, *label));
         if response.clicked() && !selected {
             *current = *value;
             changed = true;
         }
         if selected {
-            ui.painter()
-                .rect_filled(seg, CornerRadius::same(6), ACCENT_SOFT);
-            ui.painter().rect_stroke(
-                seg,
-                CornerRadius::same(6),
-                Stroke::new(1.0_f32, tint_alpha(ACCENT, 130)),
-                egui::StrokeKind::Inside,
-            );
+            ui.painter().rect_filled(seg, CornerRadius::same(6), ACCENT_SOFT);
+            ui.painter().rect_stroke(seg, CornerRadius::same(6), Stroke::new(1.0_f32, tint_alpha(ACCENT, 130)), egui::StrokeKind::Inside);
         } else if response.hovered() {
-            ui.painter().rect_filled(
-                seg,
-                CornerRadius::same(6),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 10),
-            );
+            ui.painter().rect_filled(seg, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 10));
         }
         if response.has_focus() {
-            ui.painter().rect_stroke(
-                seg,
-                CornerRadius::same(6),
-                Stroke::new(1.0_f32, ACCENT),
-                egui::StrokeKind::Inside,
-            );
+            ui.painter().rect_stroke(seg, CornerRadius::same(6), Stroke::new(1.0_f32, ACCENT), egui::StrokeKind::Inside);
         }
-        ui.painter().text(
-            seg.center(),
-            egui::Align2::CENTER_CENTER,
-            *label,
-            font.clone(),
-            if selected { ACCENT } else { TEXT_DIM },
-        );
+        ui.painter().text(seg.center(), egui::Align2::CENTER_CENTER, *label, font.clone(), if selected { ACCENT } else { TEXT_DIM });
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -277,26 +167,11 @@ pub fn segmented<T: PartialEq + Copy>(
     changed
 }
 
-pub fn picker<T: PartialEq + Copy>(
-    ui: &mut egui::Ui,
-    id: &str,
-    label: &str,
-    current: &mut T,
-    choices: &[(T, &'static str)],
-) {
+pub fn picker<T: PartialEq + Copy>(ui: &mut egui::Ui, id: &str, label: &str, current: &mut T, choices: &[(T, &'static str)]) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(label).size(11.0).color(MUTED));
         egui::ComboBox::from_id_salt(id)
-            .selected_text(
-                RichText::new(
-                    choices
-                        .iter()
-                        .find(|(v, _)| *v == *current)
-                        .map(|(_, s)| *s)
-                        .unwrap_or("—"),
-                )
-                .size(11.0),
-            )
+            .selected_text(RichText::new(choices.iter().find(|(v, _)| *v == *current).map(|(_, s)| *s).unwrap_or("—")).size(11.0))
             .show_ui(ui, |ui| {
                 for (value, text) in choices {
                     ui.selectable_value(current, *value, *text);
@@ -308,20 +183,14 @@ pub fn picker<T: PartialEq + Copy>(
 // ---------------------------------------------------------------- badges & headers
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
     let ink = badge_ink(color);
-    let galley =
-        ui.painter()
-            .layout_no_wrap(text.to_owned(), egui::FontId::proportional(10.5), ink);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), egui::FontId::proportional(10.5), ink);
     let size = galley.size() + Vec2::new(24.0, 8.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;
     }
     let painter = ui.painter();
-    painter.rect_filled(
-        rect,
-        CornerRadius::same((rect.height() / 2.0) as u8),
-        tint(color),
-    );
+    painter.rect_filled(rect, CornerRadius::same((rect.height() / 2.0) as u8), tint(color));
     painter.rect_stroke(
         rect,
         CornerRadius::same((rect.height() / 2.0) as u8),
@@ -331,18 +200,12 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
     let dot_center = rect.left_center() + Vec2::new(9.5, 0.0);
     painter.circle_filled(dot_center, 4.5, tint_alpha(color, 46));
     painter.circle_filled(dot_center, 2.6, color);
-    painter.galley(
-        rect.left_center() + Vec2::new(17.0, -galley.size().y / 2.0),
-        galley,
-        ink,
-    );
+    painter.galley(rect.left_center() + Vec2::new(17.0, -galley.size().y / 2.0), galley, ink);
 }
 
 pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) {
     let ink = badge_ink(color);
-    let galley =
-        ui.painter()
-            .layout_no_wrap(text.to_owned(), egui::FontId::proportional(10.0), ink);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), egui::FontId::proportional(10.0), ink);
     let size = galley.size() + Vec2::new(14.0, 6.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     if !ui.is_rect_visible(rect) {
@@ -350,20 +213,13 @@ pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) {
     }
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(5), tint(color));
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(5),
-        Stroke::new(1.0_f32, tint_alpha(color, 80)),
-        egui::StrokeKind::Inside,
-    );
+    painter.rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0_f32, tint_alpha(color, 80)), egui::StrokeKind::Inside);
     painter.galley(rect.left_top() + Vec2::new(7.0, 3.0), galley, ink);
 }
 
 pub fn mono_badge(ui: &mut egui::Ui, text: &str, color: Color32) {
     let ink = badge_ink(color);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), egui::FontId::monospace(9.5), ink);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), egui::FontId::monospace(9.5), ink);
     let size = galley.size() + Vec2::new(10.0, 5.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     if !ui.is_rect_visible(rect) {
@@ -371,33 +227,19 @@ pub fn mono_badge(ui: &mut egui::Ui, text: &str, color: Color32) {
     }
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(4), INPUT);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(1.0_f32, BORDER),
-        egui::StrokeKind::Inside,
-    );
+    painter.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
     painter.galley(rect.left_top() + Vec2::new(5.0, 2.5), galley, ink);
 }
 
 pub fn legend_dot(ui: &mut egui::Ui, label: &str, color: Color32) {
-    let galley = ui.fonts(|fonts| {
-        fonts.layout_no_wrap(label.to_owned(), egui::FontId::proportional(10.5), TEXT_DIM)
-    });
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(galley.size().x + 15.0, 16.0),
-        egui::Sense::hover(),
-    );
+    let galley = ui.fonts(|fonts| fonts.layout_no_wrap(label.to_owned(), egui::FontId::proportional(10.5), TEXT_DIM));
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 15.0, 16.0), egui::Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;
     }
     let painter = ui.painter();
     painter.circle_filled(Pos2::new(rect.left() + 4.0, rect.center().y), 3.0, color);
-    painter.galley(
-        Pos2::new(rect.left() + 11.0, rect.center().y - galley.size().y / 2.0),
-        galley,
-        TEXT_DIM,
-    );
+    painter.galley(Pos2::new(rect.left() + 11.0, rect.center().y - galley.size().y / 2.0), galley, TEXT_DIM);
 }
 
 pub fn keycap(ui: &mut egui::Ui, text: &str) {
@@ -410,12 +252,7 @@ pub fn keycap(ui: &mut egui::Ui, text: &str) {
     }
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(5), INPUT);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(5),
-        Stroke::new(1.0_f32, BORDER),
-        egui::StrokeKind::Inside,
-    );
+    painter.rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
     painter.galley(rect.center() - galley.size() / 2.0, galley, TEXT_DIM);
 }
 
@@ -425,44 +262,23 @@ pub fn chevron(ui: &mut egui::Ui, open: bool) -> egui::Response {
         let c = rect.center();
         let color = if response.hovered() { ACCENT } else { MUTED };
         let points = if open {
-            vec![
-                c + Vec2::new(-4.0, -2.0),
-                c + Vec2::new(4.0, -2.0),
-                c + Vec2::new(0.0, 2.6),
-            ]
+            vec![c + Vec2::new(-4.0, -2.0), c + Vec2::new(4.0, -2.0), c + Vec2::new(0.0, 2.6)]
         } else {
-            vec![
-                c + Vec2::new(-2.0, -4.0),
-                c + Vec2::new(2.6, 0.0),
-                c + Vec2::new(-2.0, 4.0),
-            ]
+            vec![c + Vec2::new(-2.0, -4.0), c + Vec2::new(2.6, 0.0), c + Vec2::new(-2.0, 4.0)]
         };
-        ui.painter()
-            .add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+        ui.painter().add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-pub fn collapsible_header(
-    ui: &mut egui::Ui,
-    title: &str,
-    hint: Option<&str>,
-    open: bool,
-    right: impl FnOnce(&mut egui::Ui),
-) -> bool {
+pub fn collapsible_header(ui: &mut egui::Ui, title: &str, hint: Option<&str>, open: bool, right: impl FnOnce(&mut egui::Ui)) -> bool {
     let mut toggled = false;
     ui.horizontal(|ui| {
         toggled |= chevron(ui, open).clicked();
-        let title_r = ui.add(
-            egui::Label::new(RichText::new(title).heading().size(14.5).color(TEXT))
-                .sense(egui::Sense::click()),
-        );
+        let title_r = ui.add(egui::Label::new(RichText::new(title).heading().size(14.5).color(TEXT)).sense(egui::Sense::click()));
         toggled |= title_r.clicked();
         if let Some(hint) = hint {
-            let hint_r = ui.add(
-                egui::Label::new(RichText::new(hint).size(10.5).color(MUTED))
-                    .sense(egui::Sense::click()),
-            );
+            let hint_r = ui.add(egui::Label::new(RichText::new(hint).size(10.5).color(MUTED)).sense(egui::Sense::click()));
             toggled |= hint_r.clicked();
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -501,18 +317,8 @@ pub fn bar(ui: &mut egui::Ui, id: &str, fraction: f32, color: Color32, height: f
     let radius = CornerRadius::same((height / 2.0) as u8);
     let painter = ui.painter();
     painter.rect_filled(rect, radius, INPUT);
-    painter.rect_stroke(
-        rect,
-        radius,
-        Stroke::new(0.75_f32, HAIRLINE),
-        egui::StrokeKind::Inside,
-    );
-    let fraction = animated_value(
-        ui.ctx(),
-        egui::Id::new(("bar", id)),
-        fraction.clamp(0.0, 1.0),
-        MOTION_MEDIUM,
-    );
+    painter.rect_stroke(rect, radius, Stroke::new(0.75_f32, HAIRLINE), egui::StrokeKind::Inside);
+    let fraction = animated_value(ui.ctx(), egui::Id::new(("bar", id)), fraction.clamp(0.0, 1.0), MOTION_MEDIUM);
     if fraction > 0.003 {
         let fill_w = (rect.width() * fraction).max(height);
         let filled = Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height()));
@@ -541,10 +347,7 @@ pub fn scroll_fade(ui: &egui::Ui, viewport: Rect, color: Color32) {
     let bottom = viewport.bottom().min(ui.clip_rect().bottom());
     let solid = 10.0_f32.min(height * 0.35);
     ui.painter().rect_filled(
-        Rect::from_min_max(
-            Pos2::new(viewport.left(), bottom - solid),
-            Pos2::new(viewport.right(), bottom),
-        ),
+        Rect::from_min_max(Pos2::new(viewport.left(), bottom - solid), Pos2::new(viewport.right(), bottom)),
         0.0,
         color,
     );
@@ -596,12 +399,7 @@ pub fn circular_progress(
     // Active arc (animated when determinate; rotating sweep when continuous/None)
     let (start_angle, sweep, lit_ratio) = match fraction {
         Some(f) => {
-            let eased = animated_value(
-                ui.ctx(),
-                egui::Id::new(("ring", id)),
-                f.clamp(0.0, 1.0),
-                MOTION_MEDIUM,
-            );
+            let eased = animated_value(ui.ctx(), egui::Id::new(("ring", id)), f.clamp(0.0, 1.0), MOTION_MEDIUM);
             // Guarantee a crisp visible ember even at 0.5–1% right after start
             let visible = if f > 0.0 { eased.max(0.025) } else { eased };
             (-TAU * 0.25, visible * TAU, visible)
@@ -609,8 +407,7 @@ pub fn circular_progress(
         None => {
             let t = ui.ctx().input(|i| i.time) as f32;
             if motion_enabled(ui.ctx()) {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(60));
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
             }
             (-TAU * 0.25 + (t * 0.95) % TAU, TAU * 0.34, 1.0)
         }
@@ -647,14 +444,8 @@ pub fn circular_progress(
             })
             .collect();
         // Soft bioluminescent bloom + crisp main arc
-        painter.add(egui::Shape::line(
-            pts.clone(),
-            Stroke::new(thickness + 4.0, tint_alpha(color, 34)),
-        ));
-        painter.add(egui::Shape::line(
-            pts.clone(),
-            Stroke::new(thickness, color),
-        ));
+        painter.add(egui::Shape::line(pts.clone(), Stroke::new(thickness + 4.0, tint_alpha(color, 34))));
+        painter.add(egui::Shape::line(pts.clone(), Stroke::new(thickness, color)));
         if let Some(&tip) = pts.last() {
             painter.circle_filled(tip, thickness * 0.9, tint_alpha(color, 72));
             painter.circle_filled(tip, (thickness * 0.48).max(2.2), TEXT);
@@ -664,14 +455,7 @@ pub fn circular_progress(
     let main_size = (diameter * 0.21).clamp(13.0, 22.0);
     let galley = split_metric_galley(ui, center_text, main_size, TEXT, TEXT_DIM);
     let y_off = if sub_text.is_empty() { 0.0 } else { -6.5 };
-    painter.galley(
-        Pos2::new(
-            center.x - galley.size().x * 0.5,
-            center.y + y_off - galley.size().y * 0.5,
-        ),
-        galley,
-        TEXT,
-    );
+    painter.galley(Pos2::new(center.x - galley.size().x * 0.5, center.y + y_off - galley.size().y * 0.5), galley, TEXT);
     if !sub_text.is_empty() {
         painter.text(
             Pos2::new(center.x, center.y + main_size * 0.62),
@@ -700,11 +484,7 @@ pub fn liquid_core_grid(ui: &mut egui::Ui, id_prefix: &str, snapshot: &Snapshot,
         "Load by logical processor. Threads on the same physical core share its temperature."
     } else if snapshot.temperatures.iter().any(|sensor| sensor.cpu_core) {
         "Load by logical processor. Measured CPU core temperatures are listed in the sensor table."
-    } else if snapshot
-        .temperatures
-        .iter()
-        .any(|sensor| sensor.source == "ACPI")
-    {
+    } else if snapshot.temperatures.iter().any(|sensor| sensor.source == "ACPI") {
         "Load by logical processor. Motherboard ACPI zones appear under Board & Displays and Thermals."
     } else {
         "Load by logical processor. Per-core temperatures are unavailable from this provider."
@@ -717,20 +497,10 @@ pub fn liquid_core_grid(ui: &mut egui::Ui, id_prefix: &str, snapshot: &Snapshot,
     // For high-core-count workstations (>32 threads), show a Top-4 Busiest strip first
     // so hot threads jump out immediately even when the micro-tile grid is dense.
     if count > 32 {
-        let mut ranked: Vec<(usize, f32)> = cores
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(|(_, load)| load.is_finite())
-            .collect();
+        let mut ranked: Vec<(usize, f32)> = cores.iter().copied().enumerate().filter(|(_, load)| load.is_finite()).collect();
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
         ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new("BUSIEST THREADS")
-                    .size(9.5)
-                    .strong()
-                    .color(MUTED),
-            );
+            ui.label(RichText::new("BUSIEST THREADS").size(9.5).strong().color(MUTED));
             for &(idx, pct) in ranked.iter().take(4) {
                 let tone = load_color(pct / 100.0);
                 mono_badge(ui, &format!("LP {idx} {}", thread_load_text(pct)), tone);
@@ -753,32 +523,24 @@ pub fn liquid_core_grid(ui: &mut egui::Ui, id_prefix: &str, snapshot: &Snapshot,
                 let usage = raw_usage.clamp(0.0, 100.0);
                 let mhz = snapshot.core_mhz.get(core_idx).copied().filter(|m| *m > 0);
                 let temperature = snapshot.core_celsius.get(core_idx).copied().flatten();
-                liquid_core_tile(
-                    ui,
-                    id_prefix,
-                    core_idx,
-                    usage,
-                    mhz,
-                    temperature,
-                    Vec2::new(tile_w, tile_h),
-                    micro,
-                );
+                liquid_core_tile(ui, id_prefix, core_idx, usage, mhz, temperature, Vec2::new(tile_w, tile_h), micro);
             }
         });
     };
 
     if rows > 8 {
         // Virtualize huge 64–256 thread arrays so frame time stays <1ms.
-        egui::ScrollArea::vertical()
-            .id_salt((id_prefix, "liquid-cores-scroll"))
-            .max_height(260.0)
-            .auto_shrink([false, true])
-            .show_rows(ui, tile_h + gap, rows, |ui, range| {
+        egui::ScrollArea::vertical().id_salt((id_prefix, "liquid-cores-scroll")).max_height(260.0).auto_shrink([false, true]).show_rows(
+            ui,
+            tile_h + gap,
+            rows,
+            |ui, range| {
                 ui.spacing_mut().item_spacing.y = gap;
                 for r in range {
                     render_row(ui, r);
                 }
-            });
+            },
+        );
     } else {
         ui.spacing_mut().item_spacing.y = gap;
         for r in 0..rows {
@@ -810,17 +572,8 @@ fn liquid_core_tile(
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let target = if usage.is_finite() {
-        usage / 100.0
-    } else {
-        0.0
-    };
-    let frac = animated_value(
-        ui.ctx(),
-        egui::Id::new((id_prefix, "liq", index)),
-        target,
-        MOTION_MEDIUM,
-    );
+    let target = if usage.is_finite() { usage / 100.0 } else { 0.0 };
+    let frac = animated_value(ui.ctx(), egui::Id::new((id_prefix, "liq", index)), target, MOTION_MEDIUM);
     let radius = CornerRadius::same(if micro { 5 } else { 8 });
     let painter = ui.painter();
 
@@ -830,21 +583,13 @@ fn liquid_core_tile(
     let well = if micro {
         rect.shrink(2.0)
     } else {
-        Rect::from_min_max(
-            rect.left_top() + Vec2::new(5.0, 22.0),
-            rect.right_bottom() - Vec2::splat(5.0),
-        )
+        Rect::from_min_max(rect.left_top() + Vec2::new(5.0, 22.0), rect.right_bottom() - Vec2::splat(5.0))
     };
     painter.rect_filled(well, CornerRadius::same(3), HAIRLINE);
     if frac > 0.005 {
         let surface = well.bottom() - well.height() * frac;
-        let amplitude = ((surface - well.top()).min(well.bottom() - surface) * 0.68)
-            .min(if micro { 1.4 } else { 3.4 });
-        let phase = if motion_enabled(ui.ctx()) {
-            frac * TAU * 1.6
-        } else {
-            0.0
-        };
+        let amplitude = ((surface - well.top()).min(well.bottom() - surface) * 0.68).min(if micro { 1.4 } else { 3.4 });
+        let phase = if motion_enabled(ui.ctx()) { frac * TAU * 1.6 } else { 0.0 };
         let surface_color = load_color(frac);
         let deep_color = lerp_color(surface_color, INPUT, 0.55);
         let segments = if micro { 6 } else { 12 };
@@ -852,8 +597,7 @@ fn liquid_core_tile(
         let mut crest = Vec::with_capacity(segments + 1);
         for segment in 0..=segments {
             let x = segment as f32 / segments as f32;
-            let wave =
-                ((TAU * x + phase).sin() * 0.74 + (2.0 * TAU * x - phase).sin() * 0.26) * amplitude;
+            let wave = ((TAU * x + phase).sin() * 0.74 + (2.0 * TAU * x - phase).sin() * 0.26) * amplitude;
             let point = Pos2::new(well.left() + well.width() * x, surface + wave);
             crest.push(point);
             mesh.colored_vertex(point, surface_color);
@@ -866,22 +610,13 @@ fn liquid_core_tile(
         }
         let clipped = painter.with_clip_rect(well);
         clipped.add(egui::Shape::mesh(mesh));
-        clipped.add(egui::Shape::line(
-            crest,
-            Stroke::new(1.2_f32, lerp_color(surface_color, TEXT, 0.38)),
-        ));
+        clipped.add(egui::Shape::line(crest, Stroke::new(1.2_f32, lerp_color(surface_color, TEXT, 0.38))));
     }
 
     if micro {
         let load_rect = Rect::from_center_size(rect.center(), Vec2::new(27.0, 13.0));
         painter.rect_filled(load_rect, CornerRadius::same(4), tint_alpha(INPUT, 232));
-        painter.text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            thread_load_text(usage),
-            egui::FontId::monospace(9.5),
-            TEXT,
-        );
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, thread_load_text(usage), egui::FontId::monospace(9.5), TEXT);
     } else {
         painter.text(
             rect.left_top() + Vec2::new(6.0, 5.0),
@@ -898,16 +633,9 @@ fn liquid_core_tile(
             TEXT,
         );
         if let Some(temp) = temperature {
-            let badge =
-                Rect::from_min_size(well.left_top() + Vec2::new(2.0, 2.0), Vec2::new(36.0, 13.0));
+            let badge = Rect::from_min_size(well.left_top() + Vec2::new(2.0, 2.0), Vec2::new(36.0, 13.0));
             painter.rect_filled(badge, CornerRadius::same(3), INPUT);
-            painter.text(
-                badge.center(),
-                egui::Align2::CENTER_CENTER,
-                format!("{temp:.0} °C"),
-                egui::FontId::monospace(9.0),
-                TEXT,
-            );
+            painter.text(badge.center(), egui::Align2::CENTER_CENTER, format!("{temp:.0} °C"), egui::FontId::monospace(9.0), TEXT);
         }
     }
 
@@ -915,28 +643,15 @@ fn liquid_core_tile(
     painter.rect_stroke(
         rect,
         radius,
-        Stroke::new(
-            1.0_f32,
-            if response.hovered() {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 72)
-            } else {
-                BORDER
-            },
-        ),
+        Stroke::new(1.0_f32, if response.hovered() { Color32::from_rgba_unmultiplied(255, 255, 255, 72) } else { BORDER }),
         egui::StrokeKind::Inside,
     );
 
     response.on_hover_text(format!(
         "Logical processor {index} · {} load\nReported clock: {}\nPhysical core temperature: {}",
-        if usage.is_finite() {
-            format!("{usage:.1}%")
-        } else {
-            "unavailable".into()
-        },
+        if usage.is_finite() { format!("{usage:.1}%") } else { "unavailable".into() },
         mhz.map(clock_text).unwrap_or_else(|| "unavailable".into()),
-        temperature
-            .map(|temp| format!("{temp:.1} °C"))
-            .unwrap_or_else(|| "unavailable".into()),
+        temperature.map(|temp| format!("{temp:.1} °C")).unwrap_or_else(|| "unavailable".into()),
     ));
 }
 
@@ -950,11 +665,7 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
             chip(ui, &ram_size_text(total), VIOLET);
         }
         if let (Some(used), Some(total)) = (memory.slots_used, memory.slots_total) {
-            chip(
-                ui,
-                &format!("{used} / {total} SLOTS POPULATED"),
-                if used < total { ACCENT } else { GREEN },
-            );
+            chip(ui, &format!("{used} / {total} SLOTS POPULATED"), if used < total { ACCENT } else { GREEN });
         } else if !memory.modules.is_empty() {
             chip(ui, &format!("{} MODULES", memory.modules.len()), ACCENT);
         }
@@ -962,11 +673,7 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
             chip(ui, &memory.channel_mode.to_uppercase(), CYAN);
         }
         if let Some(ecc) = memory.ecc {
-            chip(
-                ui,
-                if ecc { "ECC ON" } else { "NON-ECC" },
-                if ecc { GREEN } else { MUTED },
-            );
+            chip(ui, if ecc { "ECC ON" } else { "NON-ECC" }, if ecc { GREEN } else { MUTED });
         }
         if let Some(max) = memory.max_capacity_bytes {
             mono_badge(ui, &format!("Max {}", ram_size_text(max)), MUTED);
@@ -985,20 +692,13 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 chip(ui, "UNIFIED / SOLDERED", VIOLET);
-                ui.label(
-                    RichText::new("No removable DIMM records exposed by the OS.")
-                        .size(11.5)
-                        .color(TEXT_DIM),
-                );
+                ui.label(RichText::new("No removable DIMM records exposed by the OS.").size(11.5).color(TEXT_DIM));
             });
         });
         return;
     }
 
-    let total_slots = memory
-        .slots_total
-        .map(|s| (s as usize).max(memory.modules.len()))
-        .unwrap_or(memory.modules.len());
+    let total_slots = memory.slots_total.map(|s| (s as usize).max(memory.modules.len())).unwrap_or(memory.modules.len());
 
     if total_slots <= 4 && !compact {
         // Visual DIMM stick cards (including ghosted empty slots!)
@@ -1021,68 +721,38 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
             .inner_margin(egui::Margin::same(8));
         frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
-            egui::ScrollArea::vertical()
-                .id_salt("dimm-rack-table")
-                .max_height(210.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    for (idx, m) in memory.modules.iter().enumerate() {
-                        let slot = m.display_slot(idx);
-                        let cap = m
-                            .size_bytes
-                            .map(ram_size_text)
-                            .unwrap_or_else(|| "—".into());
-                        let speed = m
-                            .configured_mhz
-                            .or(m.speed_mhz)
-                            .map(|s| format!("{s} MT/s"))
-                            .unwrap_or_else(|| "—".into());
-                        ui.horizontal_wrapped(|ui| {
-                            mono_badge(ui, &truncate(&slot, 22), VIOLET);
-                            ui.label(
-                                RichText::new(cap)
-                                    .monospace()
-                                    .strong()
-                                    .size(11.5)
-                                    .color(TEXT),
-                            );
-                            if !m.kind.is_empty() {
-                                ui.label(RichText::new(&m.kind).size(11.0).color(TEXT_DIM));
-                            }
-                            ui.label(RichText::new(speed).monospace().size(11.0).color(CYAN));
-                            if let Some(rank) = m.rank {
-                                mono_badge(ui, &format!("{rank}R"), MUTED);
-                            }
-                            if !m.manufacturer.is_empty() {
-                                ui.label(
-                                    RichText::new(truncate(&m.manufacturer, 16))
-                                        .size(10.5)
-                                        .color(TEXT_DIM),
-                                );
-                            }
-                            if !m.part_number.is_empty() {
-                                ui.label(
-                                    RichText::new(truncate(&m.part_number, 24))
-                                        .monospace()
-                                        .size(10.0)
-                                        .color(MUTED),
-                                );
-                            }
-                        });
-                        if idx + 1 < memory.modules.len() {
-                            page_rule(ui);
+            egui::ScrollArea::vertical().id_salt("dimm-rack-table").max_height(210.0).auto_shrink([false, true]).show(ui, |ui| {
+                for (idx, m) in memory.modules.iter().enumerate() {
+                    let slot = m.display_slot(idx);
+                    let cap = m.size_bytes.map(ram_size_text).unwrap_or_else(|| "—".into());
+                    let speed = m.configured_mhz.or(m.speed_mhz).map(|s| format!("{s} MT/s")).unwrap_or_else(|| "—".into());
+                    ui.horizontal_wrapped(|ui| {
+                        mono_badge(ui, &truncate(&slot, 22), VIOLET);
+                        ui.label(RichText::new(cap).monospace().strong().size(11.5).color(TEXT));
+                        if !m.kind.is_empty() {
+                            ui.label(RichText::new(&m.kind).size(11.0).color(TEXT_DIM));
                         }
+                        ui.label(RichText::new(speed).monospace().size(11.0).color(CYAN));
+                        if let Some(rank) = m.rank {
+                            mono_badge(ui, &format!("{rank}R"), MUTED);
+                        }
+                        if !m.manufacturer.is_empty() {
+                            ui.label(RichText::new(truncate(&m.manufacturer, 16)).size(10.5).color(TEXT_DIM));
+                        }
+                        if !m.part_number.is_empty() {
+                            ui.label(RichText::new(truncate(&m.part_number, 24)).monospace().size(10.0).color(MUTED));
+                        }
+                    });
+                    if idx + 1 < memory.modules.len() {
+                        page_rule(ui);
                     }
-                    let empty_count = total_slots.saturating_sub(memory.modules.len());
-                    if empty_count > 0 {
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(format!("+ {empty_count} empty slot(s) available"))
-                                .size(10.5)
-                                .color(MUTED),
-                        );
-                    }
-                });
+                }
+                let empty_count = total_slots.saturating_sub(memory.modules.len());
+                if empty_count > 0 {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(format!("+ {empty_count} empty slot(s) available")).size(10.5).color(MUTED));
+                }
+            });
         });
     }
 }
@@ -1096,17 +766,11 @@ fn draw_dimm_card(ui: &mut egui::Ui, m: &monitor_hub::specs::MemoryModule, index
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         // Stylized DIMM PCB illustration (dark emerald/slate strip with memory IC blocks)
-        let (pcb, _) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), egui::Sense::hover());
+        let (pcb, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), egui::Sense::hover());
         if ui.is_rect_visible(pcb) {
             let p = ui.painter();
             p.rect_filled(pcb, CornerRadius::same(4), Color32::from_rgb(26, 40, 36));
-            p.rect_stroke(
-                pcb,
-                CornerRadius::same(4),
-                Stroke::new(1.0_f32, Color32::from_rgb(44, 78, 66)),
-                egui::StrokeKind::Inside,
-            );
+            p.rect_stroke(pcb, CornerRadius::same(4), Stroke::new(1.0_f32, Color32::from_rgb(44, 78, 66)), egui::StrokeKind::Inside);
             // Draw 6 IC packages along the stick
             let chips = 6usize;
             let pad = 6.0;
@@ -1126,20 +790,11 @@ fn draw_dimm_card(ui: &mut egui::Ui, m: &monitor_hub::specs::MemoryModule, index
         }
         ui.add_space(6.0);
         let slot = truncate(&m.display_slot(index), 24);
-        let cap = m
-            .size_bytes
-            .map(ram_size_text)
-            .unwrap_or_else(|| "—".into());
+        let cap = m.size_bytes.map(ram_size_text).unwrap_or_else(|| "—".into());
         ui.horizontal(|ui| {
             ui.label(RichText::new(slot).size(11.0).strong().color(TEXT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    RichText::new(cap)
-                        .monospace()
-                        .strong()
-                        .size(11.5)
-                        .color(VIOLET),
-                );
+                ui.label(RichText::new(cap).monospace().strong().size(11.5).color(VIOLET));
             });
         });
         let mut line = Vec::new();
@@ -1155,30 +810,12 @@ fn draw_dimm_card(ui: &mut egui::Ui, m: &monitor_hub::specs::MemoryModule, index
         if !m.manufacturer.is_empty() {
             line.push(truncate(&m.manufacturer, 16));
         }
-        ui.label(
-            RichText::new(if line.is_empty() {
-                "Installed".into()
-            } else {
-                line.join(" · ")
-            })
-            .size(10.0)
-            .color(TEXT_DIM),
-        );
+        ui.label(RichText::new(if line.is_empty() { "Installed".into() } else { line.join(" · ") }).size(10.0).color(TEXT_DIM));
         if !m.part_number.is_empty() {
-            ui.label(
-                RichText::new(format!("Model: {}", truncate(&m.part_number, 24)))
-                    .monospace()
-                    .size(9.5)
-                    .color(CYAN),
-            );
+            ui.label(RichText::new(format!("Model: {}", truncate(&m.part_number, 24))).monospace().size(9.5).color(CYAN));
         }
         if let Some(mv) = m.configured_voltage_mv {
-            ui.label(
-                RichText::new(format!("{:.3} V", mv as f64 / 1000.0))
-                    .monospace()
-                    .size(9.5)
-                    .color(MUTED),
-            );
+            ui.label(RichText::new(format!("{:.3} V", mv as f64 / 1000.0)).monospace().size(9.5).color(MUTED));
         }
     });
 }
@@ -1191,28 +828,13 @@ fn draw_empty_dimm_card(ui: &mut egui::Ui, index: usize) {
         .inner_margin(egui::Margin::same(10));
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
-        let (pcb, _) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), egui::Sense::hover());
+        let (pcb, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), egui::Sense::hover());
         if ui.is_rect_visible(pcb) {
-            ui.painter().rect_stroke(
-                pcb,
-                CornerRadius::same(4),
-                Stroke::new(1.0_f32, BORDER),
-                egui::StrokeKind::Inside,
-            );
+            ui.painter().rect_stroke(pcb, CornerRadius::same(4), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
         }
         ui.add_space(6.0);
-        ui.label(
-            RichText::new(format!("Slot {}", index + 1))
-                .size(11.0)
-                .color(MUTED),
-        );
-        ui.label(
-            RichText::new("Empty slot")
-                .size(10.0)
-                .italics()
-                .color(MUTED),
-        );
+        ui.label(RichText::new(format!("Slot {}", index + 1)).size(11.0).color(MUTED));
+        ui.label(RichText::new("Empty slot").size(10.0).italics().color(MUTED));
         ui.add_space(12.0);
     });
 }
@@ -1280,12 +902,7 @@ pub struct SensorTableOutcome {
     pub toggled_pin: Option<String>,
 }
 
-fn format_sensor_reading(
-    value: f32,
-    unit: &str,
-    with_unit: bool,
-    temp_unit: monitor_hub::settings::TempUnit,
-) -> String {
+fn format_sensor_reading(value: f32, unit: &str, with_unit: bool, temp_unit: monitor_hub::settings::TempUnit) -> String {
     if unit == "°C" {
         return temp_unit.format_reading(value, with_unit);
     }
@@ -1327,10 +944,7 @@ pub fn sensor_table(
     pinned: &[String],
     pro_density: bool,
 ) -> SensorTableOutcome {
-    let mut outcome = SensorTableOutcome {
-        clicked_key: None,
-        toggled_pin: None,
-    };
+    let mut outcome = SensorTableOutcome { clicked_key: None, toggled_pin: None };
     let temp_unit = get_temp_unit(ui.ctx());
     if !heading.is_empty() {
         ui.label(RichText::new(heading).size(10.5).strong().color(TEXT_DIM));
@@ -1357,21 +971,9 @@ pub fn sensor_table(
         if ui.is_rect_visible(header) {
             let painter = ui.painter();
             let font = egui::FontId::proportional(10.0);
-            painter.text(
-                Pos2::new(header.left() + 6.0, header.center().y),
-                egui::Align2::LEFT_CENTER,
-                "SENSOR",
-                font.clone(),
-                MUTED,
-            );
+            painter.text(Pos2::new(header.left() + 6.0, header.center().y), egui::Align2::LEFT_CENTER, "SENSOR", font.clone(), MUTED);
             if show_minmax {
-                painter.text(
-                    Pos2::new(right - average_w - 4.0, header.center().y),
-                    egui::Align2::RIGHT_CENTER,
-                    "MAX",
-                    font.clone(),
-                    MUTED,
-                );
+                painter.text(Pos2::new(right - average_w - 4.0, header.center().y), egui::Align2::RIGHT_CENTER, "MAX", font.clone(), MUTED);
                 painter.text(
                     Pos2::new(right - average_w - stat_w - 4.0, header.center().y),
                     egui::Align2::RIGHT_CENTER,
@@ -1381,13 +983,7 @@ pub fn sensor_table(
                 );
             }
             if show_average {
-                painter.text(
-                    Pos2::new(right - 4.0, header.center().y),
-                    egui::Align2::RIGHT_CENTER,
-                    "AVG",
-                    font.clone(),
-                    MUTED,
-                );
+                painter.text(Pos2::new(right - 4.0, header.center().y), egui::Align2::RIGHT_CENTER, "AVG", font.clone(), MUTED);
             }
             if show_range_bar {
                 painter.text(
@@ -1398,13 +994,7 @@ pub fn sensor_table(
                     MUTED,
                 );
             }
-            painter.text(
-                Pos2::new(right - stats_w - bar_w - 10.0, header.center().y),
-                egui::Align2::RIGHT_CENTER,
-                "CURRENT",
-                font,
-                MUTED,
-            );
+            painter.text(Pos2::new(right - stats_w - bar_w - 10.0, header.center().y), egui::Align2::RIGHT_CENTER, "CURRENT", font, MUTED);
         }
 
         let row_h = if pro_density { 25.0 } else { 30.0 };
@@ -1419,25 +1009,17 @@ pub fn sensor_table(
             let is_pinned = pinned.iter().any(|k| k == row.key);
 
             // Pin hit region on far right
-            let pin_rect =
-                Rect::from_min_max(Pos2::new(rect.right() - pin_w, rect.top()), rect.max);
-            let label_rect =
-                Rect::from_min_max(rect.min, Pos2::new(pin_rect.left(), rect.bottom()));
+            let pin_rect = Rect::from_min_max(Pos2::new(rect.right() - pin_w, rect.top()), rect.max);
+            let label_rect = Rect::from_min_max(rect.min, Pos2::new(pin_rect.left(), rect.bottom()));
             let can_plot = row.unit == "°C";
             let can_pin = can_plot || row.unit == "RPM";
             let response = ui.interact(
                 label_rect,
                 ui.make_persistent_id((index, row.key, "plot")),
-                if can_plot {
-                    egui::Sense::click()
-                } else {
-                    egui::Sense::hover()
-                },
+                if can_plot { egui::Sense::click() } else { egui::Sense::hover() },
             );
             if can_plot {
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), row.label)
-                });
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), row.label));
                 if response.clicked() {
                     outcome.clicked_key = Some(row.key.to_owned());
                 }
@@ -1447,19 +1029,12 @@ pub fn sensor_table(
             if is_selected {
                 painter.rect_filled(rect, CornerRadius::same(6), tint_alpha(ACCENT, 34));
                 painter.rect_filled(
-                    Rect::from_min_size(
-                        rect.left_top() + Vec2::new(1.0, 4.0),
-                        Vec2::new(2.5, rect.height() - 8.0),
-                    ),
+                    Rect::from_min_size(rect.left_top() + Vec2::new(1.0, 4.0), Vec2::new(2.5, rect.height() - 8.0)),
                     CornerRadius::same(2),
                     ACCENT,
                 );
             } else if response.hovered() || response.has_focus() {
-                painter.rect_filled(
-                    rect,
-                    CornerRadius::same(6),
-                    Color32::from_rgba_unmultiplied(255, 255, 255, 11),
-                );
+                painter.rect_filled(rect, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 11));
             }
 
             let label_max_w = (width - pin_w - stats_w - bar_w - cur_w - 20.0).max(52.0);
@@ -1468,11 +1043,7 @@ pub fn sensor_table(
                 row.label,
                 12.0,
                 if is_selected { TEXT } else { TEXT_DIM },
-                if pro_density && !row.source.is_empty() {
-                    (label_max_w - 46.0).max(56.0)
-                } else {
-                    label_max_w
-                },
+                if pro_density && !row.source.is_empty() { (label_max_w - 46.0).max(56.0) } else { label_max_w },
             );
             let lx = rect.left() + 8.0;
             painter.galley(
@@ -1482,35 +1053,16 @@ pub fn sensor_table(
             );
             if pro_density && !row.source.is_empty() && label_max_w > 110.0 {
                 let badge_x = lx + label_galley.size().x + 6.0;
-                let src_galley = painter.layout_no_wrap(
-                    row.source.to_owned(),
-                    egui::FontId::monospace(8.5),
-                    MUTED,
-                );
-                let br = Rect::from_min_size(
-                    Pos2::new(badge_x, rect.center().y - 7.0),
-                    Vec2::new(src_galley.size().x + 8.0, 14.0),
-                );
+                let src_galley = painter.layout_no_wrap(row.source.to_owned(), egui::FontId::monospace(8.5), MUTED);
+                let br = Rect::from_min_size(Pos2::new(badge_x, rect.center().y - 7.0), Vec2::new(src_galley.size().x + 8.0, 14.0));
                 if br.right() < rect.left() + label_max_w {
                     painter.rect_filled(br, CornerRadius::same(3), INPUT);
-                    painter.rect_stroke(
-                        br,
-                        CornerRadius::same(3),
-                        Stroke::new(1.0_f32, BORDER),
-                        egui::StrokeKind::Inside,
-                    );
-                    painter.galley(
-                        Pos2::new(br.left() + 4.0, br.center().y - src_galley.size().y / 2.0),
-                        src_galley,
-                        MUTED,
-                    );
+                    painter.rect_stroke(br, CornerRadius::same(3), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
+                    painter.galley(Pos2::new(br.left() + 4.0, br.center().y - src_galley.size().y / 2.0), src_galley, MUTED);
                 }
             }
 
-            let current_text = row
-                .current
-                .map(|v| format_sensor_reading(v, row.unit, true, temp_unit))
-                .unwrap_or_else(|| "—".into());
+            let current_text = row.current.map(|v| format_sensor_reading(v, row.unit, true, temp_unit)).unwrap_or_else(|| "—".into());
             let current_color = match row.current {
                 Some(v) if row.unit == "°C" => temperature_color(v),
                 Some(v) if row.unit == "flag" => {
@@ -1533,10 +1085,8 @@ pub fn sensor_table(
 
             // Visual Min–Current–Max range bar
             if show_range_bar {
-                let bar_rect = Rect::from_min_size(
-                    Pos2::new(right - stats_w - bar_w - 4.0, rect.center().y - 3.0),
-                    Vec2::new(bar_w - 8.0, 6.0),
-                );
+                let bar_rect =
+                    Rect::from_min_size(Pos2::new(right - stats_w - bar_w - 4.0, rect.center().y - 3.0), Vec2::new(bar_w - 8.0, 6.0));
                 draw_thermal_range_bar(painter, bar_rect, row.current, row.min, row.max, row.unit);
             }
 
@@ -1549,8 +1099,7 @@ pub fn sensor_table(
                     painter.text(
                         Pos2::new(right - offset, rect.center().y),
                         egui::Align2::RIGHT_CENTER,
-                        val.map(|v| format_sensor_reading(v, row.unit, false, temp_unit))
-                            .unwrap_or_else(|| "—".into()),
+                        val.map(|v| format_sensor_reading(v, row.unit, false, temp_unit)).unwrap_or_else(|| "—".into()),
                         egui::FontId::monospace(10.5),
                         MUTED,
                     );
@@ -1558,33 +1107,16 @@ pub fn sensor_table(
             }
 
             if can_pin {
-                let pin = ui.interact(
-                    pin_rect,
-                    ui.make_persistent_id((index, row.key, "pin")),
-                    egui::Sense::click(),
-                );
-                let label = if is_pinned {
-                    "Unpin from floating monitor"
-                } else {
-                    "Pin to floating monitor"
-                };
+                let pin = ui.interact(pin_rect, ui.make_persistent_id((index, row.key, "pin")), egui::Sense::click());
+                let label = if is_pinned { "Unpin from floating monitor" } else { "Pin to floating monitor" };
                 pin.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::WidgetType::Checkbox,
-                        ui.is_enabled(),
-                        is_pinned,
-                        format!("{label}: {}", row.label),
-                    )
+                    egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), is_pinned, format!("{label}: {}", row.label))
                 });
                 if pin.clicked() {
                     outcome.toggled_pin = Some(row.key.to_owned());
                 }
                 let center = pin_rect.center();
-                let color = if is_pinned || pin.hovered() || pin.has_focus() {
-                    ACCENT
-                } else {
-                    MUTED
-                };
+                let color = if is_pinned || pin.hovered() || pin.has_focus() { ACCENT } else { MUTED };
                 let stroke = Stroke::new(1.2_f32, color);
                 let cap = Rect::from_center_size(center - Vec2::new(0.0, 2.5), Vec2::new(5.0, 5.0));
                 if is_pinned {
@@ -1593,8 +1125,7 @@ pub fn sensor_table(
                 painter.rect_stroke(cap, 1.0, stroke, egui::StrokeKind::Middle);
                 painter.hline(center.x - 4.0..=center.x + 4.0, center.y, stroke);
                 painter.vline(center.x, center.y..=center.y + 5.0, stroke);
-                pin.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(label);
+                pin.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             }
 
             if index + 1 < rows.len() {
@@ -1608,10 +1139,8 @@ pub fn sensor_table(
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             response.on_hover_ui(|ui| {
-                let value = |v: Option<f32>| {
-                    v.map(|v| format_sensor_reading(v, row.unit, true, temp_unit))
-                        .unwrap_or_else(|| "Unavailable".into())
-                };
+                let value =
+                    |v: Option<f32>| v.map(|v| format_sensor_reading(v, row.unit, true, temp_unit)).unwrap_or_else(|| "Unavailable".into());
                 ui.label(format!(
                     "{} ({})\n{}\nCurrent {} · Min {} · Max {} · Avg {}",
                     row.label,
@@ -1625,14 +1154,11 @@ pub fn sensor_table(
             });
         };
         if large_table {
-            egui::ScrollArea::vertical()
-                .id_salt("rows")
-                .max_height(row_h * 12.0)
-                .show_rows(ui, row_h, rows.len(), |ui, visible| {
-                    for i in visible {
-                        draw_row(ui, i);
-                    }
-                });
+            egui::ScrollArea::vertical().id_salt("rows").max_height(row_h * 12.0).show_rows(ui, row_h, rows.len(), |ui, visible| {
+                for i in visible {
+                    draw_row(ui, i);
+                }
+            });
         } else {
             for i in 0..rows.len() {
                 draw_row(ui, i);
@@ -1642,14 +1168,7 @@ pub fn sensor_table(
     outcome
 }
 
-fn draw_thermal_range_bar(
-    painter: &egui::Painter,
-    rect: Rect,
-    current: Option<f32>,
-    min: Option<f32>,
-    max: Option<f32>,
-    unit: &str,
-) {
+fn draw_thermal_range_bar(painter: &egui::Painter, rect: Rect, current: Option<f32>, min: Option<f32>, max: Option<f32>, unit: &str) {
     painter.rect_filled(rect, CornerRadius::same(3), TRACK);
     let is_temp = unit == "°C";
     let is_pct = unit == "%";
@@ -1713,11 +1232,7 @@ fn draw_thermal_range_bar(
 }
 
 // ---------------------------------------------------------------- spec & virtualized tables
-pub fn spec_row(
-    rows: &mut Vec<(String, String)>,
-    label: impl Into<String>,
-    value: impl Into<String>,
-) {
+pub fn spec_row(rows: &mut Vec<(String, String)>, label: impl Into<String>, value: impl Into<String>) {
     let value = value.into();
     if !value.trim().is_empty() {
         rows.push((label.into(), value));
@@ -1732,14 +1247,7 @@ pub fn spec_grid(ui: &mut egui::Ui, id: &str, rows: &[(String, String)]) {
         let width = ui.available_width();
         let label_w = rows
             .iter()
-            .map(|(label, _)| {
-                ui.fonts(|fonts| {
-                    fonts
-                        .layout_no_wrap(label.clone(), egui::FontId::proportional(11.5), MUTED)
-                        .size()
-                        .x
-                })
-            })
+            .map(|(label, _)| ui.fonts(|fonts| fonts.layout_no_wrap(label.clone(), egui::FontId::proportional(11.5), MUTED).size().x))
             .fold(0.0_f32, f32::max)
             .max(120.0)
             .min(width * 0.46)
@@ -1752,30 +1260,12 @@ pub fn spec_grid(ui: &mut egui::Ui, id: &str, rows: &[(String, String)]) {
             }
             let painter = ui.painter();
             if index % 2 == 1 {
-                painter.rect_filled(
-                    rect.expand2(Vec2::new(6.0, 0.5)),
-                    CornerRadius::same(6),
-                    STRIPE,
-                );
+                painter.rect_filled(rect.expand2(Vec2::new(6.0, 0.5)), CornerRadius::same(6), STRIPE);
             }
             let label_galley = elided(ui, label, 11.5, MUTED, label_w - 22.0);
-            painter.galley(
-                Pos2::new(
-                    rect.left() + 6.0,
-                    rect.center().y - label_galley.size().y / 2.0,
-                ),
-                label_galley,
-                MUTED,
-            );
+            painter.galley(Pos2::new(rect.left() + 6.0, rect.center().y - label_galley.size().y / 2.0), label_galley, MUTED);
             let value_galley = elided(ui, value, 11.5, TEXT_DIM, width - label_w - 6.0);
-            painter.galley(
-                Pos2::new(
-                    rect.left() + label_w,
-                    rect.center().y - value_galley.size().y / 2.0,
-                ),
-                value_galley,
-                TEXT_DIM,
-            );
+            painter.galley(Pos2::new(rect.left() + label_w, rect.center().y - value_galley.size().y / 2.0), value_galley, TEXT_DIM);
         }
     });
 }
@@ -1797,37 +1287,22 @@ pub fn driver_table(ui: &mut egui::Ui, drivers: &[&DriverSpec]) {
             (header.left() + name_w + class_w, "VERSION"),
             (header.right() - sign_w + 8.0, "SIGNATURE"),
         ] {
-            painter.text(
-                Pos2::new(x, header.center().y),
-                egui::Align2::LEFT_CENTER,
-                text,
-                font.clone(),
-                MUTED,
-            );
+            painter.text(Pos2::new(x, header.center().y), egui::Align2::LEFT_CENTER, text, font.clone(), MUTED);
         }
-        painter.hline(
-            header.x_range(),
-            header.bottom() - 0.5,
-            Stroke::new(1.0_f32, HAIRLINE),
-        );
+        painter.hline(header.x_range(), header.bottom() - 0.5, Stroke::new(1.0_f32, HAIRLINE));
     }
-    egui::ScrollArea::vertical()
-        .id_salt("virtual-driver-table")
-        .max_height(420.0)
-        .auto_shrink([false, true])
-        .show_rows(ui, 40.0, drivers.len(), |ui, range| {
+    egui::ScrollArea::vertical().id_salt("virtual-driver-table").max_height(420.0).auto_shrink([false, true]).show_rows(
+        ui,
+        40.0,
+        drivers.len(),
+        |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for index in range {
                 let driver = drivers[index];
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(width, 40.0), egui::Sense::hover());
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 40.0), egui::Sense::hover());
                 let painter = ui.painter();
                 if response.hovered() {
-                    painter.rect_filled(
-                        rect,
-                        CornerRadius::same(6),
-                        Color32::from_rgba_unmultiplied(255, 255, 255, 12),
-                    );
+                    painter.rect_filled(rect, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 12));
                 } else if index % 2 == 1 {
                     painter.rect_filled(rect, CornerRadius::same(6), STRIPE);
                 }
@@ -1841,11 +1316,7 @@ pub fn driver_table(ui: &mut egui::Ui, drivers: &[&DriverSpec]) {
                     meta.push(driver.date.as_str());
                 }
                 let meta_g = elided(ui, &meta.join(" · "), 10.0, MUTED, name_w - 18.0);
-                painter.galley(
-                    Pos2::new(rect.left() + 8.0, rect.top() + 23.0),
-                    meta_g,
-                    MUTED,
-                );
+                painter.galley(Pos2::new(rect.left() + 8.0, rect.top() + 23.0), meta_g, MUTED);
                 painter.text(
                     Pos2::new(rect.left() + name_w, rect.center().y),
                     egui::Align2::LEFT_CENTER,
@@ -1856,35 +1327,23 @@ pub fn driver_table(ui: &mut egui::Ui, drivers: &[&DriverSpec]) {
                 painter.text(
                     Pos2::new(rect.left() + name_w + class_w, rect.center().y),
                     egui::Align2::LEFT_CENTER,
-                    if driver.version.is_empty() {
-                        "—"
-                    } else {
-                        &driver.version
-                    },
+                    if driver.version.is_empty() { "—" } else { &driver.version },
                     egui::FontId::monospace(10.5),
                     TEXT_DIM,
                 );
                 if let Some(signed) = driver.signed {
-                    let (lbl, col) = if signed {
-                        ("SIGNED", GREEN)
-                    } else {
-                        ("UNSIGNED", AMBER)
-                    };
-                    let g = ui.fonts(|f| {
-                        f.layout_no_wrap(lbl.to_owned(), egui::FontId::proportional(9.5), col)
-                    });
+                    let (lbl, col) = if signed { ("SIGNED", GREEN) } else { ("UNSIGNED", AMBER) };
+                    let g = ui.fonts(|f| f.layout_no_wrap(lbl.to_owned(), egui::FontId::proportional(9.5), col));
                     let cr = Rect::from_min_size(
-                        Pos2::new(
-                            rect.left() + name_w + class_w + version_w,
-                            rect.center().y - 8.0,
-                        ),
+                        Pos2::new(rect.left() + name_w + class_w + version_w, rect.center().y - 8.0),
                         g.size() + Vec2::new(12.0, 6.0),
                     );
                     painter.rect_filled(cr, CornerRadius::same(5), tint(col));
                     painter.galley(cr.min + Vec2::new(6.0, 3.0), g, col);
                 }
             }
-        });
+        },
+    );
 }
 
 /// Virtualized live process table (`ScrollArea::show_rows`) handling 500+ processes effortlessly.
@@ -1898,13 +1357,7 @@ pub fn process_table(ui: &mut egui::Ui, processes: &[&Process]) {
     if ui.is_rect_visible(header) {
         let painter = ui.painter();
         let font = egui::FontId::proportional(9.5);
-        painter.text(
-            Pos2::new(header.left() + 8.0, header.center().y),
-            egui::Align2::LEFT_CENTER,
-            "PROCESS",
-            font.clone(),
-            MUTED,
-        );
+        painter.text(Pos2::new(header.left() + 8.0, header.center().y), egui::Align2::LEFT_CENTER, "PROCESS", font.clone(), MUTED);
         painter.text(
             Pos2::new(header.left() + name_w + pid_w - 8.0, header.center().y),
             egui::Align2::RIGHT_CENTER,
@@ -1913,54 +1366,32 @@ pub fn process_table(ui: &mut egui::Ui, processes: &[&Process]) {
             MUTED,
         );
         painter.text(
-            Pos2::new(
-                header.left() + name_w + pid_w + cpu_w - 8.0,
-                header.center().y,
-            ),
+            Pos2::new(header.left() + name_w + pid_w + cpu_w - 8.0, header.center().y),
             egui::Align2::RIGHT_CENTER,
             "CPU",
             font.clone(),
             MUTED,
         );
-        painter.text(
-            Pos2::new(header.right() - 8.0, header.center().y),
-            egui::Align2::RIGHT_CENTER,
-            "MEMORY",
-            font,
-            MUTED,
-        );
-        painter.hline(
-            header.x_range(),
-            header.bottom() - 0.5,
-            Stroke::new(1.0_f32, HAIRLINE),
-        );
+        painter.text(Pos2::new(header.right() - 8.0, header.center().y), egui::Align2::RIGHT_CENTER, "MEMORY", font, MUTED);
+        painter.hline(header.x_range(), header.bottom() - 0.5, Stroke::new(1.0_f32, HAIRLINE));
     }
-    egui::ScrollArea::vertical()
-        .id_salt("virtual-process-table")
-        .max_height(440.0)
-        .auto_shrink([false, true])
-        .show_rows(ui, 26.0, processes.len(), |ui, range| {
+    egui::ScrollArea::vertical().id_salt("virtual-process-table").max_height(440.0).auto_shrink([false, true]).show_rows(
+        ui,
+        26.0,
+        processes.len(),
+        |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for index in range {
                 let process = processes[index];
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(width, 26.0), egui::Sense::hover());
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 26.0), egui::Sense::hover());
                 let painter = ui.painter();
                 if response.hovered() {
-                    painter.rect_filled(
-                        rect,
-                        CornerRadius::same(6),
-                        Color32::from_rgba_unmultiplied(255, 255, 255, 12),
-                    );
+                    painter.rect_filled(rect, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 12));
                 } else if index % 2 == 1 {
                     painter.rect_filled(rect, CornerRadius::same(6), STRIPE);
                 }
                 let name = elided(ui, &process.name, 11.5, TEXT_DIM, name_w - 14.0);
-                painter.galley(
-                    Pos2::new(rect.left() + 8.0, rect.center().y - name.size().y / 2.0),
-                    name,
-                    TEXT_DIM,
-                );
+                painter.galley(Pos2::new(rect.left() + 8.0, rect.center().y - name.size().y / 2.0), name, TEXT_DIM);
                 painter.text(
                     Pos2::new(rect.left() + name_w + pid_w - 8.0, rect.center().y),
                     egui::Align2::RIGHT_CENTER,
@@ -1968,21 +1399,13 @@ pub fn process_table(ui: &mut egui::Ui, processes: &[&Process]) {
                     egui::FontId::monospace(10.5),
                     MUTED,
                 );
-                let cpu_text = if process.cpu_usage.is_finite() {
-                    format!("{:.1}%", process.cpu_usage)
-                } else {
-                    "—".into()
-                };
+                let cpu_text = if process.cpu_usage.is_finite() { format!("{:.1}%", process.cpu_usage) } else { "—".into() };
                 painter.text(
                     Pos2::new(rect.left() + name_w + pid_w + cpu_w - 8.0, rect.center().y),
                     egui::Align2::RIGHT_CENTER,
                     cpu_text,
                     egui::FontId::monospace(10.5),
-                    if process.cpu_usage > 50.0 {
-                        AMBER
-                    } else {
-                        TEXT_DIM
-                    },
+                    if process.cpu_usage > 50.0 { AMBER } else { TEXT_DIM },
                 );
                 painter.text(
                     Pos2::new(rect.right() - 8.0, rect.center().y),
@@ -1992,7 +1415,8 @@ pub fn process_table(ui: &mut egui::Ui, processes: &[&Process]) {
                     MUTED,
                 );
             }
-        });
+        },
+    );
 }
 
 // ---------------------------------------------------------------- stress & telemetry charts
@@ -2000,22 +1424,12 @@ pub fn hottest_reading(snapshot: &Snapshot) -> Option<(&Temperature, f32)> {
     snapshot
         .temperatures
         .iter()
-        .filter_map(|sensor| {
-            sensor
-                .celsius
-                .filter(|t| t.is_finite())
-                .map(|t| (sensor, t))
-        })
+        .filter_map(|sensor| sensor.celsius.filter(|t| t.is_finite()).map(|t| (sensor, t)))
         .max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 pub fn hottest_sample(sample: &Sample) -> Option<f64> {
-    sample
-        .temperatures
-        .iter()
-        .filter_map(|(_, value)| *value)
-        .filter(|v| v.is_finite())
-        .max_by(f64::total_cmp)
+    sample.temperatures.iter().filter_map(|(_, value)| *value).filter(|v| v.is_finite()).max_by(f64::total_cmp)
 }
 
 /// Draw retained samples at their collection times. Missing values and long pauses break both the line and its fill.
@@ -2044,11 +1458,7 @@ pub fn history_trace(
             previous = None;
             continue;
         };
-        let x = if span > 0.0 {
-            sample.at.duration_since(first.at).as_secs_f64() / span
-        } else {
-            1.0
-        };
+        let x = if span > 0.0 { sample.at.duration_since(first.at).as_secs_f64() / span } else { 1.0 };
         let point = egui::pos2(
             rect.left() + rect.width() * x as f32,
             rect.bottom() - rect.height() * ((value - low) / (high - low)).clamp(0.0, 1.0) as f32,
@@ -2132,16 +1542,9 @@ pub fn smooth_history_trace(
                 segments.push(std::mem::take(&mut current_seg));
             }
         }
-        let x = if span > 0.0 {
-            (sample.at.duration_since(first.at).as_secs_f64() / span) as f32
-        } else {
-            1.0
-        };
+        let x = if span > 0.0 { (sample.at.duration_since(first.at).as_secs_f64() / span) as f32 } else { 1.0 };
         let norm_y = ((value - low) / denom).clamp(0.0, 1.0) as f32;
-        let pt = Pos2::new(
-            rect.left() + rect.width() * x,
-            rect.bottom() - rect.height() * norm_y,
-        );
+        let pt = Pos2::new(rect.left() + rect.width() * x, rect.bottom() - rect.height() * norm_y);
         if sample.at == last.at {
             last_live_pt = Some(pt);
         }
@@ -2170,20 +1573,9 @@ pub fn smooth_history_trace(
             let p0 = if i == 0 { seg[0] } else { seg[i - 1] };
             let p1 = seg[i];
             let p2 = seg[i + 1];
-            let p3 = if i + 2 < seg.len() {
-                seg[i + 2]
-            } else {
-                seg[i + 1]
-            };
+            let p3 = if i + 2 < seg.len() { seg[i + 2] } else { seg[i + 1] };
             for s in 0..substeps {
-                curve.push(catmull_rom_pos(
-                    p0,
-                    p1,
-                    p2,
-                    p3,
-                    s as f32 / substeps as f32,
-                    y_bounds,
-                ));
+                curve.push(catmull_rom_pos(p0, p1, p2, p3, s as f32 / substeps as f32, y_bounds));
             }
         }
         if let Some(&end) = seg.last() {
@@ -2209,10 +1601,7 @@ pub fn smooth_history_trace(
         }
 
         // Subtle outer bloom + crisp anti-aliased stroke
-        clipped.add(egui::Shape::line(
-            curve.clone(),
-            Stroke::new(3.8_f32, tint_alpha(color, 26)),
-        ));
+        clipped.add(egui::Shape::line(curve.clone(), Stroke::new(3.8_f32, tint_alpha(color, 26))));
         clipped.add(egui::Shape::line(curve, Stroke::new(1.85_f32, color)));
     }
 
@@ -2253,18 +1642,8 @@ pub fn telemetry_canvas(
     let _ = id;
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(10), INPUT);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(10),
-        Stroke::new(1.0_f32, BORDER),
-        egui::StrokeKind::Inside,
-    );
-    paint_specular_rim(
-        painter,
-        rect,
-        10.0,
-        Color32::from_rgba_unmultiplied(255, 255, 255, 12),
-    );
+    painter.rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
+    paint_specular_rim(painter, rect, 10.0, Color32::from_rgba_unmultiplied(255, 255, 255, 12));
 
     let (low, high) = (bounds.0, bounds.1.max(bounds.0 + 1.0));
     let pad_l = 10.0;
@@ -2273,10 +1652,7 @@ pub fn telemetry_canvas(
     let pad_b = 10.0;
     let plot = Rect::from_min_max(
         Pos2::new(rect.left() + pad_l, rect.top() + pad_t),
-        Pos2::new(
-            (rect.right() - pad_r).max(rect.left() + 24.0),
-            rect.bottom() - pad_b,
-        ),
+        Pos2::new((rect.right() - pad_r).max(rect.left() + 24.0), rect.bottom() - pad_b),
     );
 
     // Subtle horizontal calibration lines + right-aligned non-overlapping scale labels
@@ -2300,26 +1676,14 @@ pub fn telemetry_canvas(
             let mut x = plot.left();
             while x < plot.right() {
                 let x2 = (x + 6.0).min(plot.right());
-                painter.line_segment(
-                    [Pos2::new(x, ly), Pos2::new(x2, ly)],
-                    Stroke::new(1.2_f32, tint_alpha(lim_col, 190)),
-                );
+                painter.line_segment([Pos2::new(x, ly), Pos2::new(x2, ly)], Stroke::new(1.2_f32, tint_alpha(lim_col, 190)));
                 x += 11.0;
             }
         }
     }
 
     for s in series {
-        smooth_history_trace(
-            painter,
-            plot,
-            history,
-            gap,
-            (low, high),
-            s.color,
-            s.fill_alpha,
-            s.read,
-        );
+        smooth_history_trace(painter, plot, history, gap, (low, high), s.color, s.fill_alpha, s.read);
     }
 
     // Interactive hover crosshair & optical readout pill
@@ -2329,42 +1693,23 @@ pub fn telemetry_canvas(
             let span = last.at.duration_since(first.at).as_secs_f64();
             let target_x = ((pointer.x - plot.left()) / plot.width().max(1.0)).clamp(0.0, 1.0);
             let nearest = samples.iter().copied().min_by(|a, b| {
-                let xa = if span > 0.0 {
-                    (a.at.duration_since(first.at).as_secs_f64() / span) as f32
-                } else {
-                    1.0
-                };
-                let xb = if span > 0.0 {
-                    (b.at.duration_since(first.at).as_secs_f64() / span) as f32
-                } else {
-                    1.0
-                };
+                let xa = if span > 0.0 { (a.at.duration_since(first.at).as_secs_f64() / span) as f32 } else { 1.0 };
+                let xb = if span > 0.0 { (b.at.duration_since(first.at).as_secs_f64() / span) as f32 } else { 1.0 };
                 (xa - target_x).abs().total_cmp(&(xb - target_x).abs())
             });
 
             if let Some(sample) = nearest {
                 let sx = if span > 0.0 {
-                    plot.left()
-                        + plot.width()
-                            * (sample.at.duration_since(first.at).as_secs_f64() / span) as f32
+                    plot.left() + plot.width() * (sample.at.duration_since(first.at).as_secs_f64() / span) as f32
                 } else {
                     plot.right()
                 };
-                painter.vline(
-                    sx,
-                    plot.y_range(),
-                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 65)),
-                );
+                painter.vline(sx, plot.y_range(), Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 65)));
                 let age_s = last.at.duration_since(sample.at).as_secs_f32();
-                let mut parts = vec![if age_s < 0.15 {
-                    "now".to_owned()
-                } else {
-                    format!("-{age_s:.1}s")
-                }];
+                let mut parts = vec![if age_s < 0.15 { "now".to_owned() } else { format!("-{age_s:.1}s") }];
                 for s in series {
                     if let Some(v) = (s.read)(sample).filter(|v| v.is_finite()) {
-                        let sy = plot.bottom()
-                            - plot.height() * ((v - low) / (high - low)).clamp(0.0, 1.0) as f32;
+                        let sy = plot.bottom() - plot.height() * ((v - low) / (high - low)).clamp(0.0, 1.0) as f32;
                         painter.circle_filled(Pos2::new(sx, sy), 4.0, s.color);
                         painter.circle_filled(Pos2::new(sx, sy), 1.8, TEXT);
                         if series.len() > 1 && !s.name.is_empty() {
@@ -2376,29 +1721,13 @@ pub fn telemetry_canvas(
                 }
                 if parts.len() > 1 {
                     let tip_text = parts.join("  ·  ");
-                    let galley = painter.layout(
-                        tip_text,
-                        egui::FontId::monospace(10.0),
-                        TEXT,
-                        rect.width() - 26.0,
-                    );
+                    let galley = painter.layout(tip_text, egui::FontId::monospace(10.0), TEXT, rect.width() - 26.0);
                     let tip_size = galley.size() + Vec2::new(14.0, 8.0);
                     let left = rect.left() + 6.0;
-                    let tip_x = (sx - tip_size.x * 0.5)
-                        .clamp(left, (rect.right() - tip_size.x - 6.0).max(left));
-                    let tip_rect =
-                        Rect::from_min_size(Pos2::new(tip_x, rect.top() + 6.0), tip_size);
-                    painter.rect_filled(
-                        tip_rect,
-                        CornerRadius::same(6),
-                        Color32::from_rgba_unmultiplied(13, 19, 27, 238),
-                    );
-                    painter.rect_stroke(
-                        tip_rect,
-                        CornerRadius::same(6),
-                        Stroke::new(1.0_f32, BORDER),
-                        egui::StrokeKind::Inside,
-                    );
+                    let tip_x = (sx - tip_size.x * 0.5).clamp(left, (rect.right() - tip_size.x - 6.0).max(left));
+                    let tip_rect = Rect::from_min_size(Pos2::new(tip_x, rect.top() + 6.0), tip_size);
+                    painter.rect_filled(tip_rect, CornerRadius::same(6), Color32::from_rgba_unmultiplied(13, 19, 27, 238));
+                    painter.rect_stroke(tip_rect, CornerRadius::same(6), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
                     painter.galley(tip_rect.min + Vec2::new(7.0, 4.0), galley, TEXT);
                 }
             }
@@ -2406,28 +1735,14 @@ pub fn telemetry_canvas(
     }
 }
 
-pub fn mini_temperature_graph(
-    ui: &mut egui::Ui,
-    history: &History,
-    gap: std::time::Duration,
-    limit_c: Option<f32>,
-    height: f32,
-) {
+pub fn mini_temperature_graph(ui: &mut egui::Ui, history: &History, gap: std::time::Duration, limit_c: Option<f32>, height: f32) {
     let values: Vec<f64> = history.samples().filter_map(hottest_sample).collect();
     if values.is_empty() {
-        let (rect, _) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width(), height),
-            egui::Sense::hover(),
-        );
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), egui::Sense::hover());
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             painter.rect_filled(rect, CornerRadius::same(10), INPUT);
-            painter.rect_stroke(
-                rect,
-                CornerRadius::same(10),
-                Stroke::new(1.0_f32, BORDER),
-                egui::StrokeKind::Inside,
-            );
+            painter.rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
@@ -2438,11 +1753,7 @@ pub fn mini_temperature_graph(
         }
         return;
     }
-    let mut min = values
-        .iter()
-        .copied()
-        .fold(f64::INFINITY, f64::min)
-        .min(30.0);
+    let mut min = values.iter().copied().fold(f64::INFINITY, f64::min).min(30.0);
     let mut max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     if let Some(lim) = limit_c {
         max = max.max(lim as f64 + 6.0);
@@ -2460,12 +1771,7 @@ pub fn mini_temperature_graph(
         (min.floor(), max.ceil()),
         "°",
         limit_c.map(|lim| (f64::from(lim), AMBER)),
-        &[TelemetrySeries {
-            name: "Peak",
-            color: CYAN,
-            fill_alpha: 68,
-            read: &hottest_sample,
-        }],
+        &[TelemetrySeries { name: "Peak", color: CYAN, fill_alpha: 68, read: &hottest_sample }],
     );
 }
 
@@ -2474,27 +1780,12 @@ pub fn error_details(ui: &mut egui::Ui, errors: &[ErrorDetail], total: u64) {
         return;
     }
     ui.add_space(6.0);
-    ui.label(
-        RichText::new(format!("MISMATCHES ({total} total)"))
-            .size(9.5)
-            .strong()
-            .color(RED),
-    );
+    ui.label(RichText::new(format!("MISMATCHES ({total} total)")).size(9.5).strong().color(RED));
     ui.add_space(3.0);
     for error in errors {
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(&error.location)
-                    .monospace()
-                    .size(10.0)
-                    .color(TEXT_DIM),
-            );
-            ui.label(
-                RichText::new(format!("exp {} / got {}", error.expected, error.actual))
-                    .monospace()
-                    .size(10.0)
-                    .color(MUTED),
-            );
+            ui.label(RichText::new(&error.location).monospace().size(10.0).color(TEXT_DIM));
+            ui.label(RichText::new(format!("exp {} / got {}", error.expected, error.actual)).monospace().size(10.0).color(MUTED));
         });
     }
     if total > errors.len() as u64 {
@@ -2521,26 +1812,18 @@ pub fn config_summary(config: &Config) -> String {
         RunMode::Passes => format!("{} passes", config.target_passes),
     };
     match config.kind {
-        Kind::Cpu => format!(
-            "{} workers · {} · {mode}",
-            config.workers,
-            config.cpu_workload.label()
-        ),
-        Kind::Gpu => format!(
-            "GPU {} · {} · {mode}",
-            config.gpu_adapter.as_deref().unwrap_or("not selected"),
-            config.gpu_intensity.label()
-        ),
-        Kind::Memory => format!(
-            "{} MiB · {} · {mode}",
-            config.mib,
-            config.mem_pattern.label()
-        ),
-        Kind::Disk => format!(
-            "{} MiB file ({} MiB cap) · {mode}",
-            config.mib, config.disk_write_limit_mib
-        ),
+        Kind::Cpu => format!("{} workers · {} · {mode}", config.workers, config.cpu_workload.label()),
+        Kind::Gpu => format!("GPU {} · {} · {mode}", config.gpu_adapter.as_deref().unwrap_or("not selected"), config.gpu_intensity.label()),
+        Kind::Memory => format!("{} MiB · {} · {mode}", config.mib, config.mem_pattern.label()),
+        Kind::Disk => format!("{} MiB file ({} MiB cap) · {mode}", config.mib, config.disk_write_limit_mib),
         Kind::Combined => format!("{} workers + {} MiB · {mode}", config.workers, config.mib),
+        Kind::Vram => format!("VRAM {} MiB · GPU {} · {mode}", config.mib, config.gpu_adapter.as_deref().unwrap_or("not selected")),
+        Kind::Power => format!(
+            "{} workers · {} · GPU {} · {mode}",
+            config.workers,
+            config.cpu_workload.label(),
+            config.gpu_adapter.as_deref().unwrap_or("not selected")
+        ),
     }
 }
 
@@ -2586,28 +1869,12 @@ pub fn draw_workspace_icon(painter: &egui::Painter, center: Pos2, ws: Workspace,
             // Processor chip icon
             let r = Rect::from_center_size(center, Vec2::new(12.0, 12.0));
             painter.rect_stroke(r, CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
-            painter.rect_filled(
-                Rect::from_center_size(center, Vec2::new(4.5, 4.5)),
-                CornerRadius::same(1),
-                color,
-            );
+            painter.rect_filled(Rect::from_center_size(center, Vec2::new(4.5, 4.5)), CornerRadius::same(1), color);
             for d in [-3.5, 0.0, 3.5] {
-                painter.line_segment(
-                    [center + Vec2::new(d, -8.5), center + Vec2::new(d, -6.2)],
-                    faint,
-                );
-                painter.line_segment(
-                    [center + Vec2::new(d, 6.2), center + Vec2::new(d, 8.5)],
-                    faint,
-                );
-                painter.line_segment(
-                    [center + Vec2::new(-8.5, d), center + Vec2::new(-6.2, d)],
-                    faint,
-                );
-                painter.line_segment(
-                    [center + Vec2::new(6.2, d), center + Vec2::new(8.5, d)],
-                    faint,
-                );
+                painter.line_segment([center + Vec2::new(d, -8.5), center + Vec2::new(d, -6.2)], faint);
+                painter.line_segment([center + Vec2::new(d, 6.2), center + Vec2::new(d, 8.5)], faint);
+                painter.line_segment([center + Vec2::new(-8.5, d), center + Vec2::new(-6.2, d)], faint);
+                painter.line_segment([center + Vec2::new(6.2, d), center + Vec2::new(8.5, d)], faint);
             }
         }
         Workspace::Stress => {
@@ -2621,10 +1888,7 @@ pub fn draw_workspace_icon(painter: &egui::Painter, center: Pos2, ws: Workspace,
             let r = Rect::from_center_size(center, Vec2::new(13.0, 15.0));
             painter.rect_stroke(r, CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
             for dy in [-3.2, 0.0, 3.2] {
-                painter.line_segment(
-                    [center + Vec2::new(-3.5, dy), center + Vec2::new(3.5, dy)],
-                    faint,
-                );
+                painter.line_segment([center + Vec2::new(-3.5, dy), center + Vec2::new(3.5, dy)], faint);
             }
         }
     }
@@ -2638,20 +1902,11 @@ pub fn draw_nav_icon(painter: &egui::Painter, center: Pos2, page: Page, color: C
     match page {
         Page::Overview => {
             for (dx, dy) in [(-2.8, -2.8), (2.8, -2.8), (-2.8, 2.8), (2.8, 2.8)] {
-                painter.rect_filled(
-                    Rect::from_center_size(center + Vec2::new(dx, dy), Vec2::new(4.0, 4.0)),
-                    CornerRadius::same(1),
-                    color,
-                );
+                painter.rect_filled(Rect::from_center_size(center + Vec2::new(dx, dy), Vec2::new(4.0, 4.0)), CornerRadius::same(1), color);
             }
         }
         Page::Cpu => {
-            painter.rect_stroke(
-                box_rect.shrink(0.5),
-                CornerRadius::same(2),
-                stroke,
-                egui::StrokeKind::Inside,
-            );
+            painter.rect_stroke(box_rect.shrink(0.5), CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
             painter.rect_stroke(
                 Rect::from_center_size(center, Vec2::new(5.0, 5.0)),
                 CornerRadius::same(1),
@@ -2660,12 +1915,7 @@ pub fn draw_nav_icon(painter: &egui::Painter, center: Pos2, page: Page, color: C
             );
         }
         Page::Gpu => {
-            painter.rect_stroke(
-                box_rect,
-                CornerRadius::same(2),
-                stroke,
-                egui::StrokeKind::Inside,
-            );
+            painter.rect_stroke(box_rect, CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
             painter.circle_stroke(center, 3.0, faint);
         }
         Page::Memory => {
@@ -2676,11 +1926,7 @@ pub fn draw_nav_icon(painter: &egui::Painter, center: Pos2, page: Page, color: C
                 egui::StrokeKind::Inside,
             );
             for dx in [-3.5, 0.0, 3.5] {
-                line(
-                    center + Vec2::new(dx, 4.0),
-                    center + Vec2::new(dx, 6.2),
-                    faint,
-                );
+                line(center + Vec2::new(dx, 4.0), center + Vec2::new(dx, 6.2), faint);
             }
         }
         Page::Storage => {
@@ -2694,40 +1940,15 @@ pub fn draw_nav_icon(painter: &egui::Painter, center: Pos2, page: Page, color: C
             }
         }
         Page::Thermal => {
-            line(
-                center + Vec2::new(-1.5, -6.5),
-                center + Vec2::new(-1.5, 1.5),
-                stroke,
-            );
+            line(center + Vec2::new(-1.5, -6.5), center + Vec2::new(-1.5, 1.5), stroke);
             painter.circle_filled(center + Vec2::new(-1.5, 3.5), 2.8, color);
-            line(
-                center + Vec2::new(2.0, -3.5),
-                center + Vec2::new(4.5, -3.5),
-                faint,
-            );
-            line(
-                center + Vec2::new(2.0, 0.0),
-                center + Vec2::new(4.5, 0.0),
-                faint,
-            );
+            line(center + Vec2::new(2.0, -3.5), center + Vec2::new(4.5, -3.5), faint);
+            line(center + Vec2::new(2.0, 0.0), center + Vec2::new(4.5, 0.0), faint);
         }
         Page::Motherboard => {
-            painter.rect_stroke(
-                box_rect,
-                CornerRadius::same(2),
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            painter.rect_filled(
-                Rect::from_center_size(center + Vec2::new(-2.5, -2.5), Vec2::new(3.0, 3.0)),
-                CornerRadius::same(1),
-                color,
-            );
-            painter.rect_filled(
-                Rect::from_center_size(center + Vec2::new(2.5, 2.5), Vec2::new(3.0, 3.0)),
-                CornerRadius::same(1),
-                color,
-            );
+            painter.rect_stroke(box_rect, CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
+            painter.rect_filled(Rect::from_center_size(center + Vec2::new(-2.5, -2.5), Vec2::new(3.0, 3.0)), CornerRadius::same(1), color);
+            painter.rect_filled(Rect::from_center_size(center + Vec2::new(2.5, 2.5), Vec2::new(3.0, 3.0)), CornerRadius::same(1), color);
         }
         Page::Drivers => {
             painter.rect_stroke(
@@ -2737,16 +1958,8 @@ pub fn draw_nav_icon(painter: &egui::Painter, center: Pos2, page: Page, color: C
                 egui::StrokeKind::Inside,
             );
             for dy in [-3.0, 3.0] {
-                line(
-                    center + Vec2::new(-6.5, dy),
-                    center + Vec2::new(-4.5, dy),
-                    faint,
-                );
-                line(
-                    center + Vec2::new(4.5, dy),
-                    center + Vec2::new(6.5, dy),
-                    faint,
-                );
+                line(center + Vec2::new(-6.5, dy), center + Vec2::new(-4.5, dy), faint);
+                line(center + Vec2::new(4.5, dy), center + Vec2::new(6.5, dy), faint);
             }
         }
         Page::Network => {
@@ -2767,31 +1980,18 @@ pub fn draw_nav_icon(painter: &egui::Painter, center: Pos2, page: Page, color: C
         }
         Page::Details => {
             painter.circle_stroke(center, 6.0, stroke);
-            painter.text(
-                center,
-                egui::Align2::CENTER_CENTER,
-                "i",
-                egui::FontId::proportional(9.5),
-                color,
-            );
+            painter.text(center, egui::Align2::CENTER_CENTER, "i", egui::FontId::proportional(9.5), color);
         }
         Page::Processes => {
             for dy in [-3.5, 0.0, 3.5] {
                 painter.circle_filled(center + Vec2::new(-3.8, dy), 1.3, color);
-                line(
-                    center + Vec2::new(-1.0, dy),
-                    center + Vec2::new(5.5, dy),
-                    faint,
-                );
+                line(center + Vec2::new(-1.0, dy), center + Vec2::new(5.5, dy), faint);
             }
         }
         Page::Frames => {
             for (dx, h) in [(-3.6, 4.5), (0.0, 7.5), (3.6, 10.5)] {
                 painter.rect_filled(
-                    Rect::from_center_size(
-                        center + Vec2::new(dx, 5.0 - h / 2.0),
-                        Vec2::new(2.6, h),
-                    ),
+                    Rect::from_center_size(center + Vec2::new(dx, 5.0 - h / 2.0), Vec2::new(2.6, h)),
                     CornerRadius::same(1),
                     color,
                 );
@@ -2802,18 +2002,9 @@ pub fn draw_nav_icon(painter: &egui::Painter, center: Pos2, page: Page, color: C
             line(center, center + Vec2::new(3.2, -2.8), stroke);
         }
         Page::Reports => {
-            painter.rect_stroke(
-                box_rect,
-                CornerRadius::same(2),
-                stroke,
-                egui::StrokeKind::Inside,
-            );
+            painter.rect_stroke(box_rect, CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
             for dy in [-2.8, 0.0, 2.8] {
-                line(
-                    center + Vec2::new(-3.0, dy),
-                    center + Vec2::new(3.5, dy),
-                    faint,
-                );
+                line(center + Vec2::new(-3.0, dy), center + Vec2::new(3.5, dy), faint);
             }
         }
     }
@@ -2831,9 +2022,7 @@ pub fn core_grid_layout(count: usize, width: f32, compact: bool) -> (usize, f32,
             (8, 30.0, true)
         }
     } else if count <= 16 {
-        let cols = ((width / 118.0).floor() as usize)
-            .clamp(2, 8)
-            .min(count.max(1));
+        let cols = ((width / 118.0).floor() as usize).clamp(2, 8).min(count.max(1));
         (cols, 58.0, false)
     } else if count <= 32 {
         let cols = ((width / 82.0).floor() as usize).clamp(4, 8);
@@ -2855,16 +2044,7 @@ mod tests {
         let start = Instant::now();
         for (second, value) in [(0, 20.0), (1, 30.0), (2, f32::NAN), (3, 45.0), (10, 50.0)] {
             let at = start + Duration::from_secs(second);
-            history.record(
-                &Snapshot {
-                    ready: true,
-                    updated_at: Some(at),
-                    cores: vec![value],
-                    cpu_usage: value,
-                    ..Default::default()
-                },
-                at,
-            );
+            history.record(&Snapshot { ready: true, updated_at: Some(at), cores: vec![value], cpu_usage: value, ..Default::default() }, at);
         }
         let ctx = egui::Context::default();
         let output = ctx.run(Default::default(), |ctx| {
@@ -2926,35 +2106,14 @@ mod tests {
         let ctx = egui::Context::default();
         let mut history = History::default();
         let now = std::time::Instant::now();
-        history.record(
-            &Snapshot {
-                ready: true,
-                updated_at: Some(now),
-                cpu_usage: 42.0,
-                ..Default::default()
-            },
-            now,
-        );
+        history.record(&Snapshot { ready: true, updated_at: Some(now), cpu_usage: 42.0, ..Default::default() }, now);
         let name = "A long temperature sensor label that exceeds the compact chart width".repeat(2);
         let read = |sample: &Sample| sample.cpu;
         let series = [
-            TelemetrySeries {
-                name: &name,
-                color: CYAN,
-                fill_alpha: 0,
-                read: &read,
-            },
-            TelemetrySeries {
-                name: &name,
-                color: GREEN,
-                fill_alpha: 0,
-                read: &read,
-            },
+            TelemetrySeries { name: &name, color: CYAN, fill_alpha: 0, read: &read },
+            TelemetrySeries { name: &name, color: GREEN, fill_alpha: 0, read: &read },
         ];
-        for events in [
-            vec![],
-            vec![egui::Event::PointerMoved(Pos2::new(90.0, 52.0))],
-        ] {
+        for events in [vec![], vec![egui::Event::PointerMoved(Pos2::new(90.0, 52.0))]] {
             let _ = ctx.run(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(320.0, 220.0))),
@@ -2963,17 +2122,7 @@ mod tests {
                 },
                 |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
-                        telemetry_canvas(
-                            ui,
-                            "comparison",
-                            164.0,
-                            &history,
-                            Duration::from_secs(3),
-                            (0.0, 100.0),
-                            "°",
-                            None,
-                            &series,
-                        );
+                        telemetry_canvas(ui, "comparison", 164.0, &history, Duration::from_secs(3), (0.0, 100.0), "°", None, &series);
                     });
                 },
             );
