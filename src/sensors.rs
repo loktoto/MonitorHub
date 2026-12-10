@@ -137,6 +137,16 @@ impl Sensor {
     pub fn new(key: String, label: String, source: &'static str, domain: HardwareDomain, device: String, value: Option<f32>, unit: Unit) -> Self {
         Self { key, label, source, domain, device, value, unit, cpu_core: false, hot_spot: false }
     }
+
+    pub fn with_cpu_core(mut self, value: bool) -> Self {
+        self.cpu_core = value;
+        self
+    }
+
+    pub fn with_hot_spot(mut self, value: bool) -> Self {
+        self.hot_spot = value;
+        self
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -877,17 +887,15 @@ mod win {
         if !(-20.0..=150.0).contains(&celsius) {
             return;
         }
-        out.temps.push(Sensor {
-            label: thermal_zone_label(&instance_name),
-            key: instance_name,
-            source: "ACPI",
-            domain: HardwareDomain::Motherboard,
-            device: "ACPI Firmware".into(),
-            value: Some(celsius),
-            unit: Unit::Celsius,
-            cpu_core: false,
-            hot_spot: false,
-        });
+        out.temps.push(Sensor::new(
+            instance_name.clone(),
+            thermal_zone_label(&instance_name),
+            "ACPI",
+            HardwareDomain::Motherboard,
+            "ACPI Firmware".into(),
+            Some(celsius),
+            Unit::Celsius,
+        ));
     }
 }
 

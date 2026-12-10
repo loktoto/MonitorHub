@@ -679,17 +679,18 @@ fn spawn_inner(
                                 Unit::Celsius,
                             );
                             if let Some(hs) = temp_hotspot_c {
-                                extra_temps.push(Sensor {
-                                    key: format!("nvapi:gpu{i}:hotspot"),
-                                    label: format!("{short_name} · Hot Spot"),
-                                    source: "NVAPI",
-                                    domain: HardwareDomain::Gpu,
-                                    device: name.clone(),
-                                    value: Some(hs),
-                                    unit: Unit::Celsius,
-                                    cpu_core: false,
-                                    hot_spot: true,
-                                });
+                                extra_temps.push(
+                                    Sensor::new(
+                                        format!("nvapi:gpu{i}:hotspot"),
+                                        format!("{short_name} · Hot Spot"),
+                                        "NVAPI",
+                                        HardwareDomain::Gpu,
+                                        name.clone(),
+                                        Some(hs),
+                                        Unit::Celsius,
+                                    )
+                                    .with_hot_spot(true),
+                                );
                             }
 
                             let mem_info = device.memory_info();

@@ -885,19 +885,13 @@ mod linux {
                 specs.graphics.push(GraphicsSpec {
                     name: format!("{vendor_name} GPU ({pci_id})"),
                     vendor: vendor_name.to_owned(),
-                    chipset: String::new(),
                     device_id: pci_id,
-                    api: String::new(),
                     pci: bus.clone(),
                     bus,
                     driver,
-                    driver_date: String::new(),
-                    bios: String::new(),
-                    bios_date: String::new(),
                     vram_bytes,
-                    current_mode: String::new(),
-                    refresh: String::new(),
                     status: "OK".into(),
+                    ..Default::default()
                 });
             }
         }

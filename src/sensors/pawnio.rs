@@ -887,17 +887,18 @@ mod imp {
             let mut smn = [0u64; 1];
             if lib.exec(amd.handle, b"ioctl_read_smn\0", &[0x0005_9800], &mut smn) {
                 if let Some(c) = decode_amd_tctl_tdie(smn[0] as u32, &amd.brand) {
-                    out.temps.push(Sensor {
-                        key: "pawnio:amd:package".into(),
-                        label: "CPU Package (Tctl/Tdie)".into(),
-                        source: "SMU",
-                        domain: HardwareDomain::Cpu,
-                        device: dev.clone(),
-                        value: Some(c),
-                        unit: Unit::Celsius,
-                        cpu_core: true,
-                        hot_spot: false,
-                    });
+                    out.temps.push(
+                        Sensor::new(
+                            "pawnio:amd:package".into(),
+                            "CPU Package (Tctl/Tdie)".into(),
+                            "SMU",
+                            HardwareDomain::Cpu,
+                            dev.clone(),
+                            Some(c),
+                            Unit::Celsius,
+                        )
+                        .with_cpu_core(true),
+                    );
                 }
             }
 
@@ -915,17 +916,18 @@ mod imp {
                 for idx in 0..8u64 {
                     if lib.exec(amd.handle, b"ioctl_read_smn\0", &[base + idx * 4], &mut smn) {
                         if let Some(c) = decode_amd_ccd_temp(smn[0] as u32) {
-                            out.temps.push(Sensor {
-                                key: format!("pawnio:amd:ccd{idx}"),
-                                label: format!("CPU CCD{} (Tdie)", idx + 1),
-                                source: "SMU",
-                                domain: HardwareDomain::Cpu,
-                                device: dev.clone(),
-                                value: Some(c),
-                                unit: Unit::Celsius,
-                                cpu_core: true,
-                                hot_spot: false,
-                            });
+                            out.temps.push(
+                                Sensor::new(
+                                    format!("pawnio:amd:ccd{idx}"),
+                                    format!("CPU CCD{} (Tdie)", idx + 1),
+                                    "SMU",
+                                    HardwareDomain::Cpu,
+                                    dev.clone(),
+                                    Some(c),
+                                    Unit::Celsius,
+                                )
+                                .with_cpu_core(true),
+                            );
                         }
                     }
                 }
@@ -1042,17 +1044,10 @@ mod imp {
         // Package temperature (0x1B1)
         if lib.exec(intel.handle, b"ioctl_read_msr\0", &[0x1B1], &mut msr) {
             if let Some(c) = decode_intel_dts_temp(msr[0], intel.tjmax) {
-                out.temps.push(Sensor {
-                    key: "pawnio:intel:package".into(),
-                    label: "CPU Package".into(),
-                    source: "MSR",
-                    domain: HardwareDomain::Cpu,
-                    device: dev.clone(),
-                    value: Some(c),
-                    unit: Unit::Celsius,
-                    cpu_core: true,
-                    hot_spot: false,
-                });
+                out.temps.push(
+                    Sensor::new("pawnio:intel:package".into(), "CPU Package".into(), "MSR", HardwareDomain::Cpu, dev.clone(), Some(c), Unit::Celsius)
+                        .with_cpu_core(true),
+                );
             }
         }
 
@@ -1065,17 +1060,18 @@ mod imp {
                 if lib.exec(intel.handle, b"ioctl_read_msr\0", &[0x19C], &mut val) {
                     if let Some(c) = decode_intel_dts_temp(val[0], intel.tjmax) {
                         out.physical_core_temps[core_idx] = Some(c);
-                        out.temps.push(Sensor {
-                            key: format!("pawnio:intel:core:{core_idx:03}"),
-                            label: format!("Core #{core_idx}"),
-                            source: "MSR",
-                            domain: HardwareDomain::Cpu,
-                            device: dev.clone(),
-                            value: Some(c),
-                            unit: Unit::Celsius,
-                            cpu_core: true,
-                            hot_spot: false,
-                        });
+                        out.temps.push(
+                            Sensor::new(
+                                format!("pawnio:intel:core:{core_idx:03}"),
+                                format!("Core #{core_idx}"),
+                                "MSR",
+                                HardwareDomain::Cpu,
+                                dev.clone(),
+                                Some(c),
+                                Unit::Celsius,
+                            )
+                            .with_cpu_core(true),
+                        );
                     }
                 }
                 if lib.exec(intel.handle, b"ioctl_read_msr\0", &[0x198], &mut val) {
