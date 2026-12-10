@@ -683,17 +683,15 @@ fn spawn_inner(
                             let temp_shutdown_c = device.temperature_threshold(nvl::TEMP_THRESHOLD_SHUTDOWN);
 
                             let short_name = short_gpu_sensor_prefix(&name);
-                            if let Some(cf) = temp_core_c {
-                                extra_temps.push(Sensor::new(
-                                    format!("nvml:gpu{i}:core"),
-                                    format!("{short_name} · Core"),
-                                    if nvapi_match.and_then(|n| n.temp_core_c).is_some() { "NVAPI" } else { "NVML" },
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some(cf),
-                                    Unit::Celsius,
-                                ));
-                            }
+                            push_gpu_opt(
+                                &mut extra_temps,
+                                format!("nvml:gpu{i}:core"),
+                                format!("{short_name} · Core"),
+                                if nvapi_match.and_then(|n| n.temp_core_c).is_some() { "NVAPI" } else { "NVML" },
+                                &name,
+                                temp_core_c,
+                                Unit::Celsius,
+                            );
                             if let Some(hs) = temp_hotspot_c {
                                 extra_temps.push(Sensor {
                                     key: format!("nvapi:gpu{i}:hotspot"),
@@ -721,120 +719,105 @@ fn spawn_inner(
                             let power_default_limit_w = device.power_management_limit_default().map(|mw| mw as f32 / 1000.0);
                             let voltage_mv = nvapi_match.and_then(|n| n.voltage_mv);
 
-                            if let Some(w) = power_draw_w {
-                                extra_metrics.push(Sensor::new(
-                                    format!("nvml:gpu{i}:power"),
-                                    format!("{short_name} · Power"),
-                                    "NVML",
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some(w),
-                                    Unit::Watts,
-                                ));
-                            }
-                            if let Some(mv) = voltage_mv {
-                                extra_metrics.push(Sensor::new(
-                                    format!("nvapi:gpu{i}:voltage"),
-                                    format!("{short_name} · Core Voltage"),
-                                    "NVAPI",
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some(mv / 1000.0),
-                                    Unit::Volts,
-                                ));
-                            }
-                            if let Some(mhz) = clk_gr {
-                                extra_metrics.push(Sensor::new(
-                                    format!("nvml:gpu{i}:clk_0_core"),
-                                    format!("{short_name} · Graphics Clock"),
-                                    "NVML",
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some(mhz as f32),
-                                    Unit::Mhz,
-                                ));
-                            }
-                            if let Some(mhz) = clk_sm {
-                                extra_metrics.push(Sensor::new(
-                                    format!("nvml:gpu{i}:clk_1_sm"),
-                                    format!("{short_name} · SM Clock"),
-                                    "NVML",
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some(mhz as f32),
-                                    Unit::Mhz,
-                                ));
-                            }
-                            if let Some(mhz) = clk_mem {
-                                extra_metrics.push(Sensor::new(
-                                    format!("nvml:gpu{i}:clk_2_mem"),
-                                    format!("{short_name} · Memory Clock"),
-                                    "NVML",
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some(mhz as f32),
-                                    Unit::Mhz,
-                                ));
-                            }
-                            if let Some(mhz) = clk_vid {
-                                extra_metrics.push(Sensor::new(
-                                    format!("nvml:gpu{i}:clk_3_video"),
-                                    format!("{short_name} · Video Clock"),
-                                    "NVML",
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some(mhz as f32),
-                                    Unit::Mhz,
-                                ));
-                            }
-                            if let Some(u) = &util {
-                                extra_metrics.push(Sensor::new(
-                                    format!("nvml:gpu{i}:util_0_gpu"),
-                                    format!("{short_name} · GPU Load"),
-                                    "NVML",
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some((u.gpu as f32).clamp(0.0, 100.0)),
-                                    Unit::Percent,
-                                ));
-                                extra_metrics.push(Sensor::new(
-                                    format!("nvml:gpu{i}:util_2_fb"),
-                                    format!("{short_name} · Frame Buffer"),
-                                    "NVML",
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some((u.memory as f32).clamp(0.0, 100.0)),
-                                    Unit::Percent,
-                                ));
-                            }
-                            if let Some(m) = mem_info.as_ref().filter(|m| m.total > 0) {
-                                let vram_pct = ((m.used as f64 / m.total as f64) * 100.0).clamp(0.0, 100.0);
-                                extra_metrics.push(Sensor::new(
-                                    format!("nvml:gpu{i}:util_1_vram"),
-                                    format!("{short_name} · Memory Used"),
-                                    "NVML",
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some(vram_pct as f32),
-                                    Unit::Percent,
-                                ));
-                            }
-                            if let Some(vid) = match (enc_util, dec_util) {
+                            push_gpu_opt(
+                                &mut extra_metrics,
+                                format!("nvml:gpu{i}:power"),
+                                format!("{short_name} · Power"),
+                                "NVML",
+                                &name,
+                                power_draw_w,
+                                Unit::Watts,
+                            );
+                            push_gpu_opt(
+                                &mut extra_metrics,
+                                format!("nvapi:gpu{i}:voltage"),
+                                format!("{short_name} · Core Voltage"),
+                                "NVAPI",
+                                &name,
+                                voltage_mv.map(|mv| mv / 1000.0),
+                                Unit::Volts,
+                            );
+                            push_gpu_opt(
+                                &mut extra_metrics,
+                                format!("nvml:gpu{i}:clk_0_core"),
+                                format!("{short_name} · Graphics Clock"),
+                                "NVML",
+                                &name,
+                                clk_gr.map(|mhz| mhz as f32),
+                                Unit::Mhz,
+                            );
+                            push_gpu_opt(
+                                &mut extra_metrics,
+                                format!("nvml:gpu{i}:clk_1_sm"),
+                                format!("{short_name} · SM Clock"),
+                                "NVML",
+                                &name,
+                                clk_sm.map(|mhz| mhz as f32),
+                                Unit::Mhz,
+                            );
+                            push_gpu_opt(
+                                &mut extra_metrics,
+                                format!("nvml:gpu{i}:clk_2_mem"),
+                                format!("{short_name} · Memory Clock"),
+                                "NVML",
+                                &name,
+                                clk_mem.map(|mhz| mhz as f32),
+                                Unit::Mhz,
+                            );
+                            push_gpu_opt(
+                                &mut extra_metrics,
+                                format!("nvml:gpu{i}:clk_3_video"),
+                                format!("{short_name} · Video Clock"),
+                                "NVML",
+                                &name,
+                                clk_vid.map(|mhz| mhz as f32),
+                                Unit::Mhz,
+                            );
+                            push_gpu_opt(
+                                &mut extra_metrics,
+                                format!("nvml:gpu{i}:util_0_gpu"),
+                                format!("{short_name} · GPU Load"),
+                                "NVML",
+                                &name,
+                                util.as_ref().map(|u| (u.gpu as f32).clamp(0.0, 100.0)),
+                                Unit::Percent,
+                            );
+                            push_gpu_opt(
+                                &mut extra_metrics,
+                                format!("nvml:gpu{i}:util_2_fb"),
+                                format!("{short_name} · Frame Buffer"),
+                                "NVML",
+                                &name,
+                                util.as_ref().map(|u| (u.memory as f32).clamp(0.0, 100.0)),
+                                Unit::Percent,
+                            );
+                            push_gpu_opt(
+                                &mut extra_metrics,
+                                format!("nvml:gpu{i}:util_1_vram"),
+                                format!("{short_name} · Memory Used"),
+                                "NVML",
+                                &name,
+                                mem_info
+                                    .as_ref()
+                                    .filter(|m| m.total > 0)
+                                    .map(|m| ((m.used as f64 / m.total as f64) * 100.0).clamp(0.0, 100.0) as f32),
+                                Unit::Percent,
+                            );
+                            let vid = match (enc_util, dec_util) {
                                 (Some(e), Some(d)) => Some(e.max(d)),
                                 (Some(e), None) => Some(e),
                                 (None, Some(d)) => Some(d),
                                 (None, None) => None,
-                            } {
-                                extra_metrics.push(Sensor::new(
-                                    format!("nvml:gpu{i}:util_3_video"),
-                                    format!("{short_name} · Video Engine"),
-                                    "NVML",
-                                    HardwareDomain::Gpu,
-                                    name.clone(),
-                                    Some((vid as f32).clamp(0.0, 100.0)),
-                                    Unit::Percent,
-                                ));
-                            }
+                            };
+                            push_gpu_opt(
+                                &mut extra_metrics,
+                                format!("nvml:gpu{i}:util_3_video"),
+                                format!("{short_name} · Video Engine"),
+                                "NVML",
+                                &name,
+                                vid.map(|vid| (vid as f32).clamp(0.0, 100.0)),
+                                Unit::Percent,
+                            );
 
                             // Collect per-fan RPM (NVAPI) and Duty % (NVAPI / NVML)
                             let mut gpu_fans = Vec::new();
@@ -842,17 +825,15 @@ fn spawn_inner(
                                 for (fi, f) in nv.fans.iter().enumerate() {
                                     let duty = f.duty_pct.or_else(|| device.fan_speed(fi as u32));
                                     gpu_fans.push(GpuFanTelemetry { index: fi as u32, rpm: f.rpm, duty_pct: duty });
-                                    if let Some(rpm) = f.rpm {
-                                        extra_fans.push(Sensor::new(
-                                            format!("nvapi:gpu{i}:fan{fi}"),
-                                            format!("{short_name} · Fan {}", fi + 1),
-                                            "NVAPI",
-                                            HardwareDomain::Gpu,
-                                            name.clone(),
-                                            Some(rpm as f32),
-                                            Unit::Rpm,
-                                        ));
-                                    }
+                                    push_gpu_opt(
+                                        &mut extra_fans,
+                                        format!("nvapi:gpu{i}:fan{fi}"),
+                                        format!("{short_name} · Fan {}", fi + 1),
+                                        "NVAPI",
+                                        &name,
+                                        f.rpm.map(|rpm| rpm as f32),
+                                        Unit::Rpm,
+                                    );
                                 }
                             }
                             if gpu_fans.is_empty() {
@@ -865,17 +846,15 @@ fn spawn_inner(
                             }
 
                             for f in &gpu_fans {
-                                if let Some(duty) = f.duty_pct {
-                                    extra_metrics.push(Sensor::new(
-                                        format!("nvml:gpu{i}:fan_pwm_{}", f.index),
-                                        format!("{short_name} · Fan {} PWM", f.index + 1),
-                                        "NVML",
-                                        HardwareDomain::Gpu,
-                                        name.clone(),
-                                        Some((duty as f32).clamp(0.0, 100.0)),
-                                        Unit::Percent,
-                                    ));
-                                }
+                                push_gpu_opt(
+                                    &mut extra_metrics,
+                                    format!("nvml:gpu{i}:fan_pwm_{}", f.index),
+                                    format!("{short_name} · Fan {} PWM", f.index + 1),
+                                    "NVML",
+                                    &name,
+                                    f.duty_pct.map(|duty| (duty as f32).clamp(0.0, 100.0)),
+                                    Unit::Percent,
+                                );
                             }
 
                             let vram_type = nvapi_match.map(|n| n.vram_type.to_owned()).unwrap_or_default();
@@ -1122,17 +1101,15 @@ fn spawn_inner(
                     if util_gpu_pct.is_none() {
                         util_gpu_pct = amd.util_gpu_pct;
                     }
-                    if let Some(c) = amd.temp_edge_c {
-                        extra_temps.push(Sensor::new(
-                            format!("adl:gpu{_index}:core"),
-                            format!("{short_name} · Core"),
-                            "ADL",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some(c),
-                            Unit::Celsius,
-                        ));
-                    }
+                    push_gpu_opt(
+                        &mut extra_temps,
+                        format!("adl:gpu{_index}:core"),
+                        format!("{short_name} · Core"),
+                        "ADL",
+                        &adapter.name,
+                        amd.temp_edge_c,
+                        Unit::Celsius,
+                    );
                     if let Some(hs) = amd.temp_hotspot_c {
                         extra_temps.push(Sensor {
                             key: format!("adl:gpu{_index}:hotspot"),
@@ -1146,140 +1123,122 @@ fn spawn_inner(
                             hot_spot: true,
                         });
                     }
-                    if let Some(mc) = amd.temp_memory_c {
-                        extra_temps.push(Sensor::new(
-                            format!("adl:gpu{_index}:mem_temp"),
-                            format!("{short_name} · Memory Temp"),
-                            "ADL",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some(mc),
-                            Unit::Celsius,
-                        ));
-                    }
+                    push_gpu_opt(
+                        &mut extra_temps,
+                        format!("adl:gpu{_index}:mem_temp"),
+                        format!("{short_name} · Memory Temp"),
+                        "ADL",
+                        &adapter.name,
+                        amd.temp_memory_c,
+                        Unit::Celsius,
+                    );
                     if amd.fan_rpm.is_some() || amd.fan_duty_pct.is_some() {
                         amd_fans.push(GpuFanTelemetry { index: 0, rpm: amd.fan_rpm, duty_pct: amd.fan_duty_pct });
                     }
-                    if let Some(rpm) = amd.fan_rpm {
-                        extra_fans.push(Sensor::new(
-                            format!("adl:gpu{_index}:fan0"),
-                            format!("{short_name} · Fan 1"),
-                            "ADL",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some(rpm as f32),
-                            Unit::Rpm,
-                        ));
-                    }
-                    if let Some(duty) = amd.fan_duty_pct {
-                        extra_metrics.push(Sensor::new(
-                            format!("adl:gpu{_index}:fan_pwm_0"),
-                            format!("{short_name} · Fan 1 PWM"),
-                            "ADL",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some(duty as f32),
-                            Unit::Percent,
-                        ));
-                    }
-                    if let Some(w) = amd.power_w {
-                        extra_metrics.push(Sensor::new(
-                            format!("adl:gpu{_index}:power"),
-                            format!("{short_name} · Power"),
-                            "ADL",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some(w),
-                            Unit::Watts,
-                        ));
-                    }
-                    if let Some(mv) = amd.voltage_mv {
-                        extra_metrics.push(Sensor::new(
-                            format!("adl:gpu{_index}:voltage"),
-                            format!("{short_name} · Core Voltage"),
-                            "ADL",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some(mv / 1000.0),
-                            Unit::Volts,
-                        ));
-                    }
-                    if let Some(mhz) = amd.clock_gfx_mhz {
-                        extra_metrics.push(Sensor::new(
-                            format!("adl:gpu{_index}:clk_0_core"),
-                            format!("{short_name} · Graphics Clock"),
-                            "ADL",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some(mhz as f32),
-                            Unit::Mhz,
-                        ));
-                    }
-                    if let Some(mhz) = amd.clock_mem_mhz {
-                        extra_metrics.push(Sensor::new(
-                            format!("adl:gpu{_index}:clk_2_mem"),
-                            format!("{short_name} · Memory Clock"),
-                            "ADL",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some(mhz as f32),
-                            Unit::Mhz,
-                        ));
-                    }
-                    if let Some(mhz) = amd.clock_video_mhz {
-                        extra_metrics.push(Sensor::new(
-                            format!("adl:gpu{_index}:clk_3_video"),
-                            format!("{short_name} · Video Clock"),
-                            "ADL",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some(mhz as f32),
-                            Unit::Mhz,
-                        ));
-                    }
+                    push_gpu_opt(
+                        &mut extra_fans,
+                        format!("adl:gpu{_index}:fan0"),
+                        format!("{short_name} · Fan 1"),
+                        "ADL",
+                        &adapter.name,
+                        amd.fan_rpm.map(|rpm| rpm as f32),
+                        Unit::Rpm,
+                    );
+                    push_gpu_opt(
+                        &mut extra_metrics,
+                        format!("adl:gpu{_index}:fan_pwm_0"),
+                        format!("{short_name} · Fan 1 PWM"),
+                        "ADL",
+                        &adapter.name,
+                        amd.fan_duty_pct.map(|duty| duty as f32),
+                        Unit::Percent,
+                    );
+                    push_gpu_opt(
+                        &mut extra_metrics,
+                        format!("adl:gpu{_index}:power"),
+                        format!("{short_name} · Power"),
+                        "ADL",
+                        &adapter.name,
+                        amd.power_w,
+                        Unit::Watts,
+                    );
+                    push_gpu_opt(
+                        &mut extra_metrics,
+                        format!("adl:gpu{_index}:voltage"),
+                        format!("{short_name} · Core Voltage"),
+                        "ADL",
+                        &adapter.name,
+                        amd.voltage_mv.map(|mv| mv / 1000.0),
+                        Unit::Volts,
+                    );
+                    push_gpu_opt(
+                        &mut extra_metrics,
+                        format!("adl:gpu{_index}:clk_0_core"),
+                        format!("{short_name} · Graphics Clock"),
+                        "ADL",
+                        &adapter.name,
+                        amd.clock_gfx_mhz.map(|mhz| mhz as f32),
+                        Unit::Mhz,
+                    );
+                    push_gpu_opt(
+                        &mut extra_metrics,
+                        format!("adl:gpu{_index}:clk_2_mem"),
+                        format!("{short_name} · Memory Clock"),
+                        "ADL",
+                        &adapter.name,
+                        amd.clock_mem_mhz.map(|mhz| mhz as f32),
+                        Unit::Mhz,
+                    );
+                    push_gpu_opt(
+                        &mut extra_metrics,
+                        format!("adl:gpu{_index}:clk_3_video"),
+                        format!("{short_name} · Video Clock"),
+                        "ADL",
+                        &adapter.name,
+                        amd.clock_video_mhz.map(|mhz| mhz as f32),
+                        Unit::Mhz,
+                    );
                 }
 
                 if !adapter.software {
                     let short_name = short_gpu_sensor_prefix(&adapter.name);
-                    if let Some(u) = util_gpu_pct {
-                        extra_metrics.push(Sensor::new(
-                            format!("pdh:gpu{_index}:util_0_gpu"),
-                            format!("{short_name} · GPU Load"),
-                            "PDH",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some((u as f32).clamp(0.0, 100.0)),
-                            Unit::Percent,
-                        ));
-                    }
-                    if let (Some(used), Some(total)) = (vram_used_bytes, vram_total_bytes.filter(|&t| t > 0)) {
-                        let pct = ((used as f64 / total as f64) * 100.0).clamp(0.0, 100.0);
-                        extra_metrics.push(Sensor::new(
-                            format!("pdh:gpu{_index}:util_1_vram"),
-                            format!("{short_name} · Memory Used"),
-                            "PDH",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some(pct as f32),
-                            Unit::Percent,
-                        ));
-                    }
-                    if let Some(vid) = match (util_encoder_pct, util_decoder_pct) {
+                    push_gpu_opt(
+                        &mut extra_metrics,
+                        format!("pdh:gpu{_index}:util_0_gpu"),
+                        format!("{short_name} · GPU Load"),
+                        "PDH",
+                        &adapter.name,
+                        util_gpu_pct.map(|u| (u as f32).clamp(0.0, 100.0)),
+                        Unit::Percent,
+                    );
+                    let vram_pct = match (vram_used_bytes, vram_total_bytes.filter(|&t| t > 0)) {
+                        (Some(used), Some(total)) => Some(((used as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as f32),
+                        _ => None,
+                    };
+                    push_gpu_opt(
+                        &mut extra_metrics,
+                        format!("pdh:gpu{_index}:util_1_vram"),
+                        format!("{short_name} · Memory Used"),
+                        "PDH",
+                        &adapter.name,
+                        vram_pct,
+                        Unit::Percent,
+                    );
+                    let vid = match (util_encoder_pct, util_decoder_pct) {
                         (Some(e), Some(d)) => Some(e.max(d)),
                         (Some(e), None) => Some(e),
                         (None, Some(d)) => Some(d),
                         (None, None) => None,
-                    } {
-                        extra_metrics.push(Sensor::new(
-                            format!("pdh:gpu{_index}:util_3_video"),
-                            format!("{short_name} · Video Engine"),
-                            "PDH",
-                            HardwareDomain::Gpu,
-                            adapter.name.clone(),
-                            Some((vid as f32).clamp(0.0, 100.0)),
-                            Unit::Percent,
-                        ));
-                    }
+                    };
+                    push_gpu_opt(
+                        &mut extra_metrics,
+                        format!("pdh:gpu{_index}:util_3_video"),
+                        format!("{short_name} · Video Engine"),
+                        "PDH",
+                        &adapter.name,
+                        vid.map(|vid| (vid as f32).clamp(0.0, 100.0)),
+                        Unit::Percent,
+                    );
                 }
 
                 gpu_telemetry.push(GpuTelemetry {
@@ -1686,6 +1645,14 @@ fn track_fan(bounds: &mut HashMap<String, (f32, f32)>, sensor: Sensor) -> Fan {
         rpm: sensor.value,
         min,
         max,
+    }
+}
+
+/// Push a GPU-domain sensor only when a reading exists (provider blocks all
+/// follow this shape with different keys/labels/sources/transforms).
+fn push_gpu_opt(out: &mut Vec<Sensor>, key: String, label: String, source: &'static str, device: &str, value: Option<f32>, unit: Unit) {
+    if let Some(v) = value {
+        out.push(Sensor::new(key, label, source, HardwareDomain::Gpu, device.to_owned(), Some(v), unit));
     }
 }
 
