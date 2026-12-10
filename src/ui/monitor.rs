@@ -811,35 +811,34 @@ impl App {
         let mut metric_rows: Vec<RowView<'_>> =
             s.metrics.iter().filter(|m| m.domain == domain).filter(|m| matches(&m.label, &m.key, m.source, &m.device)).map(RowView::from).collect();
 
-        if include_utilization && domain == HardwareDomain::Cpu {
-            let cpu_load_row = RowView {
-                label: "CPU Total Load",
-                key: "cpu.total",
-                source: "OS",
-                current: (!s.cores.is_empty() && s.cpu_usage.is_finite()).then_some(s.cpu_usage),
-                min: s.cpu_range.min,
-                max: s.cpu_range.max,
-                average: None,
-                unit: "%",
+        if include_utilization {
+            let extra = match domain {
+                HardwareDomain::Cpu => Some(RowView {
+                    label: "CPU Total Load",
+                    key: "cpu.total",
+                    source: "OS",
+                    current: (!s.cores.is_empty() && s.cpu_usage.is_finite()).then_some(s.cpu_usage),
+                    min: s.cpu_range.min,
+                    max: s.cpu_range.max,
+                    average: None,
+                    unit: "%",
+                }),
+                HardwareDomain::Memory => Some(RowView {
+                    label: "System Memory",
+                    key: "mem.used",
+                    source: "OS",
+                    current: (s.memory_total > 0).then(|| s.memory_used as f32 * 100.0 / s.memory_total as f32),
+                    min: s.memory_range.min,
+                    max: s.memory_range.max,
+                    average: None,
+                    unit: "%",
+                }),
+                _ => None,
             };
-            if matches(cpu_load_row.label, cpu_load_row.key, cpu_load_row.source, "") {
-                metric_rows.insert(0, cpu_load_row);
-            }
-        }
-        if include_utilization && domain == HardwareDomain::Memory {
-            let mem_pct = (s.memory_total > 0).then(|| s.memory_used as f32 * 100.0 / s.memory_total as f32);
-            let mem_row = RowView {
-                label: "System Memory",
-                key: "mem.used",
-                source: "OS",
-                current: mem_pct,
-                min: s.memory_range.min,
-                max: s.memory_range.max,
-                average: None,
-                unit: "%",
-            };
-            if matches(mem_row.label, mem_row.key, mem_row.source, "") {
-                metric_rows.insert(0, mem_row);
+            if let Some(row) = extra {
+                if matches(row.label, row.key, row.source, "") {
+                    metric_rows.insert(0, row);
+                }
             }
         }
 

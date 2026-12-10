@@ -381,14 +381,14 @@ impl Page {
     }
 }
 
-pub const STRESS_KINDS: [(Kind, &str, &str); 7] = [
-    (Kind::Cpu, "CPU Compute", "Multi-thread ALU / FMA / Blend verify"),
-    (Kind::Gpu, "GPU Check", "Compute shader verification"),
-    (Kind::Memory, "Memory", "Structured RAM byte-pattern verify"),
-    (Kind::Disk, "File I/O", "Owned scratch file readback"),
-    (Kind::Combined, "Combined", "Combined CPU + RAM load"),
-    (Kind::Vram, "VRAM", "GPU memory pattern readback verify"),
-    (Kind::Power, "Power", "Maximum CPU + GPU power draw"),
+pub const STRESS_KINDS: [(Kind, &str, &str, &str, &str); 7] = [
+    (Kind::Cpu, "CPU Compute", "CPU 運算測試", "CPU 计算测试", "Multi-thread ALU / FMA / Blend verify"),
+    (Kind::Gpu, "GPU Check", "GPU 測試", "GPU 测试", "Compute shader verification"),
+    (Kind::Memory, "Memory", "記憶體測試", "内存测试", "Structured RAM byte-pattern verify"),
+    (Kind::Disk, "File I/O", "檔案讀寫測試", "文件读写测试", "Owned scratch file readback"),
+    (Kind::Combined, "Combined", "CPU 與記憶體組合測試", "CPU 与内存组合测试", "Combined CPU + RAM load"),
+    (Kind::Vram, "VRAM", "VRAM 測試", "VRAM 测试", "GPU memory pattern readback verify"),
+    (Kind::Power, "Power", "電源供應測試", "电源供应测试", "Maximum CPU + GPU power draw"),
 ];
 
 pub fn kind_label(kind: Kind) -> &'static str {

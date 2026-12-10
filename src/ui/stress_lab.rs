@@ -106,7 +106,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.spacing_mut().button_padding.x = 3.0;
             ui.columns(STRESS_KINDS.len(), |cols| {
-                for (col, (kind, _, hint)) in cols.iter_mut().zip(STRESS_KINDS) {
+                for (col, (kind, _, _, _, hint)) in cols.iter_mut().zip(STRESS_KINDS) {
                     let selected = self.kind == kind;
                     let label = match kind {
                         Kind::Cpu => "CPU",

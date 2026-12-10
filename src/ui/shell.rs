@@ -672,17 +672,9 @@ impl App {
                         results.push((rank, JumpTarget::Temperature(&sensor.key), format!("{} · {}", sensor.label, sensor.key)));
                     }
                 }
-                for (kind, label, _) in STRESS_KINDS {
+                for (kind, label, zh_hant, zh_hans, _) in STRESS_KINDS {
                     let match_text = format!("{label} check");
-                    let local_label = match kind {
-                        Kind::Cpu => locale.text(kind_label(kind), "CPU 運算測試", "CPU 计算测试"),
-                        Kind::Gpu => locale.text(kind_label(kind), "GPU 測試", "GPU 测试"),
-                        Kind::Memory => locale.text(kind_label(kind), "記憶體測試", "内存测试"),
-                        Kind::Disk => locale.text(kind_label(kind), "檔案讀寫測試", "文件读写测试"),
-                        Kind::Combined => locale.text(kind_label(kind), "CPU 與記憶體組合測試", "CPU 与内存组合测试"),
-                        Kind::Vram => locale.text(kind_label(kind), "VRAM 測試", "VRAM 测试"),
-                        Kind::Power => locale.text(kind_label(kind), "電源供應測試", "电源供应测试"),
-                    };
+                    let local_label = locale.text(kind_label(kind), zh_hant, zh_hans);
                     let rank = [match_text.as_str(), local_label].into_iter().filter_map(|name| search_rank(name, &q)).min();
                     if let Some(rank) = rank {
                         let result = if locale == Locale::English {
