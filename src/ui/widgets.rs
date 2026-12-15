@@ -1387,57 +1387,6 @@ pub fn hottest_sample(sample: &Sample) -> Option<f64> {
     sample.temperatures.iter().filter_map(|(_, value)| *value).filter(|v| v.is_finite()).max_by(f64::total_cmp)
 }
 
-/// Draw retained samples at their collection times. Missing values and long pauses break both the line and its fill.
-#[cfg(test)]
-pub fn history_trace(
-    painter: &egui::Painter,
-    rect: Rect,
-    history: &History,
-    gap: std::time::Duration,
-    (low, high): (f64, f64),
-    color: Color32,
-    read: fn(&Sample) -> Option<f64>,
-) {
-    let mut samples = history.samples();
-    let Some(first) = samples.next() else { return };
-    let last = samples.last().unwrap_or(first);
-    let span = last.at.duration_since(first.at).as_secs_f64();
-    let mut previous: Option<(std::time::Instant, egui::Pos2)> = None;
-    let mut fill = egui::Mesh::default();
-    let fill_layer = painter.add(egui::Shape::Noop);
-    let baseline = tint_alpha(color, 3);
-    let tint = tint_alpha(color, 84);
-    for sample in history.samples() {
-        let value = read(sample);
-        let Some(value) = value.filter(|v| v.is_finite()) else {
-            previous = None;
-            continue;
-        };
-        let x = if span > 0.0 { sample.at.duration_since(first.at).as_secs_f64() / span } else { 1.0 };
-        let point = egui::pos2(rect.left() + rect.width() * x as f32, rect.bottom() - rect.height() * ((value - low) / (high - low)).clamp(0.0, 1.0) as f32);
-        if let Some((_, prev)) = previous.filter(|(at, _)| sample.at.duration_since(*at) < gap) {
-            let base = fill.vertices.len() as u32;
-            fill.colored_vertex(prev, tint);
-            fill.colored_vertex(point, tint);
-            fill.colored_vertex(egui::pos2(prev.x, rect.bottom()), baseline);
-            fill.colored_vertex(egui::pos2(point.x, rect.bottom()), baseline);
-            fill.add_triangle(base, base + 1, base + 2);
-            fill.add_triangle(base + 1, base + 3, base + 2);
-            painter.line_segment([prev, point], egui::Stroke::new(1.8_f32, color));
-        } else {
-            painter.circle_filled(point, 1.3, color);
-        }
-        if sample.at == last.at {
-            painter.circle_filled(point, 5.5, tint_alpha(color, 48));
-            painter.circle_filled(point, 2.5, color);
-        }
-        previous = Some((sample.at, point));
-    }
-    if !fill.indices.is_empty() {
-        painter.set(fill_layer, egui::Shape::mesh(fill));
-    }
-}
-
 /// Evaluate a clamped Catmull-Rom spline point so telemetry curves flow smoothly
 /// without ever overshooting physical bounds (e.g. 0..100%).
 fn catmull_rom_pos(p0: Pos2, p1: Pos2, p2: Pos2, p3: Pos2, t: f32, y_bounds: (f32, f32)) -> Pos2 {
@@ -1967,25 +1916,29 @@ mod tests {
         }
         let ctx = egui::Context::default();
         let output = ctx.run(Default::default(), |ctx| {
-            history_trace(
+            smooth_history_trace(
                 &ctx.debug_painter(),
                 Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0)),
                 &history,
                 Duration::from_secs(3),
                 (0.0, 100.0),
                 CYAN,
-                |sample| sample.cpu,
+                72,
+                &|sample| sample.cpu,
             );
         });
-        let lines: Vec<_> = output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::LineSegment { points, .. } => Some(*points),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(lines, vec![[Pos2::new(0.0, 80.0), Pos2::new(10.0, 70.0)]]);
+        // Every drawn path segment must stay within one contiguous run: the
+        // 1s-to-3s NaN gap and the 3s-to-10s pause must not be bridged.
+        let mut segments = 0;
+        for shape in &output.shapes {
+            if let egui::Shape::Path(path) = &shape.shape {
+                for pair in path.points.windows(2) {
+                    segments += 1;
+                    assert!((pair[1].x - pair[0].x).abs() < 15.0, "segment bridged a gap: {:?} -> {:?}", pair[0], pair[1]);
+                }
+            }
+        }
+        assert!(segments > 0, "smooth trace drew no path segments");
     }
 
     #[test]
