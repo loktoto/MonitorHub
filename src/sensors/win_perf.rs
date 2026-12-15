@@ -47,11 +47,32 @@ extern "system" {
     fn PdhCloseQuery(query: PdhHquery) -> u32;
 }
 
-fn add_counter(query: PdhHquery, path: &str) -> Option<PdhHcounter> {
-    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut counter = std::ptr::null_mut();
-    let rc = unsafe { PdhAddEnglishCounterW(query, wide.as_ptr(), 0, &mut counter) };
-    (rc == 0 && !counter.is_null()).then_some(counter)
+struct PdhQuery(PdhHquery);
+
+impl PdhQuery {
+    fn open() -> Option<Self> {
+        let mut query = std::ptr::null_mut();
+        (unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } == 0 && !query.is_null()).then_some(Self(query))
+    }
+
+    fn add(&self, path: &str) -> Option<PdhHcounter> {
+        let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut counter = std::ptr::null_mut();
+        let rc = unsafe { PdhAddEnglishCounterW(self.0, wide.as_ptr(), 0, &mut counter) };
+        (rc == 0 && !counter.is_null()).then_some(counter)
+    }
+
+    fn collect(&self) -> u32 {
+        unsafe { PdhCollectQueryData(self.0) }
+    }
+}
+
+impl Drop for PdhQuery {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { PdhCloseQuery(self.0) };
+        }
+    }
 }
 
 // ============================================================================
@@ -59,7 +80,7 @@ fn add_counter(query: PdhHquery, path: &str) -> Option<PdhHcounter> {
 // ============================================================================
 
 pub struct CpuClockReader {
-    query: PdhHquery,
+    query: PdhQuery,
     perf_counter: PdhHcounter,
     freq_counter: PdhHcounter,
     primed: bool,
@@ -69,20 +90,11 @@ unsafe impl Send for CpuClockReader {}
 
 impl CpuClockReader {
     pub fn open() -> Option<Self> {
-        let mut query = std::ptr::null_mut();
-        if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 || query.is_null() {
-            return None;
-        }
-        let Some(perf_counter) = add_counter(query, r"\Processor Information(*)\% Processor Performance") else {
-            unsafe { PdhCloseQuery(query) };
-            return None;
-        };
-        let Some(freq_counter) = add_counter(query, r"\Processor Information(*)\Processor Frequency") else {
-            unsafe { PdhCloseQuery(query) };
-            return None;
-        };
+        let query = PdhQuery::open()?;
+        let perf_counter = query.add(r"\Processor Information(*)\% Processor Performance")?;
+        let freq_counter = query.add(r"\Processor Information(*)\Processor Frequency")?;
         // First collect establishes the counter baseline.
-        let _ = unsafe { PdhCollectQueryData(query) };
+        let _ = query.collect();
         Some(Self { query, perf_counter, freq_counter, primed: true })
     }
 
@@ -91,7 +103,7 @@ impl CpuClockReader {
         if logical_count == 0 || !self.primed {
             return Vec::new();
         }
-        if unsafe { PdhCollectQueryData(self.query) } != 0 {
+        if self.query.collect() != 0 {
             return Vec::new();
         }
         let perf_items = read_counter_array(self.perf_counter);
@@ -139,14 +151,6 @@ impl CpuClockReader {
     }
 }
 
-impl Drop for CpuClockReader {
-    fn drop(&mut self) {
-        if !self.query.is_null() {
-            unsafe { PdhCloseQuery(self.query) };
-        }
-    }
-}
-
 // ============================================================================
 // 2. Live GPU Engine utilization & Dedicated/Shared VRAM keyed by DXGI LUID
 // ============================================================================
@@ -161,7 +165,7 @@ pub struct GpuPerfSample {
 }
 
 pub struct GpuPerfReader {
-    query: PdhHquery,
+    query: PdhQuery,
     engine_counter: Option<PdhHcounter>,
     dedicated_counter: Option<PdhHcounter>,
     shared_counter: Option<PdhHcounter>,
@@ -172,24 +176,20 @@ unsafe impl Send for GpuPerfReader {}
 
 impl GpuPerfReader {
     pub fn open() -> Option<Self> {
-        let mut query = std::ptr::null_mut();
-        if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 || query.is_null() {
-            return None;
-        }
-        let engine_counter = add_counter(query, r"\GPU Engine(*)\Utilization Percentage");
-        let dedicated_counter = add_counter(query, r"\GPU Adapter Memory(*)\Dedicated Usage");
-        let shared_counter = add_counter(query, r"\GPU Adapter Memory(*)\Shared Usage");
+        let query = PdhQuery::open()?;
+        let engine_counter = query.add(r"\GPU Engine(*)\Utilization Percentage");
+        let dedicated_counter = query.add(r"\GPU Adapter Memory(*)\Dedicated Usage");
+        let shared_counter = query.add(r"\GPU Adapter Memory(*)\Shared Usage");
         if engine_counter.is_none() && dedicated_counter.is_none() && shared_counter.is_none() {
-            unsafe { PdhCloseQuery(query) };
             return None;
         }
-        let _ = unsafe { PdhCollectQueryData(query) };
+        let _ = query.collect();
         Some(Self { query, engine_counter, dedicated_counter, shared_counter, has_baseline: false })
     }
 
     /// Samples live GPU engine load and adapter memory usage keyed by packed DXGI LUID.
     pub fn sample(&mut self) -> HashMap<u64, GpuPerfSample> {
-        if unsafe { PdhCollectQueryData(self.query) } != 0 {
+        if self.query.collect() != 0 {
             return HashMap::new();
         }
         let rate_ready = self.has_baseline;
@@ -250,20 +250,12 @@ impl GpuPerfReader {
     }
 }
 
-impl Drop for GpuPerfReader {
-    fn drop(&mut self) {
-        if !self.query.is_null() {
-            unsafe { PdhCloseQuery(self.query) };
-        }
-    }
-}
-
 // ============================================================================
 // 3. Live ACPI Thermal Zone reader via PDH (standard-user, zero WMI overhead)
 // ============================================================================
 
 pub struct AcpiThermalReader {
-    query: PdhHquery,
+    query: PdhQuery,
     hi_prec: Option<PdhHcounter>,
     kelvin: Option<PdhHcounter>,
 }
@@ -272,23 +264,19 @@ unsafe impl Send for AcpiThermalReader {}
 
 impl AcpiThermalReader {
     pub fn open() -> Option<Self> {
-        let mut query = std::ptr::null_mut();
-        if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 || query.is_null() {
-            return None;
-        }
-        let hi_prec = add_counter(query, r"\Thermal Zone Information(*)\High Precision Temperature");
-        let kelvin = add_counter(query, r"\Thermal Zone Information(*)\Temperature");
+        let query = PdhQuery::open()?;
+        let hi_prec = query.add(r"\Thermal Zone Information(*)\High Precision Temperature");
+        let kelvin = query.add(r"\Thermal Zone Information(*)\Temperature");
         if hi_prec.is_none() && kelvin.is_none() {
-            unsafe { PdhCloseQuery(query) };
             return None;
         }
-        let _ = unsafe { PdhCollectQueryData(query) };
+        let _ = query.collect();
         Some(Self { query, hi_prec, kelvin })
     }
 
     /// Returns `(instance_name, celsius)` pairs for valid ACPI thermal zones.
     pub fn sample(&mut self) -> Vec<(String, f32)> {
-        if unsafe { PdhCollectQueryData(self.query) } != 0 {
+        if self.query.collect() != 0 {
             return Vec::new();
         }
         let mut by_name: HashMap<String, f32> = HashMap::new();
@@ -318,14 +306,6 @@ impl AcpiThermalReader {
         let mut out: Vec<(String, f32)> = by_name.into_iter().collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
-    }
-}
-
-impl Drop for AcpiThermalReader {
-    fn drop(&mut self) {
-        if !self.query.is_null() {
-            unsafe { PdhCloseQuery(self.query) };
-        }
     }
 }
 

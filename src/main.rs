@@ -1763,14 +1763,9 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let accept = std::thread::spawn(move || {
-            for _ in 0..4 {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let mut buffer = [0u8; 1];
-                        let _ = stream.read(&mut buffer);
-                    }
-                    Err(_) => break,
-                }
+            for mut stream in listener.incoming().take(4).flatten() {
+                let mut buffer = [0u8; 1];
+                let _ = stream.read(&mut buffer);
             }
         });
 
@@ -2582,25 +2577,7 @@ mod tests {
 
     #[test]
     fn ui_never_displays_competitor_brand_names() {
-        const BANNED: &[&str] = &[
-            "hwmonitor",
-            "hwinfo",
-            "cpu-z",
-            "gpu-z",
-            "crystaldisk",
-            "librehardware",
-            "openhardware",
-            "presentmon",
-            "prime95",
-            "furmark",
-            "memtest",
-            "occt",
-            "aida64",
-            "afterburner",
-            "cinebench",
-            "speccy",
-            "core temp",
-        ];
+        const BANNED: &str = "hwmonitor|hwinfo|cpu-z|gpu-z|crystaldisk|librehardware|openhardware|presentmon|prime95|furmark|memtest|occt|aida64|afterburner|cinebench|speccy|core temp";
         let (snapshot, specs) = rich_hardware_fixture();
         for (width, height, compact) in [(416.0, 1200.0, true), (1280.0, 2200.0, false)] {
             let ctx = qa_ctx();
@@ -2610,7 +2587,7 @@ mod tests {
             let check = |output: &egui::FullOutput, where_: &str| {
                 for (text, _) in qa_labels(output) {
                     let lower = text.to_ascii_lowercase();
-                    for banned in BANNED {
+                    for banned in BANNED.split('|') {
                         assert!(!lower.contains(banned), "Banned brand {banned:?} leaked {where_}: {text:?}");
                     }
                 }

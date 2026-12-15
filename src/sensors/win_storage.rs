@@ -203,6 +203,16 @@ mod imp {
         out
     }
 
+    fn ioctl(handle: *mut c_void, input: *const u8, input_len: u32, output: *mut u8, output_len: u32, ret: &mut u32) -> bool {
+        unsafe { DeviceIoControl(handle, IOCTL_STORAGE_QUERY_PROPERTY, input, input_len, output, output_len, ret, std::ptr::null_mut()) != 0 }
+    }
+
+    fn query_property(handle: *mut c_void, prop: u32, out: &mut [u8], ret: &mut u32) -> bool {
+        let mut query = [0u8; 12];
+        query[0..4].copy_from_slice(&prop.to_le_bytes());
+        ioctl(handle, query.as_ptr(), query.len() as u32, out.as_mut_ptr(), out.len() as u32, ret)
+    }
+
     fn probe_one(index: u32) -> Option<DriveLiveHealth> {
         let path: Vec<u16> = format!(r"\\.\PhysicalDrive{index}").encode_utf16().chain(std::iter::once(0)).collect();
         let handle = unsafe {
@@ -226,20 +236,7 @@ mod imp {
         let mut ret = 0u32;
 
         // 1. StorageDeviceProperty (0) -> vendor, product, revision, serial
-        let mut q_dev = [0u8; 12];
-        q_dev[0..4].copy_from_slice(&0u32.to_le_bytes());
-        let ok_dev = unsafe {
-            DeviceIoControl(
-                handle,
-                IOCTL_STORAGE_QUERY_PROPERTY,
-                q_dev.as_ptr(),
-                q_dev.len() as u32,
-                out_buf.as_mut_ptr(),
-                out_buf.len() as u32,
-                &mut ret,
-                std::ptr::null_mut(),
-            ) != 0
-        };
+        let ok_dev = query_property(handle, 0, &mut out_buf, &mut ret);
         if ok_dev && ret >= 36 {
             let slice = &out_buf[..ret as usize];
             let u32_at = |off: usize| u32::from_le_bytes([slice[off], slice[off + 1], slice[off + 2], slice[off + 3]]) as usize;
@@ -258,58 +255,17 @@ mod imp {
         }
 
         // 2. StorageDeviceSeekPenaltyProperty (7)
-        let mut q_seek = [0u8; 12];
-        q_seek[0..4].copy_from_slice(&7u32.to_le_bytes());
-        if unsafe {
-            DeviceIoControl(
-                handle,
-                IOCTL_STORAGE_QUERY_PROPERTY,
-                q_seek.as_ptr(),
-                q_seek.len() as u32,
-                out_buf.as_mut_ptr(),
-                out_buf.len() as u32,
-                &mut ret,
-                std::ptr::null_mut(),
-            ) != 0
-        } && ret >= 9
-        {
+        if query_property(handle, 7, &mut out_buf, &mut ret) && ret >= 9 {
             health.solid_state = Some(out_buf[8] == 0);
         }
 
         // 3. StorageDeviceTrimProperty (8)
-        let mut q_trim = [0u8; 12];
-        q_trim[0..4].copy_from_slice(&8u32.to_le_bytes());
-        if unsafe {
-            DeviceIoControl(
-                handle,
-                IOCTL_STORAGE_QUERY_PROPERTY,
-                q_trim.as_ptr(),
-                q_trim.len() as u32,
-                out_buf.as_mut_ptr(),
-                out_buf.len() as u32,
-                &mut ret,
-                std::ptr::null_mut(),
-            ) != 0
-        } && ret >= 9
-        {
+        if query_property(handle, 8, &mut out_buf, &mut ret) && ret >= 9 {
             health.trim_enabled = Some(out_buf[8] != 0);
         }
 
         // 4. StorageDeviceTemperatureProperty
-        let mut q_temp = [0u8; 12];
-        q_temp[0..4].copy_from_slice(&STORAGE_DEVICE_TEMPERATURE_PROPERTY.to_le_bytes());
-        if unsafe {
-            DeviceIoControl(
-                handle,
-                IOCTL_STORAGE_QUERY_PROPERTY,
-                q_temp.as_ptr(),
-                q_temp.len() as u32,
-                out_buf.as_mut_ptr(),
-                out_buf.len() as u32,
-                &mut ret,
-                std::ptr::null_mut(),
-            ) != 0
-        } {
+        if query_property(handle, STORAGE_DEVICE_TEMPERATURE_PROPERTY, &mut out_buf, &mut ret) {
             let raw = out_buf.get(..ret as usize).unwrap_or_default();
             let _ = parse_storage_temperature_descriptor(raw, &mut health);
         }
@@ -324,18 +280,7 @@ mod imp {
         nvme[28..32].copy_from_slice(&(NVME_HEALTH_LOG_SIZE as u32).to_le_bytes());
         // The IOCTL accepts one shared property-query/descriptor buffer.
         let nvme_buffer = nvme.as_mut_ptr();
-        if unsafe {
-            DeviceIoControl(
-                handle,
-                IOCTL_STORAGE_QUERY_PROPERTY,
-                nvme_buffer,
-                nvme.len() as u32,
-                nvme_buffer,
-                nvme.len() as u32,
-                &mut ret,
-                std::ptr::null_mut(),
-            ) != 0
-        } {
+        if ioctl(handle, nvme_buffer, nvme.len() as u32, nvme_buffer, nvme.len() as u32, &mut ret) {
             let raw = nvme.get(..ret as usize).unwrap_or_default();
             let _ = parse_nvme_health_descriptor(raw, &mut health);
         }
