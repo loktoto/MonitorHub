@@ -36,4 +36,4 @@ flowchart LR
 
 ## Build and release engineering
 
-[Cargo.lock](../Cargo.lock) pins dependency resolution. The [CI workflow](../.github/workflows/ci.yml) is configured for formatting, strict Clippy, locked tests on its OS matrix, and a check with the declared minimum Rust version (1.88). The [production packaging workflow](../.github/workflows/release.yml) builds and verifies artifacts separately. [Release verification](RELEASING.md) explains checksums and what the published assets actually contain.
+[Cargo.lock](../Cargo.lock) pins dependency resolution. The [CI workflow](../.github/workflows/ci.yml) is configured for formatting, strict Clippy, locked tests on its OS matrix, and a check with the declared minimum Rust version (1.89). The [production packaging workflow](../.github/workflows/release.yml) builds and verifies artifacts separately. [Release verification](RELEASING.md) explains checksums and what the published assets actually contain.

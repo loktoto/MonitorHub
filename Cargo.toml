@@ -2,7 +2,7 @@
 name = "monitor-hub"
 version = "1.0.1"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.89"
 description = "A local hardware monitor and bounded manual test bench"
 license = "MIT"
 authors = ["Loktoto"]

@@ -49,13 +49,13 @@ jobs:
       - run: cargo test --locked --all-targets
 
   minimum-rust:
-    name: Minimum Rust (1.88)
+    name: Minimum Rust (1.89)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: 1.88.0
+          toolchain: 1.89.0
       - uses: Swatinem/rust-cache@v2
       - name: System libraries (OpenGL, Wayland and X11)
         run: |

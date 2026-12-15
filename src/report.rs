@@ -129,8 +129,47 @@ pub fn render_certificate(record: &ResultRecord, peak_c: Option<f32>) -> String 
     )
 }
 
+/// HTML-escape user/hardware-sourced text before embedding it in a page.
+fn html_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Printable HTML version of [`render_certificate`], used when the chosen
+/// output path ends in `.html` / `.htm`. The verdict band colour mirrors the
+/// text certificate; all record text is escaped.
+pub fn render_certificate_html(record: &ResultRecord, peak_c: Option<f32>) -> String {
+    let (verdict, colour) = match record.status {
+        crate::stress::Status::Completed => ("PASSED (bounded check)", "#15803d"),
+        crate::stress::Status::Failed => ("FAILED", "#b91c1c"),
+        crate::stress::Status::Stopped => ("STOPPED (CAUSE NOT RECORDED)", "#b45309"),
+        crate::stress::Status::Inconclusive => ("INCONCLUSIVE", "#b45309"),
+        crate::stress::Status::Unavailable => ("UNAVAILABLE", "#6b7280"),
+    };
+    format!(
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Monitor Hub run summary</title>\n\
+         <style>body{{font-family:system-ui,sans-serif;margin:2rem;color:#111827}} \
+         .verdict{{background:{colour};color:#fff;padding:.6rem 1rem;border-radius:.5rem;font-weight:700}} \
+         pre{{background:#f9fafb;border:1px solid #e5e7eb;border-radius:.5rem;padding:1rem;overflow:auto}}</style>\n\
+         </head>\n<body>\n<h1>Monitor Hub · Run Summary</h1>\n\
+         <p class=\"verdict\">{verdict}</p>\n<pre>{}</pre>\n</body>\n</html>\n",
+        html_escape(&render_certificate(record, peak_c))
+    )
+}
+
 pub fn export_certificate(path: &Path, record: &ResultRecord, peak_c: Option<f32>) -> Result<(), String> {
-    let data = render_certificate(record, peak_c);
+    let is_html = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+    let data = if is_html { render_certificate_html(record, peak_c) } else { render_certificate(record, peak_c) };
     let mut file = OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| format!("Cannot create certificate: {e}"))?;
     file.write_all(data.as_bytes()).map_err(|e| format!("Certificate write failed; a partial file may remain: {e}"))
 }
@@ -228,6 +267,18 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
         assert!(export_certificate(&path, &record, Some(55.0)).is_err());
         fs::remove_file(path).unwrap();
+        // HTML certificate: same content, escaped, verdict band present.
+        let mut hostile = record.clone();
+        hostile.detail = "<script>alert(1)</script>".into();
+        let html = render_certificate_html(&hostile, Some(55.0));
+        assert!(html.starts_with("<!DOCTYPE html>"));
+        assert!(html.contains("#15803d"));
+        assert!(!html.contains("<script>alert"));
+        assert!(html.contains("&lt;script&gt;"));
+        let html_path = dir.join("certificate.html");
+        export_certificate(&html_path, &record, Some(55.0)).unwrap();
+        assert!(fs::read_to_string(&html_path).unwrap().starts_with("<!DOCTYPE html>"));
+        fs::remove_file(html_path).unwrap();
         fs::remove_dir(dir).unwrap();
     }
 }

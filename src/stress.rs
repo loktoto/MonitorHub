@@ -29,8 +29,8 @@ pub const MAX_DISK_WRITE_CAP_MIB: u64 = 65_536;
 /// allocates this much pattern buffer (in fixed chunks held simultaneously),
 /// so the cap is a sanity bound; the adapter's dedicated VRAM is checked too.
 pub const MAX_VRAM_MIB: usize = 16_384;
-/// Maximum delayed-start wait before a check begins (seconds).
-pub const MAX_DELAY_START_SECS: u64 = 3_600;
+/// Maximum delayed-start wait before a check begins (seconds): up to 24 h.
+pub const MAX_DELAY_START_SECS: u64 = 86_400;
 const CPU_ROUNDS_PER_PASS: u64 = 256;
 const GPU_DISPATCHES_PER_PASS: u64 = 10;
 
@@ -136,7 +136,7 @@ impl CpuWorkload {
             Self::FloatFma => "Floating-point FMA",
             Self::Blend => "Blend (CPU + cache)",
             Self::Linpack => "Linpack (FP64 matrix)",
-            Self::VectorFma => "Vector FMA (AVX2 if available)",
+            Self::VectorFma => "Vector FMA (AVX2/AVX-512 if available)",
         }
     }
 }
@@ -185,16 +185,26 @@ pub enum MemPattern {
     Checkerboard,
     /// A single zero bit walks across each byte. Catches adjacent-bit faults.
     WalkingZero,
+    /// A single one bit walks across each byte (complement of WalkingZero).
+    WalkingOne,
+    /// Whole 1 MiB blocks filled 0x00 / 0xFF alternately (stuck-at faults).
+    SolidBlocks,
+    /// Each 64-bit word holds its own word index (address-decoding faults).
+    AddressWords,
     /// Deterministic per-byte hash. Exercises address decoding and data lines.
     PseudoRandom,
 }
 impl MemPattern {
-    pub const ALL: [Self; 4] = [Self::Alternating, Self::Checkerboard, Self::WalkingZero, Self::PseudoRandom];
+    pub const ALL: [Self; 7] =
+        [Self::Alternating, Self::Checkerboard, Self::WalkingZero, Self::WalkingOne, Self::SolidBlocks, Self::AddressWords, Self::PseudoRandom];
     pub fn label(self) -> &'static str {
         match self {
             Self::Alternating => "Alternating 55/AA",
             Self::Checkerboard => "Checkerboard 0F/F0",
             Self::WalkingZero => "Walking zero bit",
+            Self::WalkingOne => "Walking one bit",
+            Self::SolidBlocks => "Solid 00/FF blocks",
+            Self::AddressWords => "Address words",
             Self::PseudoRandom => "Pseudo-random bytes",
         }
     }
@@ -230,6 +240,34 @@ impl MemPattern {
                     }
                 }
             }
+            Self::WalkingOne => {
+                const WALK_ONE: [u8; 8] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80];
+                if dst.len() >= 8 {
+                    dst[..8].copy_from_slice(&WALK_ONE);
+                    let mut filled = 8;
+                    while filled < dst.len() {
+                        let n = filled.min(dst.len() - filled);
+                        dst.copy_within(0..n, filled);
+                        filled += n;
+                    }
+                } else {
+                    for (j, byte) in dst.iter_mut().enumerate() {
+                        *byte = WALK_ONE[j % 8];
+                    }
+                }
+            }
+            Self::SolidBlocks => dst.fill(if block_index.is_multiple_of(2) { 0x00 } else { 0xFF }),
+            Self::AddressWords => {
+                let first_word = (block_index * 1024 * 1024 / 8) as u64;
+                let (word_chunks, tail) = dst.as_chunks_mut::<8>();
+                for (wi, chunk) in word_chunks.iter_mut().enumerate() {
+                    chunk.copy_from_slice(&(first_word + wi as u64).to_le_bytes());
+                }
+                let tail_base = block_index * 1024 * 1024 + word_chunks.len() * 8;
+                for (j, byte) in tail.iter_mut().enumerate() {
+                    *byte = self.byte(tail_base + j);
+                }
+            }
             Self::PseudoRandom => {
                 let first_word = (block_index * 1024 * 1024 / 8) as u64;
                 let total = dst.len();
@@ -258,6 +296,7 @@ impl MemPattern {
     /// compared at word/slice speed rather than byte by byte.
     pub(crate) fn mismatch_block(self, block_index: usize, src: &[u8]) -> Option<(usize, u8, u8)> {
         const WALK: [u8; 8] = [0xFE, 0xFD, 0xFB, 0xF7, 0xEF, 0xDF, 0xBF, 0x7F];
+        const WALK_ONE: [u8; 8] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80];
         let base = block_index * 1024 * 1024;
         let byte_at = |offset: usize| -> Option<(u8, u8)> {
             let expected = self.byte(base + offset);
@@ -268,19 +307,23 @@ impl MemPattern {
         // fixed-pattern word is hoisted out of the loop (computing it per
         // word would repeat a division for every 8 bytes).
         let fixed_word: Option<u64> = match self {
-            Self::Alternating | Self::Checkerboard => Some(u64::from_le_bytes([self.byte(base); 8])),
+            Self::Alternating | Self::Checkerboard | Self::SolidBlocks => Some(u64::from_le_bytes([self.byte(base); 8])),
             Self::WalkingZero => Some(u64::from_le_bytes(WALK)),
-            Self::PseudoRandom => None,
+            Self::WalkingOne => Some(u64::from_le_bytes(WALK_ONE)),
+            Self::AddressWords | Self::PseudoRandom => None,
         };
         let first_word = (base / 8) as u64;
         let expected_word = |wi: usize| -> u64 {
-            match fixed_word {
-                Some(word) => word,
-                None => Self::pseudo_word(first_word + wi as u64),
+            match self {
+                Self::AddressWords => first_word + wi as u64,
+                _ => match fixed_word {
+                    Some(word) => word,
+                    None => Self::pseudo_word(first_word + wi as u64),
+                },
             }
         };
         let mut acc = 0u64;
-        if fixed_word.is_none() {
+        if matches!(self, Self::PseudoRandom) {
             // PseudoRandom: unroll four independent splitmix words per step.
             let (chunks, rem) = src.as_chunks::<32>();
             for (wi, chunk) in chunks.iter().enumerate() {
@@ -333,6 +376,15 @@ impl MemPattern {
                 }
             }
             Self::WalkingZero => !(1u8 << (index % 8)),
+            Self::WalkingOne => 1u8 << (index % 8),
+            Self::SolidBlocks => {
+                if (index / (1024 * 1024)).is_multiple_of(2) {
+                    0x00
+                } else {
+                    0xFF
+                }
+            }
+            Self::AddressWords => (((index / 8) >> ((index % 8) * 8)) & 0xff) as u8,
             // One splitmix64 word per 8 bytes (little-endian); the block
             // fast paths below generate a whole word per step.
             Self::PseudoRandom => (Self::pseudo_word((index / 8) as u64) >> ((index % 8) * 8)) as u8,
@@ -383,15 +435,20 @@ pub enum GpuIntensity {
     Heavy,
     /// 16384 words, 2048 steps — sustained compute stress.
     Extreme,
+    /// Standard size with a dynamically varying load: the dispatch size
+    /// cycles (full → quarter → half → triple-dispatch transient spikes)
+    /// while every dispatch is still read back and verified exactly.
+    Adaptive,
 }
 impl GpuIntensity {
-    pub const ALL: [Self; 4] = [Self::Light, Self::Standard, Self::Heavy, Self::Extreme];
+    pub const ALL: [Self; 5] = [Self::Light, Self::Standard, Self::Heavy, Self::Extreme, Self::Adaptive];
     pub fn label(self) -> &'static str {
         match self {
             Self::Light => "Light · 1K × 64",
             Self::Standard => "Standard · 4K × 256",
             Self::Heavy => "Heavy · 8K × 1024",
             Self::Extreme => "Extreme · 16K × 2048",
+            Self::Adaptive => "Adaptive · dynamic load",
         }
     }
     pub fn params(self) -> (usize, u32) {
@@ -400,7 +457,12 @@ impl GpuIntensity {
             Self::Standard => (4096, 256),
             Self::Heavy => (8192, 1024),
             Self::Extreme => (16384, 2048),
+            Self::Adaptive => (4096, 256),
         }
+    }
+    /// Whether the backend should vary the dispatch load over time.
+    pub const fn is_adaptive(self) -> bool {
+        matches!(self, Self::Adaptive)
     }
 }
 
@@ -452,6 +514,9 @@ pub struct Config {
     /// VRAM check only: sweep (nearly) all dedicated GPU memory instead of
     /// the fixed `mib` allocation.
     pub vram_full: bool,
+    /// Pin each CPU worker to its own logical core (worker index modulo the
+    /// logical core count) where the platform supports thread affinity.
+    pub pin_workers: bool,
     /// Wait this long after Start before any load is applied (0 = immediate).
     pub delay_start_secs: u64,
 }
@@ -475,6 +540,7 @@ impl Default for Config {
             gpu_intensity: GpuIntensity::Standard,
             stop_on_error: true,
             vram_full: false,
+            pin_workers: false,
             delay_start_secs: 0,
         }
     }
@@ -561,6 +627,9 @@ impl serde::Serialize for Config {
         }
         if !self.stop_on_error {
             out.serialize_field("stop_on_error", &false)?;
+        }
+        if self.pin_workers {
+            out.serialize_field("pin_workers", &true)?;
         }
         out.end()
     }
@@ -1049,17 +1118,55 @@ macro_rules! vector_fma_body {
     }};
 }
 
-/// Wide vector FMA workload: AVX2/FMA codegen where the CPU advertises it
-/// (runtime-detected), otherwise the identical scalar math.
+/// Wide vector FMA workload: AVX-512 (8×f64) or AVX2/FMA codegen where the
+/// CPU advertises it (runtime-detected), otherwise the identical scalar math.
 fn vector_fma_calculation() -> u64 {
     #[cfg(target_arch = "x86_64")]
     {
+        if is_x86_feature_detected!("avx512f") {
+            // SAFETY: AVX-512F was just detected on this CPU.
+            return unsafe { vector_fma_avx512() };
+        }
         if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
             // SAFETY: both features were just detected on this CPU.
             return unsafe { vector_fma_avx2() };
         }
     }
     vector_fma_body!()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+unsafe fn vector_fma_avx512() -> u64 {
+    use std::arch::x86_64::*;
+    unsafe {
+        // Same per-lane math and lane count as the scalar body (32 f64
+        // lanes = 4 AVX-512 registers), so the folded checksum is identical.
+        let mut v = [_mm512_setzero_pd(), _mm512_setzero_pd(), _mm512_setzero_pd(), _mm512_setzero_pd()];
+        let mut init = [0.0f64; 32];
+        for (i, slot) in init.iter_mut().enumerate() {
+            *slot = 1.0 + i as f64 * 1e-6;
+        }
+        for (lane, x) in v.iter_mut().enumerate() {
+            *x = _mm512_loadu_pd(init.as_ptr().add(lane * 8));
+        }
+        let ca = _mm512_set1_pd(0.999_999);
+        let cb = _mm512_set1_pd(1.000_001);
+        let ba = _mm512_set1_pd(1e-6);
+        let bb = _mm512_set1_pd(-1e-6);
+        for _ in 0..2_000 {
+            for x in &mut v {
+                *x = _mm512_fmadd_pd(*x, ca, ba);
+                *x = _mm512_fmadd_pd(*x, cb, bb);
+            }
+        }
+        let mut buf = [0.0f64; 32];
+        for (i, x) in v.iter().enumerate() {
+            _mm512_storeu_pd(buf.as_mut_ptr().add(i * 8), *x);
+        }
+        let acc = buf.iter().fold(0u64, |acc, v| acc.wrapping_add(v.to_bits().rotate_left(1)));
+        std::hint::black_box(acc)
+    }
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -1160,6 +1267,28 @@ fn blend_calculation(buf: &mut [u64]) -> bool {
     cpu_result_is_correct(calculation(0))
 }
 
+/// Best-effort pinning of the current worker thread to one logical core
+/// (worker index modulo the core count). Windows uses thread affinity;
+/// other platforms keep the default scheduling.
+fn pin_current_thread(worker: usize, cores: usize) {
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentThread() -> *mut std::ffi::c_void;
+            fn SetThreadAffinityMask(thread: *mut std::ffi::c_void, mask: usize) -> usize;
+        }
+        let core = worker % cores.clamp(1, 64);
+        unsafe {
+            let _ = SetThreadAffinityMask(GetCurrentThread(), 1usize << core);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (worker, cores);
+    }
+}
+
 fn cpu(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mutex<State>) -> Result<Outcome, TestError> {
     let mut rounds = 0u64;
     let mut failures = 0u64;
@@ -1182,6 +1311,7 @@ fn cpu(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mutex<
     // In Pass-count mode, each pass equals 256 verified rounds per worker.
     let target_per_worker = if c.run_mode == RunMode::Passes { Some(c.target_passes.saturating_mul(CPU_ROUNDS_PER_PASS)) } else { None };
     let phase_label = c.cpu_workload.label();
+    let pin_cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     thread::scope(|scope| {
         let mut tasks = Vec::new();
         for worker_idx in 0..c.workers {
@@ -1194,9 +1324,13 @@ fn cpu(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mutex<
             let workload = c.cpu_workload;
             let dataset = c.dataset;
             let stop_on_error = c.stop_on_error;
+            let pin_workers = c.pin_workers;
             let linpack_a = &linpack_a;
             let linpack_b = &linpack_b;
             tasks.push(scope.spawn(move || {
+                if pin_workers {
+                    pin_current_thread(worker_idx, pin_cores);
+                }
                 let mut blend_buf = if workload == CpuWorkload::Blend { vec![0u64; dataset.blend_elems()] } else { Vec::new() };
                 let mut linpack_c = if workload == CpuWorkload::Linpack { vec![0.0f64; linpack_n * linpack_n] } else { Vec::new() };
                 let mut n = 0u64;
@@ -1571,6 +1705,7 @@ fn gpu(
             adapter,
             words,
             steps,
+            intensity.is_adaptive(),
             intensity.label(),
             target_dispatches,
             config.stop_on_error,
@@ -1933,6 +2068,18 @@ mod tests {
         let (ew, es) = GpuIntensity::Extreme.params();
         assert!(lw < sw && sw < hw && hw < ew);
         assert!(ls < ss && ss < hs && hs < es);
+        assert_eq!(GpuIntensity::Adaptive.params(), GpuIntensity::Standard.params());
+        assert!(GpuIntensity::Adaptive.is_adaptive() && !GpuIntensity::Standard.is_adaptive());
+    }
+    #[test]
+    fn pinned_cpu_workers_complete_and_serialize() {
+        let mut cfg = test_config(Kind::Cpu);
+        cfg.workers = 2;
+        cfg.pin_workers = true;
+        let result = cpu(&cfg, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(2)), &dummy_live()).unwrap();
+        assert!(result.verified > 0, "pinned workers verified 0 rounds");
+        assert_eq!(result.error_count, 0);
+        assert!(serde_json::to_string(&cfg).unwrap().contains("\"pin_workers\":true"));
     }
     #[test]
     fn memory_all_patterns_complete_a_pass() {

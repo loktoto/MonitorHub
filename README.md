@@ -89,7 +89,7 @@ Use `monitor-hub.exe` on Windows, or prefix with `./` when invoking the extracte
 
 | Engineering layer | Technology and design |
 | --- | --- |
-| Core | Rust 2021 (MSRV 1.88), modular collectors, background telemetry snapshots |
+| Core | Rust 2021 (MSRV 1.89), modular collectors, background telemetry snapshots |
 | Native UI | egui, egui_glow, winit, glutin; OS-specific graphics contexts |
 | GPU diagnostics | Direct3D 11 on Windows; wgpu / Metal on macOS; wgpu Vulkan/GL paths on Linux |
 | Hardware integrations | sysinfo, CPUID, WMI/PDH, DXGI, NVAPI/NVML, AppleSMC/IOKit, Linux sysfs/hwmon; availability varies by platform |
@@ -100,7 +100,7 @@ Use `monitor-hub.exe` on Windows, or prefix with `./` when invoking the extracte
 
 ### Build from source
 
-Install Rust 1.88 or newer and the [platform prerequisites](docs/DEVELOPMENT.md).
+Install Rust 1.89 or newer and the [platform prerequisites](docs/DEVELOPMENT.md).
 
 ```sh
 git clone https://github.com/loktoto/MonitorHub.git

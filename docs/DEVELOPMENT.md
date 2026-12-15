@@ -9,7 +9,7 @@ cargo build --release --locked
 cargo run --release --locked
 ```
 
-Install Rust 1.88 or newer with [rustup](https://rustup.rs/). Windows requires MSVC C++ build tools. macOS requires Xcode command-line tools (`xcode-select --install`). On Debian or Ubuntu, install the libraries used by CI.
+Install Rust 1.89 or newer with [rustup](https://rustup.rs/). Windows requires MSVC C++ build tools. macOS requires Xcode command-line tools (`xcode-select --install`). On Debian or Ubuntu, install the libraries used by CI.
 
 ```sh
 sudo apt-get update

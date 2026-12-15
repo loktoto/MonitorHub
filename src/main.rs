@@ -38,6 +38,7 @@ enum CliAction {
     Version,
     Help,
     LatencyBench { json: bool },
+    CpuBench { json: bool },
     ExportSystem { path: std::path::PathBuf, format: Format, redact: bool },
 }
 
@@ -53,6 +54,7 @@ fn parse_cli_args(args: &[std::ffi::OsString]) -> Result<CliAction, String> {
     let mut format_explicit = false;
     let mut redact = true;
     let mut latency_bench = false;
+    let mut cpu_bench = false;
     let mut i = 0usize;
     while i < args.len() {
         let arg = args[i].to_string_lossy();
@@ -75,7 +77,8 @@ fn parse_cli_args(args: &[std::ffi::OsString]) -> Result<CliAction, String> {
                 format_explicit = true;
             }
             "--no-redact" => redact = false,
-            "--latency-bench" => latency_bench = true,
+            "--latency-bench" | "--memory-bench" => latency_bench = true,
+            "--cpu-bench" => cpu_bench = true,
             other => {
                 return Err(format!("Unknown option '{other}'. Run with --help to see supported CLI flags."));
             }
@@ -84,6 +87,9 @@ fn parse_cli_args(args: &[std::ffi::OsString]) -> Result<CliAction, String> {
     }
     if latency_bench {
         return Ok(CliAction::LatencyBench { json: format_explicit && format == Format::Json });
+    }
+    if cpu_bench {
+        return Ok(CliAction::CpuBench { json: format_explicit && format == Format::Json });
     }
     if let Some(path) = export_path {
         if !format_explicit && path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("json")) {
@@ -108,6 +114,79 @@ fn attach_parent_console() {
 
 #[cfg(not(target_os = "windows"))]
 fn attach_parent_console() {}
+
+/// Audible error signal when a check finishes with mismatches (Windows
+/// `MessageBeep`); a no-op on other platforms.
+#[cfg(target_os = "windows")]
+fn beep_on_error() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBeep(kind: u32) -> i32;
+    }
+    unsafe {
+        let _ = MessageBeep(0xFFFF_FFFF);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn beep_on_error() {}
+
+fn run_cpu_benchmark(json: bool) -> Result<(), String> {
+    use monitor_hub::stress::{Config, ReportContext};
+    struct Row {
+        workload: &'static str,
+        rounds_per_second: f64,
+        verified: u64,
+        elapsed: f64,
+        ok: bool,
+    }
+    let mut rows = Vec::new();
+    for workload in [CpuWorkload::IntegerVerify, CpuWorkload::FloatFma, CpuWorkload::Linpack] {
+        let config = Config { kind: Kind::Cpu, run_mode: RunMode::Timed, seconds: 2, workers: 1, cpu_workload: workload, ..Config::default() };
+        let state = Arc::new(Mutex::new(State::default()));
+        let cancel = Arc::new(AtomicBool::new(false));
+        monitor_hub::stress::start(config, state.clone(), cancel, None, ReportContext::default())?;
+        let (verified, elapsed, ok) = loop {
+            {
+                let s = state.lock().map_err(|_| "benchmark state unavailable".to_owned())?;
+                if !s.running && !s.results.is_empty() {
+                    let r = s.results.last().expect("result present");
+                    break (r.verified_units.unwrap_or(0), r.elapsed, r.error_count == 0 && r.detail.contains("no mismatches"));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        rows.push(Row { workload: workload.label(), rounds_per_second: verified as f64 / elapsed.max(1e-9), verified, elapsed, ok });
+    }
+    if json {
+        let values: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|r| {
+                serde_json::json!({
+                    "workload": r.workload,
+                    "rounds_per_second": r.rounds_per_second,
+                    "verified_rounds": r.verified,
+                    "elapsed_seconds": r.elapsed,
+                    "no_mismatches": r.ok,
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&values).unwrap_or_else(|_| "[]".into()));
+    } else {
+        println!("CPU benchmark (single worker, 2 s each, deterministic verified rounds):");
+        for r in &rows {
+            println!(
+                "{:<36} {:>12.0} rounds/s  ({} in {:.2}s, {})",
+                r.workload,
+                r.rounds_per_second,
+                r.verified,
+                r.elapsed,
+                if r.ok { "no mismatches" } else { "MISMATCH" }
+            );
+        }
+    }
+    Ok(())
+}
 
 fn run_headless_export(path: &std::path::Path, format: Format, redact: bool) -> Result<(), String> {
     let snapshot_slot = Arc::new(Mutex::new(Arc::new(Snapshot::default())));
@@ -148,6 +227,8 @@ fn main() -> Result<(), String> {
                  monitor-hub                                  Launch desktop GUI\n  \
                  monitor-hub --export-system <path> [flags]   Headless hardware & live sensor audit\n  \
                  monitor-hub --latency-bench [--json]         Memory latency & bandwidth benchmark\n  \
+                 monitor-hub --memory-bench [--json]          Alias of --latency-bench\n  \
+                 monitor-hub --cpu-bench [--json]             CPU integer/FMA/Linpack rounds benchmark (2 s each)\n  \
                  monitor-hub --version                        Print version and platform\n  \
                  monitor-hub --help                           Show this help message\n\n\
                  Export flags:\n  \
@@ -172,6 +253,10 @@ fn main() -> Result<(), String> {
                 }
             }
             return Ok(());
+        }
+        Ok(CliAction::CpuBench { json }) => {
+            attach_parent_console();
+            return run_cpu_benchmark(json);
         }
         Ok(CliAction::ExportSystem { path, format, redact }) => {
             attach_parent_console();
@@ -363,6 +448,7 @@ pub(crate) struct App {
     pub dataset: DatasetSize,
     pub stop_on_error: bool,
     pub vram_full: bool,
+    pub pin_workers: bool,
     pub delay_start_secs: u64,
     pub mib: usize,
     pub disk_write_limit_mib: u64,
@@ -532,6 +618,7 @@ impl App {
             dataset: DatasetSize::Medium,
             stop_on_error: true,
             vram_full: false,
+            pin_workers: false,
             delay_start_secs: 0,
             mib: settings.mib.clamp(1, 16_384),
             disk_write_limit_mib: settings.disk_write_limit_mib.clamp(settings.mib.clamp(1, 16_384) as u64, MAX_DISK_WRITE_CAP_MIB),
@@ -708,6 +795,9 @@ impl App {
         if !running && (self.message.starts_with("Stopping after") || self.message == "Test started") {
             if let Ok(state) = self.state.lock() {
                 if let Some(result) = state.results.last() {
+                    if matches!(result.status, monitor_hub::stress::Status::Failed) || result.error_count > 0 {
+                        beep_on_error();
+                    }
                     self.message = format!("Test {}. See Reports for details.", result.status.to_string().to_lowercase());
                 }
             }

@@ -40,6 +40,7 @@ fn gpu_picker_label(locale: Locale, value: GpuIntensity) -> &'static str {
         GpuIntensity::Standard => locale.text("Standard (Default)", "標準（預設）", "标准（默认）"),
         GpuIntensity::Heavy => locale.text("Heavy", "高", "高"),
         GpuIntensity::Extreme => locale.text("Extreme", "極高", "极高"),
+        GpuIntensity::Adaptive => locale.text("Adaptive (dynamic load)", "自適應（動態負載）", "自适应（动态负载）"),
     }
 }
 
@@ -48,6 +49,9 @@ fn memory_picker_label(locale: Locale, value: MemPattern) -> &'static str {
         MemPattern::Alternating => locale.text("Alternating values (Default)", "交替數值（預設）", "交替数值（默认）"),
         MemPattern::Checkerboard => locale.text("Checkerboard values", "棋盤格數值", "棋盘格数值"),
         MemPattern::WalkingZero => locale.text("One bit at a time", "逐位元測試", "逐位测试"),
+        MemPattern::WalkingOne => locale.text("Walking one bit", "單bit向上走", "单bit向上走"),
+        MemPattern::SolidBlocks => locale.text("Solid blocks 00/FF", "整塊00/FF", "整块00/FF"),
+        MemPattern::AddressWords => locale.text("Address words", "位址字組", "地址字组"),
         MemPattern::PseudoRandom => locale.text("Random-looking data", "類隨機資料", "类随机数据"),
     }
 }
@@ -440,6 +444,7 @@ impl App {
         });
         ui.add_space(3.0);
         ui.add(egui::Slider::new(&mut self.workers, 1..=logical_cores.max(1)).text(format!("/ {logical_cores} workers")));
+        toggle(ui, &mut self.pin_workers, self.locale.text("Pin workers to logical cores", "固定執行緒到邏輯核心", "固定线程到逻辑核心"));
     }
 
     fn memory_size_controls(&mut self, ui: &mut egui::Ui, available_bytes: u64, safe_max: usize) {
@@ -494,6 +499,7 @@ impl App {
             dataset: self.dataset,
             stop_on_error: self.stop_on_error,
             vram_full: self.vram_full,
+            pin_workers: self.pin_workers,
             delay_start_secs: self.delay_start_secs,
             mib: self.mib,
             directory: PathBuf::from(&self.directory),

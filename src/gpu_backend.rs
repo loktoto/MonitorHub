@@ -89,6 +89,17 @@ fn vram_expected(global_index: u64) -> u32 {
     (global_index as u32).wrapping_mul(1664525).wrapping_add(1013904223)
 }
 
+/// Adaptive-load dispatch plan for one round: (workgroups, repeats). The
+/// load cycles full -> quarter -> half -> triple-dispatch transient.
+fn adaptive_plan(rounds: u64, full_groups: u32) -> (u32, u32) {
+    match (rounds / 600) % 4 {
+        0 => (full_groups, 1),
+        1 => ((full_groups / 4).max(1), 1),
+        2 => ((full_groups / 2).max(1), 1),
+        _ => (full_groups, 3),
+    }
+}
+
 const READBACK_TIMEOUT: Duration = Duration::from_secs(15);
 
 struct VerifiedRun<'a> {
@@ -99,6 +110,7 @@ struct VerifiedRun<'a> {
     intensity_label: &'static str,
     target_dispatches: Option<u64>,
     stop_on_error: bool,
+    adaptive: bool,
     cancel: &'a AtomicBool,
     deadline: Option<Instant>,
 }
@@ -609,6 +621,7 @@ mod platform {
         adapter: Option<&AdapterHandle>,
         words: usize,
         steps: u32,
+        adaptive: bool,
         intensity_label: &'static str,
         target_dispatches: Option<u64>,
         stop_on_error: bool,
@@ -753,9 +766,23 @@ void main(uint3 id : SV_DispatchThreadID) {
         let unmap_fn: extern "system" fn(*mut c_void, *mut c_void, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(15)) };
 
         let groups_x = (words / 64) as u32;
-        let run = VerifiedRun { name: &info.name, backend: &info.backend, words, steps, intensity_label, target_dispatches, stop_on_error, cancel, deadline };
+        let run = VerifiedRun {
+            name: &info.name,
+            backend: &info.backend,
+            words,
+            steps,
+            intensity_label,
+            target_dispatches,
+            stop_on_error,
+            adaptive,
+            cancel,
+            deadline,
+        };
         run_verified_compute(&run, on_progress, |rounds, expected| {
-            dispatch_fn(ctx.as_ptr(), groups_x, 1, 1);
+            let (groups, repeats) = if run.adaptive { adaptive_plan(rounds, groups_x) } else { (groups_x, 1) };
+            for _ in 0..repeats {
+                dispatch_fn(ctx.as_ptr(), groups, 1, 1);
+            }
             copy_fn(ctx.as_ptr(), staging_buf.as_ptr(), output_buf.as_ptr());
             flush_fn(ctx.as_ptr());
             let mut mapped = D3d11MappedSubresource { data: std::ptr::null_mut(), row_pitch: 0, depth_pitch: 0 };
@@ -1143,6 +1170,7 @@ mod platform {
         adapter: Option<&AdapterHandle>,
         words: usize,
         steps: u32,
+        adaptive: bool,
         intensity_label: &'static str,
         target_dispatches: Option<u64>,
         stop_on_error: bool,
@@ -1215,6 +1243,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
             intensity_label,
             target_dispatches,
             stop_on_error,
+            adaptive,
             cancel,
             deadline,
         };
@@ -1224,7 +1253,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
                 let mut pass = encoder.begin_compute_pass(&Default::default());
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(0, &bind, &[]);
-                pass.dispatch_workgroups((words / 64) as u32, 1, 1);
+                let (groups, repeats) = if run.adaptive { adaptive_plan(rounds, (words / 64) as u32) } else { ((words / 64) as u32, 1) };
+                for _ in 0..repeats {
+                    pass.dispatch_workgroups(groups, 1, 1);
+                }
             }
             encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, bytes.len() as u64);
             queue.submit(Some(encoder.finish()));
@@ -1509,6 +1541,7 @@ pub(crate) fn run_compute_stress(
     adapter: Option<&AdapterHandle>,
     words: usize,
     steps: u32,
+    adaptive: bool,
     intensity_label: &'static str,
     target_dispatches: Option<u64>,
     stop_on_error: bool,
@@ -1516,7 +1549,7 @@ pub(crate) fn run_compute_stress(
     deadline: Option<Instant>,
     on_progress: &mut dyn FnMut(u64, u64, &str),
 ) -> Result<ComputeOutcome, ComputeError> {
-    platform::run_compute_stress(adapter, words, steps, intensity_label, target_dispatches, stop_on_error, cancel, deadline, on_progress)
+    platform::run_compute_stress(adapter, words, steps, adaptive, intensity_label, target_dispatches, stop_on_error, cancel, deadline, on_progress)
 }
 
 /// Sweeps `total_bytes` of GPU memory: chunk buffers summing to at least that
@@ -1554,6 +1587,7 @@ mod tests {
             Some(&adapter.handle),
             words,
             1,
+            false,
             "VRAM pattern",
             Some(1),
             true,
