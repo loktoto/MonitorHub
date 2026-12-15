@@ -1060,9 +1060,7 @@ mod tests {
             ..SystemSpecs::default()
         });
         for (width, height, compact) in [(360.0, 440.0, true), (416.0, 650.0, true), (853.0, 416.0, false), (1120.0, 720.0, false)] {
-            let ctx = egui::Context::default();
-            install_theme(&ctx);
-            set_reduce_motion(&ctx, true);
+            let ctx = qa_ctx();
             let mut app = App::from_settings(Settings::default(), compact);
             app.show_widget = false;
             app.dark_titlebar_ticks = 3;
@@ -1482,12 +1480,17 @@ mod tests {
         app
     }
 
-    fn qa_ctx_app(compact: bool) -> (egui::Context, App) {
-        let snapshot = qa_snapshot();
-        let specs = qa_specs();
+    fn qa_ctx() -> egui::Context {
         let ctx = egui::Context::default();
         install_theme(&ctx);
         set_reduce_motion(&ctx, true);
+        ctx
+    }
+
+    fn qa_ctx_app(compact: bool) -> (egui::Context, App) {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let ctx = qa_ctx();
         let app = qa_app(compact, &snapshot, &specs);
         (ctx, app)
     }
@@ -1604,9 +1607,7 @@ mod tests {
             let snap = if rich { Arc::clone(&snapshot) } else { Arc::new(Snapshot::default()) };
             let sp = if rich { Arc::clone(&specs) } else { Arc::new(SystemSpecs::default()) };
             for (width, height, compact) in sizes {
-                let ctx = egui::Context::default();
-                install_theme(&ctx);
-                set_reduce_motion(&ctx, true);
+                let ctx = qa_ctx();
                 let mut app = qa_app(compact, &snap, &sp);
                 for page in Page::ALL {
                     app.page = page;
@@ -1644,9 +1645,7 @@ mod tests {
         let snapshot = qa_snapshot();
         let specs = qa_specs();
         for (width, height, compact) in [(416.0, 650.0, true), (1120.0, 720.0, false)] {
-            let ctx = egui::Context::default();
-            install_theme(&ctx);
-            set_reduce_motion(&ctx, true);
+            let ctx = qa_ctx();
             let mut app = qa_app(compact, &snapshot, &specs);
             for page in Page::ALL {
                 app.page = page;
@@ -1801,9 +1800,7 @@ mod tests {
         Arc::make_mut(&mut snapshot).memory_available = 1024 * 1024 * 1024;
         let specs = qa_specs();
         for (compact, width) in [(false, 1120.0), (true, 416.0)] {
-            let ctx = egui::Context::default();
-            install_theme(&ctx);
-            set_reduce_motion(&ctx, true);
+            let ctx = qa_ctx();
             let mut app = qa_app(compact, &snapshot, &specs);
             app.page = Page::Tests;
             app.kind = Kind::Memory;
@@ -2045,9 +2042,7 @@ mod tests {
         let snapshot = qa_snapshot();
         let specs = qa_specs();
         for (width, height, compact) in [(416.0, 650.0, true), (1120.0, 720.0, false)] {
-            let ctx = egui::Context::default();
-            install_theme(&ctx);
-            set_reduce_motion(&ctx, true);
+            let ctx = qa_ctx();
             let mut app = qa_app(compact, &snapshot, &specs);
             app.page = Page::Overview;
             app.pro_density = true;
@@ -2112,9 +2107,7 @@ mod tests {
             app.expanded_size
         );
 
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
+        let ctx = qa_ctx();
         let mut app = app;
         for page in Page::ALL {
             app.page = page;
@@ -2440,9 +2433,7 @@ mod tests {
         }
         hot.updated_at = Some(Instant::now());
         let hot = Arc::new(hot);
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
+        let ctx = qa_ctx();
         let mut app = qa_app(false, &hot, &specs);
         let (width, height) = (1120.0, 900.0);
         app.page = Page::Overview;
@@ -2505,9 +2496,7 @@ mod tests {
 
         for (index, scale) in [1.0_f32, 2.75].into_iter().enumerate() {
             for (width, height, compact) in [(360.0, 400.0, true), (1120.0, 720.0, false)] {
-                let ctx = egui::Context::default();
-                install_theme(&ctx);
-                set_reduce_motion(&ctx, true);
+                let ctx = qa_ctx();
                 ctx.set_pixels_per_point(scale);
                 let mut app = qa_app(compact, &snapshot, &specs);
                 for page in Page::ALL {
@@ -2771,9 +2760,7 @@ mod tests {
         ];
         let (snapshot, specs) = rich_hardware_fixture();
         for (width, height, compact) in [(416.0, 1200.0, true), (1280.0, 2200.0, false)] {
-            let ctx = egui::Context::default();
-            install_theme(&ctx);
-            set_reduce_motion(&ctx, true);
+            let ctx = qa_ctx();
             let mut app = qa_app(compact, &snapshot, &specs);
             app.libre_monitor_enabled = true;
             app.hwinfo_gadget_enabled = true;
@@ -2830,9 +2817,7 @@ mod tests {
                 "%",
             ));
         }
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
+        let ctx = qa_ctx();
         let mut app = qa_app(false, &snapshot, &specs);
         app.temp_unit = monitor_hub::settings::TempUnit::Both;
         app.page = Page::Overview;
@@ -2849,9 +2834,7 @@ mod tests {
     #[test]
     fn hardware_components_stay_in_their_own_pages() {
         let (snapshot, specs) = rich_hardware_fixture();
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        set_reduce_motion(&ctx, true);
+        let ctx = qa_ctx();
         let mut app = qa_app(false, &snapshot, &specs);
         let render_page_text = |app: &mut App, page: Page| -> Vec<String> {
             app.page = page;

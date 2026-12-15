@@ -173,37 +173,19 @@ impl App {
                     Kind::Cpu => {
                         self.cpu_worker_controls(ui, logical_cores);
                         ui.add_space(6.0);
-                        picker(
-                            ui,
-                            "cpu-workload",
-                            self.locale.text("CPU test", "CPU 測試", "CPU 测试"),
-                            &mut self.cpu_workload,
-                            &CpuWorkload::ALL.map(|w| (w, cpu_picker_label(self.locale, w))),
-                        );
+                        self.cpu_workload_picker(ui, "cpu-workload");
                         ui.add_space(6.0);
                         self.dataset_picker(ui, "cpu-dataset");
                     }
                     Kind::Gpu => {
                         self.gpu_adapter_picker(ui, s);
                         ui.add_space(6.0);
-                        picker(
-                            ui,
-                            "gpu-intensity-lab",
-                            self.locale.text("GPU load", "GPU 負載", "GPU 负载"),
-                            &mut self.gpu_intensity,
-                            &GpuIntensity::ALL.map(|v| (v, gpu_picker_label(self.locale, v))),
-                        );
+                        self.gpu_intensity_picker(ui, "gpu-intensity-lab");
                     }
                     Kind::Memory => {
                         self.memory_size_controls(ui, s.memory_available, safe_mem_max);
                         ui.add_space(6.0);
-                        picker(
-                            ui,
-                            "mem-pattern-lab",
-                            self.locale.text("RAM test pattern", "RAM 測試方式", "RAM 测试方式"),
-                            &mut self.mem_pattern,
-                            &MemPattern::ALL.map(|v| (v, memory_picker_label(self.locale, v))),
-                        );
+                        self.mem_pattern_picker(ui, "mem-pattern-lab");
                     }
                     Kind::Disk => {
                         ui.label(RichText::new("Creates & verifies an owned scratch file (causes SSD wear).").size(10.5).color(AMBER));
@@ -244,48 +226,24 @@ impl App {
                     Kind::Power => {
                         self.cpu_worker_controls(ui, logical_cores);
                         ui.add_space(6.0);
-                        picker(
-                            ui,
-                            "power-cpu-wl",
-                            self.locale.text("CPU test", "CPU 測試", "CPU 测试"),
-                            &mut self.cpu_workload,
-                            &CpuWorkload::ALL.map(|w| (w, cpu_picker_label(self.locale, w))),
-                        );
+                        self.cpu_workload_picker(ui, "power-cpu-wl");
                         ui.add_space(6.0);
                         self.dataset_picker(ui, "power-dataset");
                         ui.add_space(6.0);
                         self.gpu_adapter_picker(ui, s);
                         ui.add_space(6.0);
-                        picker(
-                            ui,
-                            "power-gpu-intensity",
-                            self.locale.text("GPU load", "GPU 負載", "GPU 负载"),
-                            &mut self.gpu_intensity,
-                            &GpuIntensity::ALL.map(|v| (v, gpu_picker_label(self.locale, v))),
-                        );
+                        self.gpu_intensity_picker(ui, "power-gpu-intensity");
                     }
                     Kind::Combined => {
                         self.cpu_worker_controls(ui, logical_cores);
                         ui.add_space(4.0);
-                        picker(
-                            ui,
-                            "comb-cpu-wl",
-                            self.locale.text("CPU test", "CPU 測試", "CPU 测试"),
-                            &mut self.cpu_workload,
-                            &CpuWorkload::ALL.map(|w| (w, cpu_picker_label(self.locale, w))),
-                        );
+                        self.cpu_workload_picker(ui, "comb-cpu-wl");
                         ui.add_space(6.0);
                         self.dataset_picker(ui, "comb-dataset");
                         ui.add_space(6.0);
                         self.memory_size_controls(ui, s.memory_available, safe_mem_max);
                         ui.add_space(4.0);
-                        picker(
-                            ui,
-                            "comb-mem-pat",
-                            self.locale.text("RAM test pattern", "RAM 測試方式", "RAM 测试方式"),
-                            &mut self.mem_pattern,
-                            &MemPattern::ALL.map(|v| (v, memory_picker_label(self.locale, v))),
-                        );
+                        self.mem_pattern_picker(ui, "comb-mem-pat");
                     }
                 }
 
@@ -311,20 +269,11 @@ impl App {
                     RunMode::Timed => {
                         ui.label(RichText::new(self.locale.text("DURATION", "持續時間", "持续时间")).size(9.5).strong().color(MUTED));
                         ui.add_space(3.0);
-                        ui.horizontal_wrapped(|ui| {
-                            for &(secs, lbl) in
-                                &[(300u64, "5m"), (900, "15m"), (1800, "30m"), (3600, "1h"), (14_400, "4h"), (28_800, "8h"), (43_200, "12h"), (86_400, "24h")]
-                            {
-                                let active = self.seconds == secs;
-                                let btn = egui::Button::new(RichText::new(lbl).monospace().size(10.5).color(if active { TEXT } else { TEXT_DIM }))
-                                    .fill(if active { ACCENT_SOFT } else { INPUT })
-                                    .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
-                                    .corner_radius(CornerRadius::same(6));
-                                if ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                    self.seconds = secs;
-                                }
-                            }
-                        });
+                        stress_preset_buttons(
+                            ui,
+                            &[(300, "5m"), (900, "15m"), (1800, "30m"), (3600, "1h"), (14_400, "4h"), (28_800, "8h"), (43_200, "12h"), (86_400, "24h")],
+                            &mut self.seconds,
+                        );
                         ui.add_space(5.0);
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("Custom:").size(10.5).color(MUTED));
@@ -336,18 +285,7 @@ impl App {
                         ui.label(RichText::new("Runs continuously with live error verification until you click Stop or press Esc.").size(11.0).color(TEXT_DIM));
                     }
                     RunMode::Passes => {
-                        ui.horizontal_wrapped(|ui| {
-                            for &p in &[1u64, 4, 10, 25, 100] {
-                                let active = self.stress_passes == p;
-                                let btn = egui::Button::new(RichText::new(format!("{p}x")).monospace().size(10.5).color(if active { TEXT } else { TEXT_DIM }))
-                                    .fill(if active { ACCENT_SOFT } else { INPUT })
-                                    .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
-                                    .corner_radius(CornerRadius::same(6));
-                                if ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                    self.stress_passes = p;
-                                }
-                            }
-                        });
+                        stress_preset_buttons(ui, &[(1, "1x"), (4, "4x"), (10, "10x"), (25, "25x"), (100, "100x")], &mut self.stress_passes);
                         ui.add_space(4.0);
                         ui.add(egui::Slider::new(&mut self.stress_passes, 1..=1000).logarithmic(true).text("target passes"));
                     }
@@ -432,6 +370,36 @@ impl App {
         );
     }
 
+    fn cpu_workload_picker(&mut self, ui: &mut egui::Ui, id: &'static str) {
+        picker(
+            ui,
+            id,
+            self.locale.text("CPU test", "CPU 測試", "CPU 测试"),
+            &mut self.cpu_workload,
+            &CpuWorkload::ALL.map(|w| (w, cpu_picker_label(self.locale, w))),
+        );
+    }
+
+    fn gpu_intensity_picker(&mut self, ui: &mut egui::Ui, id: &'static str) {
+        picker(
+            ui,
+            id,
+            self.locale.text("GPU load", "GPU 負載", "GPU 负载"),
+            &mut self.gpu_intensity,
+            &GpuIntensity::ALL.map(|v| (v, gpu_picker_label(self.locale, v))),
+        );
+    }
+
+    fn mem_pattern_picker(&mut self, ui: &mut egui::Ui, id: &'static str) {
+        picker(
+            ui,
+            id,
+            self.locale.text("RAM test pattern", "RAM 測試方式", "RAM 测试方式"),
+            &mut self.mem_pattern,
+            &MemPattern::ALL.map(|v| (v, memory_picker_label(self.locale, v))),
+        );
+    }
+
     fn gpu_adapter_picker(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         if s.adapters.is_empty() {
             empty_note(ui, "No GPU adapter discovered.");
@@ -456,12 +424,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Threads:").size(11.0).color(MUTED));
             for &(n, lbl) in &[(1usize, "1T"), (half, "Half"), (logical_cores, "All Logical")] {
-                let active = self.workers == n;
-                let btn = egui::Button::new(RichText::new(lbl).size(10.5).color(if active { TEXT } else { TEXT_DIM }))
-                    .fill(if active { ACCENT_SOFT } else { INPUT })
-                    .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
-                    .corner_radius(CornerRadius::same(6));
-                if ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if preset_button(ui, lbl, self.workers == n, false) {
                     self.workers = n;
                 }
             }
@@ -481,12 +444,7 @@ impl App {
                 ((avail_mib / 2).clamp(1, safe_max.max(1)), self.locale.text("50% available", "可用 RAM 的 50%", "可用 RAM 的 50%")),
                 (safe_max, max_label),
             ] {
-                let active = self.mib == target;
-                let btn = egui::Button::new(RichText::new(lbl).monospace().size(10.5).color(if active { TEXT } else { TEXT_DIM }))
-                    .fill(if active { ACCENT_SOFT } else { INPUT })
-                    .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
-                    .corner_radius(CornerRadius::same(6));
-                if ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if preset_button(ui, lbl, self.mib == target, true) {
                     self.mib = target;
                 }
             }
@@ -764,6 +722,25 @@ impl App {
             }
         });
     }
+}
+
+fn preset_button(ui: &mut egui::Ui, label: &str, active: bool, mono: bool) -> bool {
+    let text = if mono { RichText::new(label).monospace().size(10.5) } else { RichText::new(label).size(10.5) };
+    let btn = egui::Button::new(text.color(if active { TEXT } else { TEXT_DIM }))
+        .fill(if active { ACCENT_SOFT } else { INPUT })
+        .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
+        .corner_radius(CornerRadius::same(6));
+    ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+fn stress_preset_buttons(ui: &mut egui::Ui, options: &[(u64, &str)], current: &mut u64) {
+    ui.horizontal_wrapped(|ui| {
+        for &(value, label) in options {
+            if preset_button(ui, label, *current == value, true) {
+                *current = value;
+            }
+        }
+    });
 }
 
 fn draw_kpi_box(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: Color32) {
