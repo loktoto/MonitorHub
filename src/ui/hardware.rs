@@ -1488,24 +1488,24 @@ impl App {
         spec_row_opt(&mut cpu_rows, "L3 cache", specs.cpu.l3_bytes.map(bytes));
 
         let sys_card = |ui: &mut egui::Ui| {
-            glass_card(ui, |ui| {
-                section_title(
-                    ui,
-                    self.locale.text("System & Mainboard", "系統與主機板", "系统与主板"),
-                    Some(self.locale.text("OS, chipset & firmware", "作業系統、晶片組與韌體", "操作系统、芯片组与固件")),
-                );
-                spec_grid(ui, "det-sys", &sys_rows);
-            });
+            spec_card(
+                ui,
+                "det-sys",
+                self.locale.text("System & Mainboard", "系統與主機板", "系统与主板"),
+                Some(self.locale.text("OS, chipset & firmware", "作業系統、晶片組與韌體", "操作系统、芯片组与固件")),
+                &sys_rows,
+                "",
+            )
         };
         let cpu_card = |ui: &mut egui::Ui| {
-            glass_card(ui, |ui| {
-                section_title(
-                    ui,
-                    self.locale.text("Processor", "處理器", "处理器"),
-                    Some(self.locale.text("Architecture & cache summary", "架構與快取摘要", "架构与缓存摘要")),
-                );
-                spec_grid(ui, "det-cpu", &cpu_rows);
-            });
+            spec_card(
+                ui,
+                "det-cpu",
+                self.locale.text("Processor", "處理器", "处理器"),
+                Some(self.locale.text("Architecture & cache summary", "架構與快取摘要", "架构与缓存摘要")),
+                &cpu_rows,
+                "",
+            )
         };
         if narrow {
             sys_card(ui);
@@ -1562,26 +1562,8 @@ impl App {
             spec_row(&mut drive_rows, format!("Drive {}", i + 1), parts.join(" · "));
         }
 
-        let gpu_card = |ui: &mut egui::Ui, hint: Option<&str>| {
-            glass_card(ui, |ui| {
-                section_title(ui, "Graphics", hint);
-                if gpu_rows.is_empty() {
-                    empty_note(ui, "No graphics adapter reported.");
-                } else {
-                    spec_grid(ui, "det-gpu", &gpu_rows);
-                }
-            });
-        };
-        let storage_card = |ui: &mut egui::Ui, hint: Option<&str>| {
-            glass_card(ui, |ui| {
-                section_title(ui, "Storage", hint);
-                if drive_rows.is_empty() {
-                    empty_note(ui, "No physical drive reported.");
-                } else {
-                    spec_grid(ui, "det-sto", &drive_rows);
-                }
-            });
-        };
+        let gpu_card = |ui: &mut egui::Ui, hint: Option<&str>| spec_card(ui, "det-gpu", "Graphics", hint, &gpu_rows, "No graphics adapter reported.");
+        let storage_card = |ui: &mut egui::Ui, hint: Option<&str>| spec_card(ui, "det-sto", "Storage", hint, &drive_rows, "No physical drive reported.");
         if narrow {
             gpu_card(ui, None);
             ui.add_space(10.0);

@@ -1213,6 +1213,21 @@ pub fn spec_row_opt(rows: &mut Vec<(String, String)>, label: impl Into<String>, 
     }
 }
 
+/// A titled card holding a spec grid, or an empty-state note when there are
+/// no rows (empty note text means title-only, matching bare `spec_grid`).
+pub fn spec_card(ui: &mut egui::Ui, id: &str, title: &str, subtitle: Option<&str>, rows: &[(String, String)], empty: &str) {
+    glass_card(ui, |ui| {
+        section_title(ui, title, subtitle);
+        if rows.is_empty() {
+            if !empty.is_empty() {
+                empty_note(ui, empty);
+            }
+        } else {
+            spec_grid(ui, id, rows);
+        }
+    });
+}
+
 pub fn spec_grid(ui: &mut egui::Ui, id: &str, rows: &[(String, String)]) {
     if rows.is_empty() {
         return;
