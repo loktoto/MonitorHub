@@ -25,8 +25,10 @@ pub const OS_MEMORY_RESERVE_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_DISK_FILE_MIB: usize = 1_024;
 /// Maximum cumulative disk writes per run (64 GiB).
 pub const MAX_DISK_WRITE_CAP_MIB: u64 = 65_536;
-/// Maximum GPU-memory working set for the VRAM pattern check (MiB).
-pub const MAX_VRAM_MIB: usize = 128;
+/// Maximum GPU-memory working set for the VRAM sweep check (MiB). The sweep
+/// allocates this much pattern buffer (in fixed chunks held simultaneously),
+/// so the cap is a sanity bound; the adapter's dedicated VRAM is checked too.
+pub const MAX_VRAM_MIB: usize = 16_384;
 /// Maximum delayed-start wait before a check begins (seconds).
 pub const MAX_DELAY_START_SECS: u64 = 3_600;
 const CPU_ROUNDS_PER_PASS: u64 = 256;
@@ -447,6 +449,9 @@ pub struct Config {
     pub gpu_intensity: GpuIntensity,
     /// Stop the whole check at the first verified mismatch (default on).
     pub stop_on_error: bool,
+    /// VRAM check only: sweep (nearly) all dedicated GPU memory instead of
+    /// the fixed `mib` allocation.
+    pub vram_full: bool,
     /// Wait this long after Start before any load is applied (0 = immediate).
     pub delay_start_secs: u64,
 }
@@ -469,6 +474,7 @@ impl Default for Config {
             disk_pattern: DiskPattern::Constant,
             gpu_intensity: GpuIntensity::Standard,
             stop_on_error: true,
+            vram_full: false,
             delay_start_secs: 0,
         }
     }
@@ -538,6 +544,9 @@ impl serde::Serialize for Config {
             Kind::Vram => {
                 out.serialize_field("vram_mib", &self.mib)?;
                 out.serialize_field("gpu_adapter", &self.gpu_adapter)?;
+                if self.vram_full {
+                    out.serialize_field("vram_full", &true)?;
+                }
             }
             Kind::Power => {
                 out.serialize_field("workers", &self.workers)?;
@@ -1510,39 +1519,67 @@ fn gpu(
     live: &Mutex<State>,
 ) -> Result<Outcome, TestError> {
     let intensity = config.gpu_intensity;
-    let (words, steps, phase_label) = if config.kind == Kind::Vram {
-        // The VRAM check writes a pattern over a large allocation and reads
-        // every word back: output + staging buffers must fit dedicated VRAM.
-        if let Some(info) = adapter.map(|a| a.info()) {
-            if let Some(dedicated) = info.dedicated_video_memory {
-                let need = config.mib as u64 * 1024 * 1024 * 2;
-                if dedicated > 0 && need > dedicated {
-                    return Err(TestError::Unavailable(format!(
-                        "VRAM check needs {need} bytes for output+staging buffers but the adapter reports {dedicated} bytes of dedicated video memory; lower the VRAM size."
-                    )));
-                }
-            }
-        }
-        (config.mib * 256 * 1024, 1, "VRAM pattern")
-    } else {
-        let (words, steps) = intensity.params();
-        (words, steps, intensity.label())
-    };
     let target_dispatches = config.pass_target_units();
     let mut on_progress = |units: u64, errors: u64, phase: &str| {
         publish(live, units, errors, phase);
     };
-    match crate::gpu_backend::run_compute_stress(
-        adapter,
-        words,
-        steps,
-        phase_label,
-        target_dispatches,
-        config.stop_on_error,
-        cancel,
-        deadline,
-        &mut on_progress,
-    ) {
+    let result = if config.kind == Kind::Vram {
+        // VRAM sweep: pattern buffers totalling the requested (or, with
+        // `vram_full`, nearly all dedicated) GPU memory are held
+        // simultaneously in fixed chunks; every sweep rewrites each chunk
+        // and reads it back word-for-word. One staging chunk is extra.
+        const CHUNK: u64 = crate::gpu_backend::VRAM_CHUNK_BYTES;
+        let dedicated = adapter.and_then(|a| a.info().dedicated_video_memory).filter(|d| *d > 0);
+        let total = if config.vram_full {
+            let Some(dedicated) = dedicated else {
+                return Err(TestError::Unavailable(
+                    "Full VRAM sweep needs an adapter that reports dedicated video memory (DXGI); pick a VRAM size instead.".into(),
+                ));
+            };
+            // Keep headroom for the staging chunk, the display/compositor
+            // and driver allocations so the sweep never starves the desktop.
+            let reserve = (dedicated / 16).clamp(256 * 1024 * 1024, 1024 * 1024 * 1024);
+            if dedicated <= reserve + CHUNK * 2 {
+                return Err(TestError::Unavailable(format!("Dedicated video memory ({dedicated} bytes) is too small for a full sweep with staging headroom.")));
+            }
+            (dedicated - reserve - CHUNK) / CHUNK * CHUNK
+        } else {
+            let mib_bytes = config.mib as u64 * 1024 * 1024;
+            mib_bytes.div_ceil(CHUNK) * CHUNK
+        };
+        if let Some(dedicated) = dedicated {
+            if total + CHUNK > dedicated {
+                return Err(TestError::Unavailable(format!(
+                    "VRAM sweep needs {} bytes for pattern buffers plus one staging chunk but the adapter reports {dedicated} bytes of dedicated video memory; lower the VRAM size.",
+                    total + CHUNK
+                )));
+            }
+        }
+        crate::gpu_backend::run_vram_sweep(
+            adapter,
+            total,
+            if config.vram_full { "Full VRAM sweep" } else { "VRAM sweep" },
+            target_dispatches,
+            config.stop_on_error,
+            cancel,
+            deadline,
+            &mut on_progress,
+        )
+    } else {
+        let (words, steps) = intensity.params();
+        crate::gpu_backend::run_compute_stress(
+            adapter,
+            words,
+            steps,
+            intensity.label(),
+            target_dispatches,
+            config.stop_on_error,
+            cancel,
+            deadline,
+            &mut on_progress,
+        )
+    };
+    match result {
         Ok(outcome) => {
             if let Some((index, expected, actual)) = outcome.mismatch {
                 Ok(Outcome {
@@ -1676,6 +1713,13 @@ mod tests {
         ] {
             assert!(matches!(result, Err(TestError::Unavailable(_))));
         }
+        // Full sweep without an adapter that reports dedicated VRAM is also
+        // unavailable, and the size cap now accepts multi-GiB sweeps.
+        let mut full = test_config(Kind::Vram);
+        full.vram_full = true;
+        full.mib = 4096;
+        assert!(matches!(gpu(&full, None, &AtomicBool::new(false), deadline, &dummy_live()), Err(TestError::Unavailable(_))));
+        assert!(full.pass_target_units().is_none());
         let mut delayed = test_config(Kind::Cpu);
         delayed.delay_start_secs = MAX_DELAY_START_SECS + 1;
         let state = Arc::new(Mutex::new(State::default()));

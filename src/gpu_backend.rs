@@ -79,6 +79,16 @@ fn compute_expected_lcg(words: usize, steps: u32) -> Vec<u32> {
     expected
 }
 
+/// Fixed allocator chunk for the VRAM sweep: pattern buffers of this size are
+/// created (all of them, simultaneously) until the requested sweep total is
+/// covered, then each is rewritten and read back once per sweep.
+pub(crate) const VRAM_CHUNK_BYTES: u64 = 64 * 1024 * 1024;
+
+/// One LCG step applied to a word's global index (the sweep shader's pattern).
+fn vram_expected(global_index: u64) -> u32 {
+    (global_index as u32).wrapping_mul(1664525).wrapping_add(1013904223)
+}
+
 const READBACK_TIMEOUT: Duration = Duration::from_secs(15);
 
 struct VerifiedRun<'a> {
@@ -794,6 +804,245 @@ void main(uint3 id : SV_DispatchThreadID) {
             })
         })
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_vram_sweep(
+        adapter: Option<&AdapterHandle>,
+        total_bytes: u64,
+        intensity_label: &'static str,
+        target_sweeps: Option<u64>,
+        stop_on_error: bool,
+        cancel: &AtomicBool,
+        deadline: Option<Instant>,
+        on_progress: &mut dyn FnMut(u64, u64, &str),
+    ) -> Result<ComputeOutcome, ComputeError> {
+        let adapter = adapter.ok_or_else(|| ComputeError::Unavailable("No GPU adapter was selected or discovered".into()))?;
+        let info = adapter.info();
+        if info.software {
+            return Err(ComputeError::Unavailable("Only a software adapter was selected; VRAM sweep unavailable".into()));
+        }
+        let luid = info.native_id.ok_or_else(|| ComputeError::Unavailable("Selected GPU has no DXGI adapter LUID".into()))?;
+        if total_bytes == 0 {
+            return Err(ComputeError::Failed("VRAM sweep size is zero".into()));
+        }
+
+        let dxgi = DxgiLib::load().map_err(ComputeError::Unavailable)?;
+        let d3d11 = D3d11Lib::load().map_err(ComputeError::Unavailable)?;
+        let raw_adapter = dxgi.find_adapter_by_luid(luid).map_err(ComputeError::Unavailable)?;
+        let (device, ctx, _feature_level) =
+            d3d11.create_device(&raw_adapter).map_err(|e| ComputeError::Unavailable(format!("GPU device request failed: {e}")))?;
+
+        const HLSL: &str = r#"
+cbuffer Params : register(b0) {
+    uint steps;
+    uint word_offset;
+    uint pad1;
+    uint pad2;
+};
+RWStructuredBuffer<uint> output : register(u0);
+[numthreads(64, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    uint x = word_offset + id.x;
+    [loop]
+    for (uint i = 0u; i < steps; i++) {
+        x = x * 1664525u + 1013904223u;
+    }
+    output[id.x] = x;
+}
+"#;
+        let bytecode = compile_hlsl_cs(HLSL).map_err(ComputeError::Failed)?;
+        let mut cs_ptr: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe {
+            let create_cs: extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, *mut *mut c_void) -> i32 =
+                std::mem::transmute(device.vtable_fn(18));
+            create_cs(device.as_ptr(), bytecode.as_ptr() as *const c_void, bytecode.len(), std::ptr::null_mut(), &mut cs_ptr)
+        };
+        if hr < 0 || cs_ptr.is_null() {
+            return Err(ComputeError::Failed(format!("CreateComputeShader failed (HRESULT {hr:#010x})")));
+        }
+        let cs = ComPtr(cs_ptr);
+
+        let create_buffer = |desc: &D3d11BufferDesc, init: Option<&D3d11SubresourceData>| -> Result<ComPtr, ComputeError> {
+            let mut buf_ptr: *mut c_void = std::ptr::null_mut();
+            let hr = unsafe {
+                let create_fn: extern "system" fn(*mut c_void, *const D3d11BufferDesc, *const D3d11SubresourceData, *mut *mut c_void) -> i32 =
+                    std::mem::transmute(device.vtable_fn(3));
+                create_fn(device.as_ptr(), desc, init.map_or(std::ptr::null(), |d| d as *const _), &mut buf_ptr)
+            };
+            if hr < 0 || buf_ptr.is_null() {
+                Err(ComputeError::Failed(format!("VRAM sweep CreateBuffer failed (HRESULT {hr:#010x}); the sweep may exceed free dedicated VRAM")))
+            } else {
+                Ok(ComPtr(buf_ptr))
+            }
+        };
+
+        // All pattern buffers stay alive together so the sweep genuinely
+        // covers distinct GPU memory; one staging chunk is reused for
+        // readback. The total is rounded up to whole chunks.
+        let chunk_words = (VRAM_CHUNK_BYTES / 4) as u32;
+        let total_words = total_bytes.div_ceil(4);
+        let chunks = total_words.div_ceil(u64::from(chunk_words)) as usize;
+        let staging_buf = create_buffer(
+            &D3d11BufferDesc {
+                byte_width: chunk_words * 4,
+                usage: D3D11_USAGE_STAGING,
+                bind_flags: 0,
+                cpu_access_flags: D3D11_CPU_ACCESS_READ,
+                misc_flags: 0,
+                structure_byte_stride: 0,
+            },
+            None,
+        )?;
+        let mut buffers: Vec<(ComPtr, ComPtr, ComPtr)> = Vec::with_capacity(chunks);
+        for idx in 0..chunks {
+            let output_buf = create_buffer(
+                &D3d11BufferDesc {
+                    byte_width: chunk_words * 4,
+                    usage: D3D11_USAGE_DEFAULT,
+                    bind_flags: D3D11_BIND_UNORDERED_ACCESS,
+                    cpu_access_flags: 0,
+                    misc_flags: D3D11_RESOURCE_MISC_BUFFER_STRUCTURED,
+                    structure_byte_stride: 4,
+                },
+                None,
+            )?;
+            let offset_words = idx as u64 * u64::from(chunk_words);
+            let params: [u32; 4] = [1, offset_words as u32, 0, 0];
+            let cbuf_init = D3d11SubresourceData { sys_mem: params.as_ptr() as *const c_void, sys_mem_pitch: 0, sys_mem_slice_pitch: 0 };
+            let const_buf = create_buffer(
+                &D3d11BufferDesc {
+                    byte_width: 16,
+                    usage: D3D11_USAGE_IMMUTABLE,
+                    bind_flags: D3D11_BIND_CONSTANT_BUFFER,
+                    cpu_access_flags: 0,
+                    misc_flags: 0,
+                    structure_byte_stride: 0,
+                },
+                Some(&cbuf_init),
+            )?;
+            let uav_desc = D3d11UavBufferDesc { format: 0, view_dimension: D3D11_UAV_DIMENSION_BUFFER, first_element: 0, num_elements: chunk_words, flags: 0 };
+            let mut uav_ptr: *mut c_void = std::ptr::null_mut();
+            let hr = unsafe {
+                let create_uav: extern "system" fn(*mut c_void, *mut c_void, *const D3d11UavBufferDesc, *mut *mut c_void) -> i32 =
+                    std::mem::transmute(device.vtable_fn(8));
+                create_uav(device.as_ptr(), output_buf.as_ptr(), &uav_desc, &mut uav_ptr)
+            };
+            if hr < 0 || uav_ptr.is_null() {
+                return Err(ComputeError::Failed(format!("VRAM sweep CreateUnorderedAccessView failed (HRESULT {hr:#010x})")));
+            }
+            buffers.push((output_buf, ComPtr(uav_ptr), const_buf));
+        }
+
+        unsafe {
+            let cs_set_shader: extern "system" fn(*mut c_void, *mut c_void, *mut c_void, u32) = std::mem::transmute(ctx.vtable_fn(69));
+            cs_set_shader(ctx.as_ptr(), cs.as_ptr(), std::ptr::null_mut(), 0);
+        }
+        let cs_set_cb: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(71)) };
+        let cs_set_uav: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void, *mut *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(68)) };
+        let dispatch_fn: extern "system" fn(*mut c_void, u32, u32, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(41)) };
+        let copy_fn: extern "system" fn(*mut c_void, *mut c_void, *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(47)) };
+        let flush_fn: extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(111)) };
+        let map_fn: extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *mut D3d11MappedSubresource) -> i32 =
+            unsafe { std::mem::transmute(ctx.vtable_fn(14)) };
+        let unmap_fn: extern "system" fn(*mut c_void, *mut c_void, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(15)) };
+
+        let groups_x = chunk_words / 64;
+        let effective_mib = chunks as u64 * VRAM_CHUNK_BYTES / (1024 * 1024);
+        let cancelled = |on_progress: &mut dyn FnMut(u64, u64, &str), sweeps: u64, errors: u64, first: Option<(usize, u32, u32)>| {
+            on_progress(sweeps, errors, intensity_label);
+            ComputeOutcome {
+                verified: sweeps,
+                detail: format!("{sweeps} verified VRAM sweeps on {}; pending sweep was not verified", info.name),
+                mismatch: first,
+                error_count: errors,
+            }
+        };
+        let mut sweeps = 0u64;
+        let mut error_count = 0u64;
+        let mut first_mismatch: Option<(usize, u32, u32)> = None;
+        while !reached_deadline(deadline) && !cancel.load(Ordering::Relaxed) && target_sweeps.is_none_or(|t| sweeps < t) {
+            for (idx, (output_buf, uav, const_buf)) in buffers.iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
+                    return Ok(cancelled(on_progress, sweeps, error_count, first_mismatch));
+                }
+                let cb_arr = [const_buf.as_ptr()];
+                cs_set_cb(ctx.as_ptr(), 0, 1, cb_arr.as_ptr());
+                let uav_arr = [uav.as_ptr()];
+                cs_set_uav(ctx.as_ptr(), 0, 1, uav_arr.as_ptr(), std::ptr::null_mut());
+                dispatch_fn(ctx.as_ptr(), groups_x, 1, 1);
+                copy_fn(ctx.as_ptr(), staging_buf.as_ptr(), output_buf.as_ptr());
+                flush_fn(ctx.as_ptr());
+                let mut mapped = D3d11MappedSubresource { data: std::ptr::null_mut(), row_pitch: 0, depth_pitch: 0 };
+                let dispatch_started = Instant::now();
+                let mut spins = 0u32;
+                loop {
+                    let hr = map_fn(ctx.as_ptr(), staging_buf.as_ptr(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mut mapped);
+                    if hr >= 0 {
+                        break;
+                    }
+                    if hr != DXGI_ERROR_WAS_STILL_DRAWING {
+                        return Err(ComputeError::Failed(format!("GPU readback failed (HRESULT {hr:#010x}) after {sweeps} verified VRAM sweeps")));
+                    }
+                    if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
+                        return Ok(cancelled(on_progress, sweeps, error_count, first_mismatch));
+                    }
+                    if dispatch_started.elapsed() >= READBACK_TIMEOUT {
+                        return Err(ComputeError::Failed(format!("GPU readback timed out after {sweeps} verified VRAM sweeps")));
+                    }
+                    if spins < 2_000 {
+                        std::hint::spin_loop();
+                        spins += 1;
+                    } else {
+                        std::thread::sleep(Duration::from_micros(200));
+                    }
+                }
+                let base = idx as u64 * u64::from(chunk_words);
+                let mut mismatch = None;
+                if !mapped.data.is_null() {
+                    let actual = unsafe { std::slice::from_raw_parts(mapped.data as *const u32, chunk_words as usize) };
+                    for (local, &got) in actual.iter().enumerate() {
+                        let want = vram_expected(base + local as u64);
+                        if got != want {
+                            mismatch = Some(((base + local as u64) as usize, want, got));
+                            break;
+                        }
+                    }
+                } else {
+                    unmap_fn(ctx.as_ptr(), staging_buf.as_ptr(), 0);
+                    return Err(ComputeError::Failed("GPU readback returned a null staging pointer".into()));
+                }
+                unmap_fn(ctx.as_ptr(), staging_buf.as_ptr(), 0);
+                if let Some(found) = mismatch {
+                    error_count += 1;
+                    if first_mismatch.is_none() {
+                        first_mismatch = Some(found);
+                    }
+                    if stop_on_error {
+                        on_progress(sweeps, error_count, intensity_label);
+                        return Ok(ComputeOutcome {
+                            verified: sweeps,
+                            detail: format!("GPU result mismatch at word {} after {sweeps} verified VRAM sweeps", found.0),
+                            mismatch: Some(found),
+                            error_count,
+                        });
+                    }
+                }
+            }
+            sweeps += 1;
+            on_progress(sweeps, error_count, intensity_label);
+        }
+        on_progress(sweeps, error_count, intensity_label);
+        Ok(ComputeOutcome {
+            verified: sweeps,
+            detail: if error_count > 0 {
+                format!("{sweeps} verified VRAM sweeps over {effective_mib} MiB on {} ({}); {error_count} mismatch(es) detected", info.name, info.backend)
+            } else {
+                format!("{sweeps} verified VRAM sweeps over {effective_mib} MiB on {} ({}); no mismatches detected", info.name, info.backend)
+            },
+            mismatch: first_mismatch,
+            error_count,
+        })
+    }
 }
 
 // ============================================================================
@@ -1037,6 +1286,216 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
             })
         })
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_vram_sweep(
+        adapter: Option<&AdapterHandle>,
+        total_bytes: u64,
+        intensity_label: &'static str,
+        target_sweeps: Option<u64>,
+        stop_on_error: bool,
+        cancel: &AtomicBool,
+        deadline: Option<Instant>,
+        on_progress: &mut dyn FnMut(u64, u64, &str),
+    ) -> Result<ComputeOutcome, ComputeError> {
+        let adapter = adapter.ok_or_else(|| ComputeError::Unavailable("No GPU adapter was selected or discovered".into()))?.0.clone();
+        let info = adapter.get_info();
+        if info.device_type == wgpu::DeviceType::Cpu {
+            return Err(ComputeError::Unavailable("Only a software adapter was selected; VRAM sweep unavailable".into()));
+        }
+        if total_bytes == 0 {
+            return Err(ComputeError::Failed("VRAM sweep size is zero".into()));
+        }
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
+            .map_err(|e| ComputeError::Unavailable(format!("GPU device request failed: {e}")))?;
+        let errors = Arc::new(Mutex::new(None::<String>));
+        let error_out = errors.clone();
+        device.on_uncaptured_error(Box::new(move |e| {
+            if let Ok(mut value) = error_out.lock() {
+                *value = Some(e.to_string());
+            }
+        }));
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+
+        // Chunk size must fit the storage-binding limit; all chunk buffers
+        // stay allocated together so the sweep covers distinct GPU memory.
+        let limits = adapter.limits();
+        let binding_cap = u64::from(limits.max_storage_buffer_binding_size);
+        let chunk_bytes = VRAM_CHUNK_BYTES.min(binding_cap.max(4 * 1024 * 1024)).max(4 * 1024 * 1024);
+        let chunk_words = (chunk_bytes / 4) as u32;
+        let chunks = total_bytes.div_ceil(chunk_bytes) as usize;
+        let effective_mib = chunks as u64 * chunk_bytes / (1024 * 1024);
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("VRAM sweep"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+struct Params { steps: u32, word_offset: u32, pad0: u32, pad1: u32 }
+@group(0) @binding(0) var<storage, read_write> output: array<u32>;
+@group(0) @binding(1) var<uniform> params: Params;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    var x = params.word_offset + id.x;
+    for (var i = 0u; i < params.steps; i = i + 1u) { x = x * 1664525u + 1013904223u; }
+    output[id.x] = x;
+}
+"#
+                .into(),
+            ),
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("VRAM sweep"),
+            layout: None,
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sweep params"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut buffers: Vec<(wgpu::Buffer, wgpu::BindGroup)> = Vec::with_capacity(chunks);
+        for _ in 0..chunks {
+            let output = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("VRAM sweep chunk"),
+                size: chunk_bytes,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            });
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: output.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: uniform.as_entire_binding() },
+                ],
+            });
+            buffers.push((output, bind));
+        }
+        let staging = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sweep readback"),
+            size: chunk_bytes,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        if let Some(e) = pollster::block_on(device.pop_error_scope()) {
+            return Err(ComputeError::Failed(format!("GPU setup failed: {e}")));
+        }
+
+        let take_error = |errors: &Arc<Mutex<Option<String>>>| -> Result<(), ComputeError> {
+            match errors.lock() {
+                Ok(mut slot) => match slot.take() {
+                    Some(e) => Err(ComputeError::Failed(format!("GPU error: {e}"))),
+                    None => Ok(()),
+                },
+                Err(_) => Err(ComputeError::Failed("GPU error state unavailable".into())),
+            }
+        };
+        let mut sweeps = 0u64;
+        let mut error_count = 0u64;
+        let mut first_mismatch: Option<(usize, u32, u32)> = None;
+        'sweeps: while !reached_deadline(deadline) && !cancel.load(Ordering::Relaxed) && target_sweeps.is_none_or(|t| sweeps < t) {
+            for (idx, (output, bind)) in buffers.iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
+                    break 'sweeps;
+                }
+                let offset_words = idx as u64 * u64::from(chunk_words);
+                let params: [u32; 4] = [1, offset_words as u32, 0, 0];
+                let mut param_bytes = [0u8; 16];
+                for (i, value) in params.iter().enumerate() {
+                    param_bytes[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+                }
+                queue.write_buffer(&uniform, 0, &param_bytes);
+                let mut encoder = device.create_command_encoder(&Default::default());
+                {
+                    let mut pass = encoder.begin_compute_pass(&Default::default());
+                    pass.set_pipeline(&pipeline);
+                    pass.set_bind_group(0, bind, &[]);
+                    pass.dispatch_workgroups(chunk_words / 64, 1, 1);
+                }
+                encoder.copy_buffer_to_buffer(output, 0, &staging, 0, chunk_bytes);
+                queue.submit(Some(encoder.finish()));
+                let slice = staging.slice(..);
+                let (tx, rx) = std::sync::mpsc::channel();
+                slice.map_async(wgpu::MapMode::Read, move |r| {
+                    let _ = tx.send(r);
+                });
+                let dispatch_started = Instant::now();
+                let mut spins = 0u32;
+                loop {
+                    device.poll(wgpu::Maintain::Poll);
+                    match rx.try_recv() {
+                        Ok(result) => {
+                            result.map_err(|e| ComputeError::Failed(format!("GPU readback failed: {e}")))?;
+                            break;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            return Err(ComputeError::Failed("GPU readback callback disconnected".into()));
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                    }
+                    take_error(&errors)?;
+                    if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
+                        break 'sweeps;
+                    }
+                    if dispatch_started.elapsed() >= READBACK_TIMEOUT {
+                        return Err(ComputeError::Failed(format!("GPU readback timed out after {sweeps} verified VRAM sweeps")));
+                    }
+                    if spins < 500 {
+                        spins += 1;
+                    } else {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                }
+                let mut mismatch = None;
+                {
+                    let data = slice.get_mapped_range();
+                    let (words, _) = data.as_chunks::<4>();
+                    for (local, word) in words.iter().enumerate() {
+                        let want = vram_expected(offset_words + local as u64);
+                        let got = u32::from_le_bytes(*word);
+                        if got != want {
+                            mismatch = Some(((offset_words + local as u64) as usize, want, got));
+                            break;
+                        }
+                    }
+                }
+                staging.unmap();
+                take_error(&errors)?;
+                if let Some(found) = mismatch {
+                    error_count += 1;
+                    if first_mismatch.is_none() {
+                        first_mismatch = Some(found);
+                    }
+                    if stop_on_error {
+                        on_progress(sweeps, error_count, intensity_label);
+                        return Ok(ComputeOutcome {
+                            verified: sweeps,
+                            detail: format!("GPU result mismatch at word {} after {sweeps} verified VRAM sweeps", found.0),
+                            mismatch: Some(found),
+                            error_count,
+                        });
+                    }
+                }
+            }
+            sweeps += 1;
+            on_progress(sweeps, error_count, intensity_label);
+        }
+        on_progress(sweeps, error_count, intensity_label);
+        Ok(ComputeOutcome {
+            verified: sweeps,
+            detail: if error_count > 0 {
+                format!("{sweeps} verified VRAM sweeps over {effective_mib} MiB on {}; {error_count} mismatch(es) detected", info.name)
+            } else {
+                format!("{sweeps} verified VRAM sweeps over {effective_mib} MiB on {}; no mismatches detected", info.name)
+            },
+            mismatch: first_mismatch,
+            error_count,
+        })
+    }
 }
 
 pub use platform::AdapterHandle;
@@ -1058,6 +1517,24 @@ pub(crate) fn run_compute_stress(
     on_progress: &mut dyn FnMut(u64, u64, &str),
 ) -> Result<ComputeOutcome, ComputeError> {
     platform::run_compute_stress(adapter, words, steps, intensity_label, target_dispatches, stop_on_error, cancel, deadline, on_progress)
+}
+
+/// Sweeps `total_bytes` of GPU memory: chunk buffers summing to at least that
+/// many bytes stay allocated simultaneously, and every sweep rewrites the
+/// deterministic index pattern into each chunk and reads it back for exact
+/// comparison. `verified` counts completed sweeps.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_vram_sweep(
+    adapter: Option<&AdapterHandle>,
+    total_bytes: u64,
+    intensity_label: &'static str,
+    target_sweeps: Option<u64>,
+    stop_on_error: bool,
+    cancel: &AtomicBool,
+    deadline: Option<Instant>,
+    on_progress: &mut dyn FnMut(u64, u64, &str),
+) -> Result<ComputeOutcome, ComputeError> {
+    platform::run_vram_sweep(adapter, total_bytes, intensity_label, target_sweeps, stop_on_error, cancel, deadline, on_progress)
 }
 
 #[cfg(test)]
@@ -1095,6 +1572,37 @@ mod tests {
                 assert!(!reason.is_empty());
             }
             Err(ComputeError::Failed(reason)) => panic!("VRAM-sized dispatch failed: {reason}"),
+        }
+    }
+
+    #[test]
+    fn hardware_adapter_sweeps_multiple_vram_chunks() {
+        // 256 MiB held as simultaneous chunks (the sweep shape), one pass.
+        let Some(adapter) = discover_adapters().into_iter().find(|a| !a.software) else {
+            return; // CI runners without a GPU: nothing to verify.
+        };
+        let mut progress = |_units: u64, _errors: u64, _phase: &str| {};
+        let outcome = run_vram_sweep(
+            Some(&adapter.handle),
+            256 * 1024 * 1024,
+            "VRAM sweep",
+            Some(1),
+            true,
+            &AtomicBool::new(false),
+            Some(Instant::now() + Duration::from_secs(60)),
+            &mut progress,
+        );
+        match outcome {
+            Ok(outcome) => {
+                assert_eq!(outcome.verified, 1, "{}", outcome.detail);
+                assert_eq!(outcome.error_count, 0, "{}", outcome.detail);
+                assert!(outcome.mismatch.is_none(), "{}", outcome.detail);
+                assert!(outcome.detail.contains("256 MiB"), "{}", outcome.detail);
+            }
+            Err(ComputeError::Unavailable(reason)) => {
+                assert!(!reason.is_empty());
+            }
+            Err(ComputeError::Failed(reason)) => panic!("VRAM sweep failed: {reason}"),
         }
     }
 }

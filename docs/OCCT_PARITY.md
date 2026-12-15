@@ -20,7 +20,7 @@
 | CPU:OCCT（可變工作量、資料集大小、執行緒揀選） | CPU 測試：Blend / Integer verify / FloatFMA / VectorFMA，`DatasetSize`（Small/Medium/Large），workers 可揀 1 / 半數 / 全部邏輯核心或滑桿 | ✓ |
 | CPU:Linpack（高熱量最大功耗、指令集揀選） | Linpack workload：FP64 矩陣乘法 + 每個輸出元素嘅 golden checksum 驗證；VectorFMA 喺支援 AVX2/FMA 嘅 CPU 用 AVX2 kernel（runtime 偵測），否則用同等 scalar 數學 | ✓ / ◐（Rust stable 未有 AVX-512 intrinsic，未有原生 AVX-512 kernel） |
 | GPU:3D（渲染壓力 + 錯誤偵測） | GPU verified compute：每 dispatch 逐字讀回驗證（比幀像素抽檢更嚴）；冇另外複製一套渲染路徑 | ◐ |
-| GPU:Memtest / VRAM 測試 | VRAM 檢查：喺 16–128 MiB GPU allocation 寫 pattern 再逐字讀回，出錯報 word index/expected/actual；會先檢查 output+staging 是否 fit dedicated VRAM | ✓（新加入；RTX 2080 Ti 實測 16 MiB 通過） |
+| GPU:Memtest / VRAM 測試 | VRAM sweep：pattern buffers 同時持有（64 MiB chunks），總量可手動揀 16 MiB–16 GiB，或開「Full VRAM sweep」用專用 VRAM 減 staging/預留後嘅大部份容量；每 sweep 逐塊寫 pattern 再逐字讀回，出錯報 global word index/expected/actual；會先檢查總量+staging 是否 fit dedicated VRAM | ✓（RTX 2080 Ti 22,528 MiB 實測：手動 512 MiB 0.46s 通過、全掃 21,120 MiB 6.9s 通過，0 mismatch；非 Windows 全掃視乎 adapter 有冇報 dedicated VRAM） |
 | RAM / Memory 測試 | Memory patterns ×4（Alternating、Checkerboard、WalkingZero、PseudoRandom），按可用 RAM 安全百分比定大小，Timed/Continuous/Passes 三種模式 | ✓ |
 | Power Supply（CPU+GPU 同時最大功耗） | Power 檢查：CPU（可用 Linpack）+ GPU 同時跑，結果 merge，GPU 冇 adapter 就明確回 Unavailable | ✓（新加入；RTX 2080 Ti 實測 0 錯誤） |
 | Combined CPU+RAM | Combined（CPU + Memory 同時行） | ✓ |
@@ -38,7 +38,7 @@
 ## 點用新功能
 
 - **Stress Lab**（`Page::Tests`）：模式列有 CPU、GPU、Memory、File I/O、CPU + RAM、VRAM、Power。
-  - VRAM：揀 GPU adapter，拉「VRAM MiB」滑桿（16–128）。
+  - VRAM：揀 GPU adapter，拉「VRAM MiB」滑桿（16–16384，對數刻度），或開「Full VRAM sweep」。
   - Power：CPU workload（建議 Linpack）+ GPU load 同時跑。
   - CPU 測試下面有「Data set」揀 Small/Medium/Large（影響 Blend 緩衝同 Linpack 矩陣大小）。
   - 面板底部有「Stop on first error」開關同「Delayed start」秒數。
@@ -51,7 +51,7 @@
 
 ## 已知邊界
 
-- VRAM 上限 128 MiB（output + staging buffer 要一齊 fit；D3D11/wgpu buffer-based 實作決定）。
+- VRAM 上限 16 GiB（手動）／專用 VRAM 減預留後嘅「Full VRAM sweep」；pattern buffers 全部同時持有，另加一個 64 MiB staging chunk，所以總需求係掃描量加 staging。
 - Power 用 in-process GPU 路徑（唔經隔離 worker process）；GPU/VRAM 本身經 worker process 跑，driver 崩潰唔會拖死主程式。
 - AVX-512：未有原生 kernel；CPU 支援 AVX2/FMA 時 VectorFMA/Linpack 已經係向量化高功耗路徑。
 - 安全限制保持不變：記憶體測試最多用可用 RAM 75%、檔案測試有寫入上限、全部測試可隨時 Esc 停止。

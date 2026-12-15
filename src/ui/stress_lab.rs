@@ -209,13 +209,24 @@ impl App {
                         self.gpu_adapter_picker(ui, s);
                         ui.add_space(6.0);
                         self.mib = self.mib.clamp(16, MAX_VRAM_MIB);
-                        ui.add(egui::Slider::new(&mut self.mib, 16..=MAX_VRAM_MIB).text("VRAM MiB"));
+                        ui.add_enabled_ui(!self.vram_full, |ui| {
+                            ui.add(egui::Slider::new(&mut self.mib, 16..=MAX_VRAM_MIB).logarithmic(true).text("VRAM MiB"));
+                        });
+                        toggle(
+                            ui,
+                            &mut self.vram_full,
+                            self.locale.text(
+                                "Full VRAM sweep (most of dedicated VRAM)",
+                                "全 VRAM 掃描（佔大部份專用 VRAM）",
+                                "全 VRAM 扫描（占大部分专用 VRAM）",
+                            ),
+                        );
                         label_dim(
                             ui,
                             self.locale.text(
-                                "Writes and verifies a pattern over this much GPU memory.",
-                                "喺呢個容量嘅 GPU 記憶體寫入圖樣再驗證。",
-                                "在此容量的 GPU 内存写入图样再验证。",
+                                "Writes and verifies a pattern over this much GPU memory, chunk by chunk, every word read back.",
+                                "喺呢個容量嘅 GPU 記憶體逐塊寫入圖樣再逐字驗證。",
+                                "在此容量的 GPU 内存逐块写入图样再逐字验证。",
                             ),
                             10.5,
                             MUTED,
@@ -482,6 +493,7 @@ impl App {
             cpu_workload: self.cpu_workload,
             dataset: self.dataset,
             stop_on_error: self.stop_on_error,
+            vram_full: self.vram_full,
             delay_start_secs: self.delay_start_secs,
             mib: self.mib,
             directory: PathBuf::from(&self.directory),
