@@ -21,7 +21,7 @@
 | CPU:Linpack（高熱量最大功耗、指令集揀選） | Linpack workload：FP64 矩陣乘法 + 每個輸出元素嘅 golden checksum 驗證；VectorFMA 喺支援 AVX-512 嘅 CPU 用 AVX-512 kernel（8×f64，runtime 偵測，Rust 1.89 stable intrinsics），其次 AVX2，否則 scalar | ✓ / ◐（矩陣尺寸 64/128/256，唔係 OCCT 嗰種 2–4 GB Intel Linpack 設定） |
 | GPU:3D（渲染壓力 + 錯誤偵測） | GPU verified compute：每 dispatch 逐字讀回驗證，另有 Adaptive 動態負載模式（dispatch 大細週期變化＋transient spike，全部讀回驗證）；冇 Unreal 渲染路徑，唔係遊戲畫面 artefact 測試 | ◐ |
 | GPU:Memtest / VRAM 測試 | VRAM sweep：pattern buffers 同時持有（64 MiB chunks），總量可手動揀 16 MiB–16 GiB，或開「Full VRAM sweep」用專用 VRAM 減 staging/預留後嘅大部份容量；每 sweep 逐塊寫 pattern 再逐字讀回，出錯報 global word index/expected/actual；會先檢查總量+staging 是否 fit dedicated VRAM | ✓（RTX 2080 Ti 22,528 MiB 實測：手動 512 MiB 0.46s 通過、全掃 21,120 MiB 6.9s 通過，0 mismatch；非 Windows 全掃視乎 adapter 有冇報 dedicated VRAM） |
-| RAM / Memory 測試 | Memory patterns ×7（Alternating、Checkerboard、WalkingZero、WalkingOne、Solid 00/FF blocks、AddressWords、PseudoRandom），可揀「Custom pattern sequence」自訂組合順序做 preset（存入 settings `memory_preset`，匯出報告亦包含序列）；按可用 RAM 安全百分比定大小，Timed/Continuous/Passes 三種模式 | ✓ |
+| RAM / Memory 測試 | Memory patterns ×16（Alternating、Checkerboard、WalkingZero、WalkingOne、Solid 00/FF、AddressWords、PseudoRandom、MarchingOnes、MarchingZeros、AlternatingBytes、RampBytes、DescendingRamp、AddressInverse、StrideWords、HashedWords、WalkingZero16），每款 fill/mismatch/byte 三路有自動一致性測試；可揀「Custom pattern sequence」自訂組合順序做 preset（存入 settings `memory_preset`，匯出報告亦包含序列）；按可用 RAM 安全百分比定大小，Timed/Continuous/Passes 三種模式 | ✓（16 blocks；OCCT 原生有 16 個模組化 blocks 嘅概念，我哋係 16 款原創演算法） |
 | Power Supply（CPU+GPU 同時最大功耗） | Power 檢查：CPU（可用 Linpack）+ GPU 同時跑，結果 merge，GPU 冇 adapter 就明確回 Unavailable | ✓（新加入；RTX 2080 Ti 實測 0 錯誤） |
 | Combined（固定組合 + 任意組合） | Combined = CPU + RAM；Power = CPU + GPU；另外有 `Kind::Custom`「Combined+」：CPU／RAM／GPU／VRAM 任選至少兩項同時並行跑，各自保留安全上限同驗證，結果合併 | ✓（RTX 2080 Ti + Ryzen 實測 CPU+RAM+GPU 三系統 2s：587,885 rounds + 240 passes + 26,756 dispatches，0 錯誤） |
 | 即時監察圖（溫度/電壓/風扇/功耗/時脈、min/max/avg） | Overview / Thermals / History：per-core 溫度時脈、GPU 功耗電壓限制、session 統計；電壓視乎 provider（PawnIO/NVML/NVAPI/ADL/PDH）有冇提供 | ✓ |
@@ -32,7 +32,7 @@
 | 延遲/頻寬 + CPU Benchmark | `monitor-hub --latency-bench`（別名 `--memory-bench`）：32 KiB–64 MiB pointer-chase latency 同循序頻寬；`--cpu-bench`：IntegerVerify/FloatFMA/Linpack 各 2 秒 deterministic rounds/s（--json 可機讀） | ✓（CLI；GUI 面板內的 rounds/s 同既有） |
 | 報告匯出（PNG/HTML/TXT/JSON/CSV）同 Certificate | Text/JSON 報告、文字 certificate、HTML certificate（路徑 .html 副檔名，含 verdict 色帶）、CSV telemetry recorder + history CSV；Thermals 頁可匯出已選感測器嘅 PNG 線圖（1200×675，PNG encoder 內置、無新 dependency；圖內不渲染文字，座標軸有刻度線） | ◐ |
 | Throttling 偵測 | GPU 頁顯示 NVML throttle reasons；溫度／功耗限制一併顯示 | ✓（視乎 provider） |
-| 多 GPU 同時測試 | GPU／VRAM／Power 揀「All GPUs simultaneously」：每部 hardware adapter 一條thread 平行跑同一 verified dispatch／VRAM sweep，結果合併（units 加總、第一個 mismatch 保留）；software adapter 唔計。得一部 hardware GPU 時自動行單 adapter 路徑。GPU/VRAM 多 adapter 模式用 in-process（唔經隔離 worker），單 adapter 先經 worker process | ✓ |
+| 多 GPU 同時測試 | GPU／VRAM／Power 揀「All GPUs simultaneously」：每部 hardware adapter 一條 thread 平行跑同一 verified dispatch／VRAM sweep，結果合併（units 加總、第一個 mismatch 保留）；software adapter 唔計。得一部 hardware GPU 時自動行單 adapter 路徑（本機 RTX 2080 Ti + Microsoft Basic Render 實測：hardware=1，flag 行單卡路徑完成 34,988 dispatches；雙卡真並行未有雙卡機可驗） | ✓ / ◐（雙卡硬件驗證待有雙卡機） |
 | System Tuning（超頻/電壓調整） | Monitor Hub 係 read-only 監察設計，唔寫 voltage/clock（見 COMPATIBILITY）；時脈、功耗上限、throttling 原因照常顯示。刻意唔做超頻寫入 | ✗（By design） |
 | 感測器引擎（HWiNFO shared 等） | PawnIO CPU/Super-I/O、NVML、NVAPI、AMD ADL2、PDH、DXGI、sysinfo、hwmon（Linux）、SMC（macOS），另有 HWiNFO gadget / LibreHardwareMonitor feed 開關 | ✓ |
 
@@ -54,5 +54,5 @@
 
 - VRAM 上限 16 GiB（手動）／專用 VRAM 減預留後嘅「Full VRAM sweep」；pattern buffers 全部同時持有，另加一個 64 MiB staging chunk，所以總需求係掃描量加 staging。
 - Power 用 in-process GPU 路徑（唔經隔離 worker process）；GPU/VRAM 本身經 worker process 跑，driver 崩潰唔會拖死主程式。
-- AVX-512：Rust 1.89 stable intrinsics 已實作 VectorFMA AVX-512 路徑（runtime 偵測、scalar/AVX2 fallback 結果一致）；本機 Zen 2 無 AVX-512，執行路徑只做到編譯驗證，未能喺本機量度。
+- AVX-512：Rust 1.89 stable intrinsics 已實作 VectorFMA AVX-512 路徑（runtime 偵測、scalar/AVX2 fallback 結果一致，有 `vector_fma_matches_scalar_body_on_this_cpu` 測試喺有 AVX-512 嘅機自動行該路徑驗證）；本機 Zen 2 探測 `avx512f=false`，執行路徑只做到編譯驗證，未能喺本機量度。
 - 安全限制保持不變：記憶體測試最多用可用 RAM 75%、檔案測試有寫入上限、全部測試可隨時 Esc 停止。

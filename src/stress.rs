@@ -197,10 +197,44 @@ pub enum MemPattern {
     AddressWords,
     /// Deterministic per-byte hash. Exercises address decoding and data lines.
     PseudoRandom,
+    /// Cumulative ones march across each byte (01, 03, 07, ... FF).
+    MarchingOnes,
+    /// Cumulative zeros march across each byte (80, C0, E0, ... FF).
+    MarchingZeros,
+    /// 0x55 / 0xAA alternating per byte position.
+    AlternatingBytes,
+    /// Incrementing byte ramp offset per 1 MiB block.
+    RampBytes,
+    /// Decrementing byte ramp (complement direction of RampBytes).
+    DescendingRamp,
+    /// Each 64-bit word holds the inverse of its own word index.
+    AddressInverse,
+    /// Each 64-bit word holds twice its index plus one (odd stride).
+    StrideWords,
+    /// Splitmix hash of a permuted word index (distinct stream from PseudoRandom).
+    HashedWords,
+    /// A single zero bit walks across each 16-bit word.
+    WalkingZero16,
 }
 impl MemPattern {
-    pub const ALL: [Self; 7] =
-        [Self::Alternating, Self::Checkerboard, Self::WalkingZero, Self::WalkingOne, Self::SolidBlocks, Self::AddressWords, Self::PseudoRandom];
+    pub const ALL: [Self; 16] = [
+        Self::Alternating,
+        Self::Checkerboard,
+        Self::WalkingZero,
+        Self::WalkingOne,
+        Self::SolidBlocks,
+        Self::AddressWords,
+        Self::PseudoRandom,
+        Self::MarchingOnes,
+        Self::MarchingZeros,
+        Self::AlternatingBytes,
+        Self::RampBytes,
+        Self::DescendingRamp,
+        Self::AddressInverse,
+        Self::StrideWords,
+        Self::HashedWords,
+        Self::WalkingZero16,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Self::Alternating => "Alternating 55/AA",
@@ -210,6 +244,15 @@ impl MemPattern {
             Self::SolidBlocks => "Solid 00/FF blocks",
             Self::AddressWords => "Address words",
             Self::PseudoRandom => "Pseudo-random bytes",
+            Self::MarchingOnes => "Marching ones",
+            Self::MarchingZeros => "Marching zeros",
+            Self::AlternatingBytes => "Alternating bytes",
+            Self::RampBytes => "Ramp bytes",
+            Self::DescendingRamp => "Descending ramp",
+            Self::AddressInverse => "Address inverse",
+            Self::StrideWords => "Stride words",
+            Self::HashedWords => "Hashed words",
+            Self::WalkingZero16 => "Walking zero 16-bit",
         }
     }
     /// Lookup by variant name (used for the persisted memory preset).
@@ -231,11 +274,22 @@ impl MemPattern {
         match self {
             Self::Alternating => dst.fill(if block_index.is_multiple_of(2) { 0x55 } else { 0xAA }),
             Self::Checkerboard => dst.fill(if block_index.is_multiple_of(2) { 0x0F } else { 0xF0 }),
-            Self::WalkingZero => {
+            Self::WalkingZero | Self::WalkingOne | Self::MarchingOnes | Self::MarchingZeros | Self::AlternatingBytes => {
+                const WALK_ONE: [u8; 8] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80];
+                const MARCH_ONE: [u8; 8] = [0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF];
+                const MARCH_ZERO: [u8; 8] = [0x80, 0xC0, 0xE0, 0xF0, 0xF8, 0xFC, 0xFE, 0xFF];
+                const ALT_BYTES: [u8; 8] = [0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA];
+                let table: &[u8; 8] = match self {
+                    Self::WalkingZero => &WALK,
+                    Self::WalkingOne => &WALK_ONE,
+                    Self::MarchingOnes => &MARCH_ONE,
+                    Self::MarchingZeros => &MARCH_ZERO,
+                    _ => &ALT_BYTES,
+                };
                 // Block bases are 1 MiB multiples (phase-aligned to the
                 // 8-byte cycle): seed one cycle, then double with memmove.
                 if dst.len() >= 8 {
-                    dst[..8].copy_from_slice(&WALK);
+                    dst[..8].copy_from_slice(table);
                     let mut filled = 8;
                     while filled < dst.len() {
                         let n = filled.min(dst.len() - filled);
@@ -244,36 +298,50 @@ impl MemPattern {
                     }
                 } else {
                     for (j, byte) in dst.iter_mut().enumerate() {
-                        *byte = WALK[j % 8];
-                    }
-                }
-            }
-            Self::WalkingOne => {
-                const WALK_ONE: [u8; 8] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80];
-                if dst.len() >= 8 {
-                    dst[..8].copy_from_slice(&WALK_ONE);
-                    let mut filled = 8;
-                    while filled < dst.len() {
-                        let n = filled.min(dst.len() - filled);
-                        dst.copy_within(0..n, filled);
-                        filled += n;
-                    }
-                } else {
-                    for (j, byte) in dst.iter_mut().enumerate() {
-                        *byte = WALK_ONE[j % 8];
+                        *byte = table[j % 8];
                     }
                 }
             }
             Self::SolidBlocks => dst.fill(if block_index.is_multiple_of(2) { 0x00 } else { 0xFF }),
-            Self::AddressWords => {
+            Self::AddressWords | Self::AddressInverse | Self::StrideWords | Self::HashedWords => {
                 let first_word = (block_index * 1024 * 1024 / 8) as u64;
+                let word_at = |wi: u64| match self {
+                    Self::AddressInverse => !wi,
+                    Self::StrideWords => wi.wrapping_mul(2).wrapping_add(1),
+                    Self::HashedWords => Self::pseudo_word(wi.wrapping_add(0xA076_1D64_78BD_642F)),
+                    _ => wi,
+                };
                 let (word_chunks, tail) = dst.as_chunks_mut::<8>();
                 for (wi, chunk) in word_chunks.iter_mut().enumerate() {
-                    chunk.copy_from_slice(&(first_word + wi as u64).to_le_bytes());
+                    chunk.copy_from_slice(&word_at(first_word + wi as u64).to_le_bytes());
                 }
                 let tail_base = block_index * 1024 * 1024 + word_chunks.len() * 8;
                 for (j, byte) in tail.iter_mut().enumerate() {
                     *byte = self.byte(tail_base + j);
+                }
+            }
+            Self::RampBytes | Self::DescendingRamp => {
+                let base = block_index * 1024 * 1024;
+                for (j, byte) in dst.iter_mut().enumerate() {
+                    *byte = self.byte(base + j);
+                }
+            }
+            Self::WalkingZero16 => {
+                let base = block_index * 1024 * 1024;
+                if dst.len() >= 32 {
+                    for (j, byte) in dst.iter_mut().enumerate().take(32) {
+                        *byte = self.byte(base + j);
+                    }
+                    let mut filled = 32;
+                    while filled < dst.len() {
+                        let n = filled.min(dst.len() - filled);
+                        dst.copy_within(0..n, filled);
+                        filled += n;
+                    }
+                } else {
+                    for (j, byte) in dst.iter_mut().enumerate() {
+                        *byte = self.byte(base + j);
+                    }
                 }
             }
             Self::PseudoRandom => {
@@ -305,6 +373,9 @@ impl MemPattern {
     pub(crate) fn mismatch_block(self, block_index: usize, src: &[u8]) -> Option<(usize, u8, u8)> {
         const WALK: [u8; 8] = [0xFE, 0xFD, 0xFB, 0xF7, 0xEF, 0xDF, 0xBF, 0x7F];
         const WALK_ONE: [u8; 8] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80];
+        const MARCH_ONE: [u8; 8] = [0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF];
+        const MARCH_ZERO: [u8; 8] = [0x80, 0xC0, 0xE0, 0xF0, 0xF8, 0xFC, 0xFE, 0xFF];
+        const ALT_BYTES: [u8; 8] = [0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA];
         let base = block_index * 1024 * 1024;
         let byte_at = |offset: usize| -> Option<(u8, u8)> {
             let expected = self.byte(base + offset);
@@ -318,12 +389,26 @@ impl MemPattern {
             Self::Alternating | Self::Checkerboard | Self::SolidBlocks => Some(u64::from_le_bytes([self.byte(base); 8])),
             Self::WalkingZero => Some(u64::from_le_bytes(WALK)),
             Self::WalkingOne => Some(u64::from_le_bytes(WALK_ONE)),
-            Self::AddressWords | Self::PseudoRandom => None,
+            Self::MarchingOnes => Some(u64::from_le_bytes(MARCH_ONE)),
+            Self::MarchingZeros => Some(u64::from_le_bytes(MARCH_ZERO)),
+            Self::AlternatingBytes => Some(u64::from_le_bytes(ALT_BYTES)),
+            Self::AddressWords
+            | Self::AddressInverse
+            | Self::StrideWords
+            | Self::HashedWords
+            | Self::RampBytes
+            | Self::DescendingRamp
+            | Self::WalkingZero16
+            | Self::PseudoRandom => None,
         };
         let first_word = (base / 8) as u64;
         let expected_word = |wi: usize| -> u64 {
             match self {
                 Self::AddressWords => first_word + wi as u64,
+                Self::AddressInverse => !(first_word + wi as u64),
+                Self::StrideWords => (first_word + wi as u64).wrapping_mul(2).wrapping_add(1),
+                Self::HashedWords => Self::pseudo_word((first_word + wi as u64).wrapping_add(0xA076_1D64_78BD_642F)),
+                Self::RampBytes | Self::DescendingRamp | Self::WalkingZero16 => u64::from_le_bytes(std::array::from_fn(|j| self.byte(base + wi * 8 + j))),
                 _ => match fixed_word {
                     Some(word) => word,
                     None => Self::pseudo_word(first_word + wi as u64),
@@ -395,6 +480,28 @@ impl MemPattern {
             Self::AddressWords => (((index / 8) >> ((index % 8) * 8)) & 0xff) as u8,
             // One splitmix64 word per 8 bytes (little-endian); the block
             // fast paths below generate a whole word per step.
+            Self::MarchingOnes => [0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF][index % 8],
+            Self::MarchingZeros => [0x80, 0xC0, 0xE0, 0xF0, 0xF8, 0xFC, 0xFE, 0xFF][index % 8],
+            Self::AlternatingBytes => {
+                if index.is_multiple_of(2) {
+                    0x55
+                } else {
+                    0xAA
+                }
+            }
+            Self::RampBytes => (index + (index / (1024 * 1024)) * 16) as u8,
+            Self::DescendingRamp => 255 - (index + (index / (1024 * 1024)) * 16) as u8,
+            Self::AddressInverse => ((!(index / 8) as u64) >> ((index % 8) * 8)) as u8,
+            Self::StrideWords => ((((index / 8) as u64).wrapping_mul(2).wrapping_add(1)) >> ((index % 8) * 8)) as u8,
+            Self::HashedWords => (Self::pseudo_word(((index / 8) as u64).wrapping_add(0xA076_1D64_78BD_642F)) >> ((index % 8) * 8)) as u8,
+            Self::WalkingZero16 => {
+                let v = !(1u16 << ((index / 2) % 16));
+                if index.is_multiple_of(2) {
+                    (v & 0xff) as u8
+                } else {
+                    (v >> 8) as u8
+                }
+            }
             Self::PseudoRandom => (Self::pseudo_word((index / 8) as u64) >> ((index % 8) * 8)) as u8,
         }
     }
@@ -2545,6 +2652,13 @@ mod tests {
         cancel.store(true, Ordering::Relaxed);
         let result = combined(&test_config(Kind::Combined), &cancel, Some(Instant::now() + Duration::from_secs(1)), &dummy_live()).unwrap();
         assert!(result.verified < 1000, "{result:?}");
+    }
+    #[test]
+    fn vector_fma_matches_scalar_body_on_this_cpu() {
+        // Whichever path runtime detection picks here (AVX-512, AVX2 or
+        // scalar), the folded checksum must equal the scalar body's.
+        let expected = vector_fma_body!();
+        assert_eq!(vector_fma_calculation(), expected);
     }
     #[test]
     fn deterministic_cpu() {

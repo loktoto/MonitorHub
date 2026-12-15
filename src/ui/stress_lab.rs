@@ -53,6 +53,15 @@ fn memory_picker_label(locale: Locale, value: MemPattern) -> &'static str {
         MemPattern::SolidBlocks => locale.text("Solid blocks 00/FF", "整塊00/FF", "整块00/FF"),
         MemPattern::AddressWords => locale.text("Address words", "位址字組", "地址字组"),
         MemPattern::PseudoRandom => locale.text("Random-looking data", "類隨機資料", "类随机数据"),
+        MemPattern::MarchingOnes => locale.text("Marching ones", "遞增1位元", "递增1位"),
+        MemPattern::MarchingZeros => locale.text("Marching zeros", "遞減0位元", "递减0位"),
+        MemPattern::AlternatingBytes => locale.text("Alternating bytes", "逐byte交替", "逐字节交替"),
+        MemPattern::RampBytes => locale.text("Ramp bytes", "遞增斜坡", "递增斜坡"),
+        MemPattern::DescendingRamp => locale.text("Descending ramp", "遞減斜坡", "递减斜坡"),
+        MemPattern::AddressInverse => locale.text("Address inverse", "位址反轉", "地址反转"),
+        MemPattern::StrideWords => locale.text("Stride words", "步進字組", "步进字组"),
+        MemPattern::HashedWords => locale.text("Hashed words", "雜湊字組", "哈希字组"),
+        MemPattern::WalkingZero16 => locale.text("Walking zero 16-bit", "16位元逐位元", "16位逐位"),
     }
 }
 
