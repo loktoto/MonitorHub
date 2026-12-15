@@ -583,6 +583,20 @@ mod platform {
         }
     }
 
+    fn create_shader(device: &ComPtr, vtable_idx: usize, source: &str, target: &[u8]) -> Result<ComPtr, ComputeError> {
+        let bytecode = compile_hlsl(source, target).map_err(ComputeError::Failed)?;
+        let mut ptr: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe {
+            let create: extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, *mut *mut c_void) -> i32 =
+                std::mem::transmute(device.vtable_fn(vtable_idx));
+            create(device.as_ptr(), bytecode.as_ptr() as *const c_void, bytecode.len(), std::ptr::null_mut(), &mut ptr)
+        };
+        if hr < 0 || ptr.is_null() {
+            return Err(ComputeError::Failed(format!("CreateShader failed (HRESULT {hr:#010x})")));
+        }
+        Ok(ComPtr(ptr))
+    }
+
     fn compile_hlsl(source: &str, target: &[u8]) -> Result<Vec<u8>, String> {
         let lib = LibHandle::load("d3dcompiler_47.dll")?;
         let sym = lib.sym(b"D3DCompile\0")?;
@@ -732,19 +746,9 @@ void main(uint3 id : SV_DispatchThreadID) {
     output[id.x] = x;
 }
 "#;
-        let bytecode = compile_hlsl(HLSL, b"cs_5_0\0").map_err(ComputeError::Failed)?;
 
         // CreateComputeShader (vtable[18])
-        let mut cs_ptr: *mut c_void = std::ptr::null_mut();
-        let hr = unsafe {
-            let create_cs: extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, *mut *mut c_void) -> i32 =
-                std::mem::transmute(device.vtable_fn(18));
-            create_cs(device.as_ptr(), bytecode.as_ptr() as *const c_void, bytecode.len(), std::ptr::null_mut(), &mut cs_ptr)
-        };
-        if hr < 0 || cs_ptr.is_null() {
-            return Err(ComputeError::Failed(format!("CreateComputeShader failed (HRESULT {hr:#010x})")));
-        }
-        let cs = ComPtr(cs_ptr);
+        let cs = create_shader(&device, 18, HLSL, b"cs_5_0\0")?;
 
         let byte_width = (words * 4) as u32;
         let output_buf = create_buffer(
@@ -914,17 +918,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     output[id.x] = x;
 }
 "#;
-        let bytecode = compile_hlsl(HLSL, b"cs_5_0\0").map_err(ComputeError::Failed)?;
-        let mut cs_ptr: *mut c_void = std::ptr::null_mut();
-        let hr = unsafe {
-            let create_cs: extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, *mut *mut c_void) -> i32 =
-                std::mem::transmute(device.vtable_fn(18));
-            create_cs(device.as_ptr(), bytecode.as_ptr() as *const c_void, bytecode.len(), std::ptr::null_mut(), &mut cs_ptr)
-        };
-        if hr < 0 || cs_ptr.is_null() {
-            return Err(ComputeError::Failed(format!("CreateComputeShader failed (HRESULT {hr:#010x})")));
-        }
-        let cs = ComPtr(cs_ptr);
+        let cs = create_shader(&device, 18, HLSL, b"cs_5_0\0")?;
 
         // All pattern buffers stay alive together so the sweep genuinely
         // covers distinct GPU memory; one staging chunk is reused for
@@ -1121,21 +1115,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
     return float4(float((h >> 24) & 255u) / 255.0, float((h >> 16) & 255u) / 255.0, float((h >> 8) & 255u) / 255.0, 1.0);
 }
 "#;
-        let create_shader = |vtable_idx: usize, source: &str, target: &[u8]| -> Result<ComPtr, ComputeError> {
-            let bytecode = compile_hlsl(source, target).map_err(ComputeError::Failed)?;
-            let mut ptr: *mut c_void = std::ptr::null_mut();
-            let hr = unsafe {
-                let create: extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, *mut *mut c_void) -> i32 =
-                    std::mem::transmute(device.vtable_fn(vtable_idx));
-                create(device.as_ptr(), bytecode.as_ptr() as *const c_void, bytecode.len(), std::ptr::null_mut(), &mut ptr)
-            };
-            if hr < 0 || ptr.is_null() {
-                return Err(ComputeError::Failed(format!("CreateShader failed (HRESULT {hr:#010x})")));
-            }
-            Ok(ComPtr(ptr))
-        };
-        let vs = create_shader(12, VS_HLSL, b"vs_5_0\0")?;
-        let ps = create_shader(15, PS_HLSL, b"ps_5_0\0")?;
+        let vs = create_shader(&device, 12, VS_HLSL, b"vs_5_0\0")?;
+        let ps = create_shader(&device, 15, PS_HLSL, b"ps_5_0\0")?;
 
         #[repr(C)]
         struct Texture2DDesc {
@@ -1416,6 +1397,28 @@ mod platform {
         .unwrap_or_default()
     }
 
+    #[allow(clippy::type_complexity)]
+    fn wgpu_setup(
+        adapter: Option<&AdapterHandle>,
+        label: &str,
+    ) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue, Arc<Mutex<Option<String>>>), ComputeError> {
+        let adapter = adapter.ok_or_else(|| ComputeError::Unavailable("No GPU adapter was selected or discovered".into()))?.0.clone();
+        if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+            return Err(ComputeError::Unavailable(format!("Only a software adapter was selected; {label} unavailable")));
+        }
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
+            .map_err(|e| ComputeError::Unavailable(format!("GPU device request failed: {e}")))?;
+        let errors = Arc::new(Mutex::new(None::<String>));
+        let error_out = errors.clone();
+        device.on_uncaptured_error(Box::new(move |e| {
+            if let Ok(mut value) = error_out.lock() {
+                *value = Some(e.to_string());
+            }
+        }));
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        Ok((adapter, device, queue, errors))
+    }
+
     fn take_gpu_error(errors: &Arc<Mutex<Option<String>>>) -> Result<(), ComputeError> {
         match errors.lock() {
             Ok(mut slot) => match slot.take() {
@@ -1481,21 +1484,8 @@ mod platform {
         on_progress: &mut dyn FnMut(u64, u64, &str),
     ) -> Result<ComputeOutcome, ComputeError> {
         use wgpu::util::DeviceExt;
-        let adapter = adapter.ok_or_else(|| ComputeError::Unavailable("No GPU adapter was selected or discovered".into()))?.0.clone();
+        let (adapter, device, queue, errors) = wgpu_setup(adapter, "VRAM sweep")?;
         let info = adapter.get_info();
-        if info.device_type == wgpu::DeviceType::Cpu {
-            return Err(ComputeError::Unavailable("Only a software adapter was selected; GPU test unavailable".into()));
-        }
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
-            .map_err(|e| ComputeError::Unavailable(format!("GPU device request failed: {e}")))?;
-        let errors = Arc::new(Mutex::new(None::<String>));
-        let error_out = errors.clone();
-        device.on_uncaptured_error(Box::new(move |e| {
-            if let Ok(mut value) = error_out.lock() {
-                *value = Some(e.to_string());
-            }
-        }));
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader_source = format!(
             r#"
 @group(0) @binding(0) var<storage, read_write> output: array<u32>;
@@ -1600,24 +1590,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
         deadline: Option<Instant>,
         on_progress: &mut dyn FnMut(u64, u64, &str),
     ) -> Result<ComputeOutcome, ComputeError> {
-        let adapter = adapter.ok_or_else(|| ComputeError::Unavailable("No GPU adapter was selected or discovered".into()))?.0.clone();
+        let (adapter, device, queue, errors) = wgpu_setup(adapter, "3D render test")?;
         let info = adapter.get_info();
-        if info.device_type == wgpu::DeviceType::Cpu {
-            return Err(ComputeError::Unavailable("Only a software adapter was selected; VRAM sweep unavailable".into()));
-        }
-        if total_bytes == 0 {
-            return Err(ComputeError::Failed("VRAM sweep size is zero".into()));
-        }
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
-            .map_err(|e| ComputeError::Unavailable(format!("GPU device request failed: {e}")))?;
-        let errors = Arc::new(Mutex::new(None::<String>));
-        let error_out = errors.clone();
-        device.on_uncaptured_error(Box::new(move |e| {
-            if let Ok(mut value) = error_out.lock() {
-                *value = Some(e.to_string());
-            }
-        }));
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
 
         // Chunk size must fit the storage-binding limit; all chunk buffers
         // stay allocated together so the sweep covers distinct GPU memory.

@@ -1844,13 +1844,9 @@ fn disk_with_cap(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, cap
     Ok(Outcome::new(passes, format!("{passes} verified passes; {written} MiB written with {}", pattern.label())))
 }
 
-/// Merge two sub-check outcomes (combined / power): sums verified work and
-/// errors, keeps the first mismatch details, preserves Unavailable, and
+/// Merge sub-check outcomes (combined / power / custom): sums verified work
+/// and errors, keeps the first mismatch details, preserves Unavailable, and
 /// joins any hard failures.
-fn merge_pair(prefix: &str, phase: &str, parts: [(&str, Result<Outcome, TestError>); 2], live: &Mutex<State>) -> Result<Outcome, TestError> {
-    merge_parts(prefix, phase, parts.into_iter().map(|(n, r)| (n.to_owned(), r)).collect(), live)
-}
-
 fn merge_parts(prefix: &str, phase: &str, parts: Vec<(String, Result<Outcome, TestError>)>, live: &Mutex<State>) -> Result<Outcome, TestError> {
     let (mut verified, mut errors, mut error_count) = (0u64, Vec::new(), 0u64);
     let (mut details, mut failures) = (Vec::new(), Vec::new());
@@ -1883,39 +1879,83 @@ fn merge_parts(prefix: &str, phase: &str, parts: Vec<(String, Result<Outcome, Te
 /// combined result. Each subsystem keeps its own safety limits and publishes
 /// into a private state; this function merges their counters for the live UI
 /// and keeps the first mismatches from either worker.
-fn combined(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mutex<State>) -> Result<Outcome, TestError> {
-    let mut cpu_config = c.clone();
-    cpu_config.kind = Kind::Cpu;
-    let mut mem_config = c.clone();
-    mem_config.kind = Kind::Memory;
-
-    let cpu_live = Mutex::new(State::default());
-    let mem_live = Mutex::new(State::default());
+/// Runs each (name, config) subsystem on its own thread with a private
+/// live state, merges progress for display, and merges the outcomes.
+#[allow(clippy::too_many_arguments)]
+fn run_subsystems(
+    subsystems: Vec<(&'static str, Config)>,
+    adapter: Option<&crate::gpu_backend::AdapterHandle>,
+    phase: &str,
+    prefix: &str,
+    panic_context: &str,
+    cancel: &AtomicBool,
+    deadline: Option<Instant>,
+    live: &Mutex<State>,
+) -> Result<Outcome, TestError> {
+    let cpu_at = subsystems.iter().position(|(name, _)| *name == "CPU");
+    let lives: Vec<Mutex<State>> = subsystems.iter().map(|_| Mutex::new(State::default())).collect();
     let done = AtomicBool::new(false);
-    let merge = || {
-        let cpu = cpu_live.lock().map(|s| s.live.clone()).unwrap_or_default();
-        let mem = mem_live.lock().map(|s| s.live.clone()).unwrap_or_default();
-        publish_workers(live, cpu.units + mem.units, cpu.errors + mem.errors, "CPU + memory", cpu.worker_ok);
+    let merge_live = |lives: &[Mutex<State>]| {
+        let (mut units, mut errors) = (0u64, 0u64);
+        for sub in lives {
+            let state = sub.lock().map(|s| s.live.clone()).unwrap_or_default();
+            units += state.units;
+            errors += state.errors;
+        }
+        let worker_ok = cpu_at.and_then(|i| lives[i].lock().ok().map(|s| s.live.worker_ok.clone())).unwrap_or_else(|| vec![true]);
+        publish_workers(live, units, errors, phase, worker_ok);
     };
-
-    let (cpu_result, mem_result) = thread::scope(|scope| {
-        let cpu_handle = scope.spawn(|| cpu(&cpu_config, cancel, deadline, &cpu_live));
-        let mem_handle = scope.spawn(|| memory(&mem_config, cancel, deadline, &mem_live));
+    let results: Vec<(String, Result<Outcome, TestError>)> = thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for ((name, cfg), sub_live) in subsystems.iter().zip(lives.iter()) {
+            let name = *name;
+            handles.push((
+                name,
+                scope.spawn(move || match name {
+                    "CPU" => cpu(cfg, cancel, deadline, sub_live),
+                    "Memory" => memory(cfg, cancel, deadline, sub_live),
+                    _ => gpu(cfg, adapter, cancel, deadline, sub_live),
+                }),
+            ));
+        }
         let merger = scope.spawn(|| {
             while !done.load(Ordering::Relaxed) && !reached_deadline(deadline) {
-                merge();
+                merge_live(&lives);
                 thread::sleep(Duration::from_millis(200));
             }
         });
-        let cpu_result = cpu_handle.join().unwrap_or_else(|_| Err(TestError::Failed("CPU worker panicked during combined check".into())));
-        let mem_result = mem_handle.join().unwrap_or_else(|_| Err(TestError::Failed("Memory worker panicked during combined check".into())));
+        let collected: Vec<(String, Result<Outcome, TestError>)> = handles
+            .into_iter()
+            .map(|(name, handle)| {
+                let result = handle.join().unwrap_or_else(|_| Err(TestError::Failed(format!("{name} worker panicked during {panic_context}"))));
+                (name.to_owned(), result)
+            })
+            .collect();
         done.store(true, Ordering::Relaxed);
         let _ = merger.join();
-        (cpu_result, mem_result)
+        collected
     });
-    merge();
+    merge_live(&lives);
+    merge_parts(prefix, phase, results, live)
+}
 
-    merge_pair("Combined CPU + memory load", "CPU + memory", [("CPU", cpu_result), ("Memory", mem_result)], live)
+fn with_kind(c: &Config, kind: Kind) -> Config {
+    let mut cfg = c.clone();
+    cfg.kind = kind;
+    cfg
+}
+
+fn combined(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mutex<State>) -> Result<Outcome, TestError> {
+    run_subsystems(
+        vec![("CPU", with_kind(c, Kind::Cpu)), ("Memory", with_kind(c, Kind::Memory))],
+        None,
+        "CPU + memory",
+        "Combined CPU + memory load",
+        "combined check",
+        cancel,
+        deadline,
+        live,
+    )
 }
 
 fn gpu_dispatch(
@@ -2125,38 +2165,16 @@ fn power(
     if adapter.is_none() {
         return Err(TestError::Unavailable("Power supply check needs a GPU adapter; none was selected or discovered.".into()));
     }
-    let mut cpu_config = c.clone();
-    cpu_config.kind = Kind::Cpu;
-    let mut gpu_config = c.clone();
-    gpu_config.kind = Kind::Gpu;
-
-    let cpu_live = Mutex::new(State::default());
-    let gpu_live = Mutex::new(State::default());
-    let done = AtomicBool::new(false);
-    let merge = |cpu_live: &Mutex<State>, gpu_live: &Mutex<State>| {
-        let cpu = cpu_live.lock().map(|s| s.live.clone()).unwrap_or_default();
-        let gpu = gpu_live.lock().map(|s| s.live.clone()).unwrap_or_default();
-        publish_workers(live, cpu.units + gpu.units, cpu.errors + gpu.errors, "CPU + GPU (power)", cpu.worker_ok);
-    };
-
-    let (cpu_result, gpu_result) = thread::scope(|scope| {
-        let cpu_handle = scope.spawn(|| cpu(&cpu_config, cancel, deadline, &cpu_live));
-        let gpu_handle = scope.spawn(|| gpu(&gpu_config, adapter, cancel, deadline, &gpu_live));
-        let merger = scope.spawn(|| {
-            while !done.load(Ordering::Relaxed) && !reached_deadline(deadline) {
-                merge(&cpu_live, &gpu_live);
-                thread::sleep(Duration::from_millis(200));
-            }
-        });
-        let cpu_result = cpu_handle.join().unwrap_or_else(|_| Err(TestError::Failed("CPU worker panicked during power check".into())));
-        let gpu_result = gpu_handle.join().unwrap_or_else(|_| Err(TestError::Failed("GPU worker panicked during power check".into())));
-        done.store(true, Ordering::Relaxed);
-        let _ = merger.join();
-        (cpu_result, gpu_result)
-    });
-    merge(&cpu_live, &gpu_live);
-
-    merge_pair("Power supply load (CPU + GPU)", "CPU + GPU (power)", [("CPU", cpu_result), ("GPU", gpu_result)], live)
+    run_subsystems(
+        vec![("CPU", with_kind(c, Kind::Cpu)), ("GPU", with_kind(c, Kind::Gpu))],
+        adapter,
+        "CPU + GPU (power)",
+        "Power supply load (CPU + GPU)",
+        "power check",
+        cancel,
+        deadline,
+        live,
+    )
 }
 
 /// Custom combination: any at-least-two subset of CPU / memory / GPU /
@@ -2172,73 +2190,21 @@ fn custom(
 ) -> Result<Outcome, TestError> {
     let mut subsystems: Vec<(&'static str, Config)> = Vec::new();
     if c.combined_cpu {
-        let mut cfg = c.clone();
-        cfg.kind = Kind::Cpu;
-        subsystems.push(("CPU", cfg));
+        subsystems.push(("CPU", with_kind(c, Kind::Cpu)));
     }
     if c.combined_memory {
-        let mut cfg = c.clone();
-        cfg.kind = Kind::Memory;
-        subsystems.push(("Memory", cfg));
+        subsystems.push(("Memory", with_kind(c, Kind::Memory)));
     }
     if c.combined_gpu {
-        let mut cfg = c.clone();
-        cfg.kind = Kind::Gpu;
-        subsystems.push(("GPU", cfg));
+        subsystems.push(("GPU", with_kind(c, Kind::Gpu)));
     }
     if c.combined_vram {
-        let mut cfg = c.clone();
-        cfg.kind = Kind::Vram;
-        subsystems.push(("VRAM", cfg));
+        subsystems.push(("VRAM", with_kind(c, Kind::Vram)));
     }
     if subsystems.len() < 2 {
         return Err(TestError::Failed("Custom combination needs at least two subsystems.".into()));
     }
-    let cpu_at = subsystems.iter().position(|(name, _)| *name == "CPU");
-    let lives: Vec<Mutex<State>> = subsystems.iter().map(|_| Mutex::new(State::default())).collect();
-    let done = AtomicBool::new(false);
-    let merge_live = |lives: &[Mutex<State>]| {
-        let (mut units, mut errors) = (0u64, 0u64);
-        for sub in lives {
-            let state = sub.lock().map(|s| s.live.clone()).unwrap_or_default();
-            units += state.units;
-            errors += state.errors;
-        }
-        let worker_ok = cpu_at.and_then(|i| lives[i].lock().ok().map(|s| s.live.worker_ok.clone())).unwrap_or_else(|| vec![true]);
-        publish_workers(live, units, errors, "Custom combined", worker_ok);
-    };
-    let results: Vec<(String, Result<Outcome, TestError>)> = thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for ((name, cfg), sub_live) in subsystems.iter().zip(lives.iter()) {
-            let name = *name;
-            handles.push((
-                name,
-                scope.spawn(move || match name {
-                    "CPU" => cpu(cfg, cancel, deadline, sub_live),
-                    "Memory" => memory(cfg, cancel, deadline, sub_live),
-                    _ => gpu(cfg, adapter, cancel, deadline, sub_live),
-                }),
-            ));
-        }
-        let merger = scope.spawn(|| {
-            while !done.load(Ordering::Relaxed) && !reached_deadline(deadline) {
-                merge_live(&lives);
-                thread::sleep(Duration::from_millis(200));
-            }
-        });
-        let collected: Vec<(String, Result<Outcome, TestError>)> = handles
-            .into_iter()
-            .map(|(name, handle)| {
-                let result = handle.join().unwrap_or_else(|_| Err(TestError::Failed(format!("{name} worker panicked during custom combination"))));
-                (name.to_owned(), result)
-            })
-            .collect();
-        done.store(true, Ordering::Relaxed);
-        let _ = merger.join();
-        collected
-    });
-    merge_live(&lives);
-    merge_parts("Custom combination load", "Custom combined", results, live)
+    run_subsystems(subsystems, adapter, "Custom combined", "Custom combination load", "custom combination", cancel, deadline, live)
 }
 
 #[cfg(test)]
