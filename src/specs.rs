@@ -1179,45 +1179,6 @@ $monitors = @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorID -Prope
 } | ConvertTo-Json -Depth 6 -Compress
 "#;
 
-    const SCRIPT_STORAGE: &str = r#"
-# Query MSFT_PhysicalDisk directly via CIM for speed and standard-user compatibility.
-$phys = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_PhysicalDisk)
-$disks = @($phys | ForEach-Object {
-  $name = [string]$_.FriendlyName
-  $size = [uint64]$_.Size
-  $media = "$($_.MediaType)"
-  switch ($media) { '3' { $media = 'HDD' } '4' { $media = 'SSD' } '5' { $media = 'SCM' } }
-  $bus = "$($_.BusType)"
-  switch ($bus) { '3' { $bus = 'ATA' } '7' { $bus = 'USB' } '8' { $bus = 'RAID' } '10' { $bus = 'SAS' } '11' { $bus = 'SATA' } '12' { $bus = 'SD' } '17' { $bus = 'NVMe' } }
-  $health = "$($_.HealthStatus)"
-  switch ($health) { '0' { $health = 'Healthy' } '1' { $health = 'Warning' } '2' { $health = 'Unhealthy' } }
-  [pscustomobject]@{ device_id = [string]$_.DeviceId; model = $name; manufacturer = [string]$_.Manufacturer; serial = [string]$_.SerialNumber; firmware = [string]$_.FirmwareVersion; location = [string]$_.PhysicalLocation; media = $media; bus = $bus; health = $health; size = $size }
-})
-$reliability = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_StorageReliabilityCounter -ErrorAction SilentlyContinue | ForEach-Object {
-  [pscustomobject]@{ device = [string]$_.DeviceId; temperature = [uint64]$_.Temperature; wear = [uint64]$_.Wear; power_hours = [uint64]$_.PowerOnHours; read_errors = [uint64]$_.ReadErrorsTotal; write_errors = [uint64]$_.WriteErrorsTotal }
-})
-$diskdrives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object { [pscustomobject]@{ index = [uint64]$_.Index; model = [string]$_.Model; firmware = [string]$_.FirmwareRevision; serial = [string]$_.SerialNumber; interface = [string]$_.InterfaceType; size = [uint64]$_.Size } })
-[pscustomobject]@{
-  disks = $disks
-  reliability = $reliability
-  diskdrives = $diskdrives
-} | ConvertTo-Json -Depth 6 -Compress
-"#;
-
-    const SCRIPT_VOLUMES: &str = r#"
-$volumes = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ letter = [string]$_.DriveLetter; fs = [string]$_.FileSystem; health = [string]$_.HealthStatus; size = [uint64]$_.Size; free = [uint64]$_.SizeRemaining } })
-[pscustomobject]@{
-  volumes = $volumes
-} | ConvertTo-Json -Depth 6 -Compress
-"#;
-
-    const SCRIPT_PARTITION: &str = r#"
-$partitions = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Partition -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ disk = [string]$_.DiskNumber; letter = [string]$_.DriveLetter } })
-[pscustomobject]@{
-  partitions = $partitions
-} | ConvertTo-Json -Depth 6 -Compress
-"#;
-
     const SCRIPT_DEVICES: &str = r#"
 function Format-Speed([uint64]$bps) {
   if ($bps -eq 0) { return '0 bps' }
@@ -1250,11 +1211,6 @@ $bluetooth = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Bluetooth'" -P
 } | ConvertTo-Json -Depth 6 -Compress
 "#;
 
-    const BLUETOOTH_SCRIPT: &str = r#"
-$devices = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Bluetooth'" -Property Name,Status -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ name = [string]$_.Name; status = [string]$_.Status } })
-ConvertTo-Json -InputObject $devices -Depth 3 -Compress
-"#;
-
     pub fn collect() -> SystemSpecs {
         // Independent PowerShell CIM queries and the zero-admin Storage
         // IOCTL probe run concurrently with sysinfo; wall time is the slowest
@@ -1278,17 +1234,8 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
         if let Some(rows) = drivers.join().ok().flatten() {
             merged.insert("drivers".into(), rows);
         }
-        match storage_native.join().ok().flatten() {
-            Some(Value::Object(map)) => merged.extend(map),
-            _ => {
-                // Native WMI read unavailable: fall back to the equivalent
-                // PowerShell storage queries so inventory stays complete.
-                for script in [SCRIPT_STORAGE, SCRIPT_VOLUMES, SCRIPT_PARTITION] {
-                    if let Some(Value::Object(map)) = query(script) {
-                        merged.extend(map);
-                    }
-                }
-            }
+        if let Some(Value::Object(map)) = storage_native.join().ok().flatten() {
+            merged.extend(map);
         }
         if !merged.is_empty() {
             apply(&mut specs, &Value::Object(merged));
@@ -1356,16 +1303,15 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
     }
 
     pub fn bluetooth() -> Option<BluetoothSpec> {
-        let value = query(BLUETOOTH_SCRIPT)?;
-        bluetooth_from_value(&value)
+        let value = query(SCRIPT_BLUETOOTH)?;
+        bluetooth_from_value(value.get("bluetooth")?)
     }
 
     /// Storage inventory (physical disks, reliability counters, volumes,
     /// partitions, legacy disk drives) read directly over WMI COM in one
     /// thread: the MSFT_* queries were the slowest PowerShell passes under
-    /// parallel process contention. Returns the same JSON shape the
-    /// PowerShell scripts produced; `collect` falls back to those scripts
-    /// when the native read returns nothing.
+    /// parallel process contention. Returns the same JSON shape the former
+    /// PowerShell scripts produced (verified identical on the test host).
     fn storage_inventory() -> Option<Value> {
         use crate::sensors::win_wmi::WmiRow;
         fn letter_of(row: &WmiRow) -> String {
