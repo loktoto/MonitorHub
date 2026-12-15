@@ -688,74 +688,46 @@ pub fn format_duration(seconds: u64) -> String {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct Config {
-    pub kind: Kind,
-    pub run_mode: RunMode,
-    pub seconds: u64,
-    pub target_passes: u64,
-    pub workers: usize,
-    pub cpu_workload: CpuWorkload,
-    pub dataset: DatasetSize,
-    pub mib: usize,
-    pub directory: PathBuf,
-    pub gpu_adapter: Option<String>,
-    pub disk_write_limit_mib: u64,
-    pub mem_pattern: MemPattern,
-    pub disk_pattern: DiskPattern,
-    pub gpu_intensity: GpuIntensity,
-    /// Stop the whole check at the first verified mismatch (default on).
-    pub stop_on_error: bool,
-    /// VRAM check only: sweep (nearly) all dedicated GPU memory instead of
-    /// the fixed `mib` allocation.
-    pub vram_full: bool,
-    /// Pin each CPU worker to its own logical core (worker index modulo the
-    /// logical core count) where the platform supports thread affinity.
-    pub pin_workers: bool,
-    /// Run the GPU/VRAM/Power load on every discovered hardware adapter in
-    /// parallel instead of only the selected one.
-    pub gpu_all_adapters: bool,
-    /// Custom memory preset: pattern sequence for the memory subsystem
-    /// (empty = the single `mem_pattern`).
-    pub mem_patterns: Vec<MemPattern>,
-    /// Custom-combination subsystem selection (`Kind::Custom` only).
-    pub combined_cpu: bool,
-    pub combined_memory: bool,
-    pub combined_gpu: bool,
-    pub combined_vram: bool,
-    /// Wait this long after Start before any load is applied (0 = immediate).
-    pub delay_start_secs: u64,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            kind: Kind::Cpu,
-            run_mode: RunMode::Timed,
-            seconds: 1800,
-            target_passes: 4,
-            workers: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
-            cpu_workload: CpuWorkload::IntegerVerify,
-            dataset: DatasetSize::Medium,
-            mib: 256,
-            directory: std::env::temp_dir(),
-            gpu_adapter: None,
-            disk_write_limit_mib: 256,
-            mem_pattern: MemPattern::Alternating,
-            disk_pattern: DiskPattern::Constant,
-            gpu_intensity: GpuIntensity::Standard,
-            stop_on_error: true,
-            vram_full: false,
-            pin_workers: false,
-            gpu_all_adapters: false,
-            mem_patterns: Vec::new(),
-            combined_cpu: false,
-            combined_memory: false,
-            combined_gpu: false,
-            combined_vram: false,
-            delay_start_secs: 0,
+/// One stress-check configuration. The field list (name, type, default)
+/// is written once; the struct and its Default impl are generated from it.
+macro_rules! config_fields {
+    ($($name:ident : $ty:ty = $default:expr),* $(,)?) => {
+        #[derive(Clone, Debug)]
+        pub struct Config {
+            $(pub $name: $ty,)*
         }
-    }
+        impl Default for Config {
+            fn default() -> Self {
+                Self { $($name: $default,)* }
+            }
+        }
+    };
+}
+config_fields! {
+    kind: Kind = Kind::Cpu,
+    run_mode: RunMode = RunMode::Timed,
+    seconds: u64 = 1800,
+    target_passes: u64 = 4,
+    workers: usize = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
+    cpu_workload: CpuWorkload = CpuWorkload::IntegerVerify,
+    dataset: DatasetSize = DatasetSize::Medium,
+    mib: usize = 256,
+    directory: PathBuf = std::env::temp_dir(),
+    gpu_adapter: Option<String> = None,
+    disk_write_limit_mib: u64 = 256,
+    mem_pattern: MemPattern = MemPattern::Alternating,
+    disk_pattern: DiskPattern = DiskPattern::Constant,
+    gpu_intensity: GpuIntensity = GpuIntensity::Standard,
+    stop_on_error: bool = true, // stop at first verified mismatch
+    vram_full: bool = false, // sweep nearly all dedicated GPU memory
+    pin_workers: bool = false, // pin workers to logical cores where supported
+    gpu_all_adapters: bool = false, // run on every hardware adapter in parallel
+    mem_patterns: Vec<MemPattern> = Vec::new(), // custom preset sequence (empty = single pattern)
+    combined_cpu: bool = false, // Custom-combination subsystem selection
+    combined_memory: bool = false,
+    combined_gpu: bool = false,
+    combined_vram: bool = false,
+    delay_start_secs: u64 = 0,
 }
 
 impl Config {

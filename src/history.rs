@@ -80,13 +80,7 @@ pub fn export_csv(path: &Path, history: &History, origin: Instant) -> Result<(),
     write_csv(path, &data, "history", "History")
 }
 
-/// Split lines on missing samples or long collection gaps rather than inventing readings.
-/// Uses the default 3 s gap (kept for internal callers and tests).
-pub fn segments(history: &History, origin: Instant, value: impl Fn(&Sample) -> Option<f64>) -> Vec<Vec<[f64; 2]>> {
-    segments_with_gap(history, origin, MAX_AGE, value)
-}
-
-/// Like [`segments`] but with an explicit gap. The caller passes roughly twice
+/// Split lines on missing samples or long collection gaps rather than inventing readings. The caller passes roughly twice
 /// its configured sampling interval, so a slow 5 s poll still draws a continuous
 /// line instead of splitting every pair of samples into a one-point segment.
 pub fn segments_with_gap(history: &History, origin: Instant, gap: Duration, value: impl Fn(&Sample) -> Option<f64>) -> Vec<Vec<[f64; 2]>> {
@@ -183,7 +177,7 @@ pub fn export_all_sensors_csv(path: &Path, history: &History, origin: Instant) -
 /// Render one sensor series as a PNG line chart (1200x675, no new crates:
 /// a stored-block zlib stream inside the standard PNG chunk framing).
 pub fn sensor_chart_png(history: &History, key: &str, origin: Instant) -> Result<Vec<u8>, String> {
-    let segs = segments(history, origin, |sample| temperature_value(sample, key));
+    let segs = segments_with_gap(history, origin, MAX_AGE, |sample| temperature_value(sample, key));
     let points: Vec<[f64; 2]> = segs.iter().flatten().copied().filter(|p| p[0].is_finite() && p[1].is_finite()).collect();
     if points.len() < 2 {
         return Err("At least two samples of this sensor are needed for a chart.".into());
@@ -371,7 +365,7 @@ mod tests {
         h.record(&snapshot(now + Duration::from_secs(5)), now + Duration::from_secs(5));
         h.record(&snapshot(now + Duration::from_secs(6)), now + Duration::from_secs(10));
         assert_eq!(h.len(), 3);
-        assert_eq!(segments(&h, now, |s| s.cpu).len(), 2);
+        assert_eq!(segments_with_gap(&h, now, MAX_AGE, |s| s.cpu).len(), 2);
         assert_eq!(range(&h, |s| s.cpu), Some((0.0, 0.0, 0.0)));
     }
     #[test]
@@ -402,7 +396,7 @@ mod tests {
         later.temperatures.push(temperature("TC0P", "CPU", None));
         history.record(&later, now + Duration::from_secs(1));
         assert_eq!(temperature_keys(&history), vec!["TC0P", "TCSF"]);
-        assert_eq!(segments(&history, now, |s| temperature_value(s, "TC0P")).len(), 1);
+        assert_eq!(segments_with_gap(&history, now, MAX_AGE, |s| temperature_value(s, "TC0P")).len(), 1);
         assert_eq!(range(&history, |s| temperature_value(s, "TC0P")), Some((61.5, 61.5, 61.5)));
         let path = temp_csv("sensor-history");
         export_sensor_csv(&path, &history, "TC0P", now).unwrap();

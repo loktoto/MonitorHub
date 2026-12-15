@@ -98,6 +98,15 @@ pub(crate) const RENDER_H: u32 = 1024;
 /// integer hash at (`x`, `y`) after `steps` LCG iterations. The HLSL/WGSL
 /// pixel shaders implement the identical u32 arithmetic, so the CPU can
 /// verify every rendered pixel exactly.
+/// Records one mismatching round: bumps the error count and keeps the
+/// first mismatch for reporting.
+fn note_mismatch(error_count: &mut u64, first: &mut Option<(usize, u32, u32)>, found: (usize, u32, u32)) {
+    *error_count += 1;
+    if first.is_none() {
+        *first = Some(found);
+    }
+}
+
 fn render_expected(x: u32, y: u32, steps: u32) -> u32 {
     let mut h = x.wrapping_mul(374761393).wrapping_add(y.wrapping_mul(668265263));
     for _ in 0..steps {
@@ -408,6 +417,12 @@ mod platform {
         *mut *mut c_void,
     ) -> i32;
 
+    fn load_fn<T: Copy + Sized>(dll: &str, symbol: &[u8]) -> Result<(LibHandle, T), String> {
+        let lib = LibHandle::load(dll)?;
+        let sym = lib.sym(symbol)?;
+        Ok((lib, unsafe { std::mem::transmute_copy(&sym) }))
+    }
+
     struct DxgiLib {
         _lib: LibHandle,
         create_factory1: FnCreateDxgiFactory1,
@@ -415,9 +430,7 @@ mod platform {
 
     impl DxgiLib {
         fn load() -> Result<Self, String> {
-            let lib = LibHandle::load("dxgi.dll")?;
-            let sym = lib.sym(b"CreateDXGIFactory1\0")?;
-            let create_factory1: FnCreateDxgiFactory1 = unsafe { std::mem::transmute(sym) };
+            let (lib, create_factory1) = load_fn("dxgi.dll", b"CreateDXGIFactory1\0")?;
             Ok(Self { _lib: lib, create_factory1 })
         }
 
@@ -480,9 +493,7 @@ mod platform {
 
     impl D3d11Lib {
         fn load() -> Result<Self, String> {
-            let lib = LibHandle::load("d3d11.dll")?;
-            let sym = lib.sym(b"D3D11CreateDevice\0")?;
-            let create_device: FnD3d11CreateDevice = unsafe { std::mem::transmute(sym) };
+            let (lib, create_device) = load_fn("d3d11.dll", b"D3D11CreateDevice\0")?;
             Ok(Self { _lib: lib, create_device })
         }
 
@@ -611,9 +622,7 @@ mod platform {
     }
 
     fn compile_hlsl(source: &str, target: &[u8]) -> Result<Vec<u8>, String> {
-        let lib = LibHandle::load("d3dcompiler_47.dll")?;
-        let sym = lib.sym(b"D3DCompile\0")?;
-        let d3d_compile: FnD3dCompile = unsafe { std::mem::transmute(sym) };
+        let (_lib, d3d_compile) = load_fn::<FnD3dCompile>("d3dcompiler_47.dll", b"D3DCompile\0")?;
         let mut code_ptr: *mut c_void = std::ptr::null_mut();
         let mut err_ptr: *mut c_void = std::ptr::null_mut();
         let hr = unsafe {
@@ -1031,10 +1040,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                 }
                 unmap_fn(ctx.as_ptr(), staging_buf.as_ptr(), 0);
                 if let Some(found) = mismatch {
-                    error_count += 1;
-                    if first_mismatch.is_none() {
-                        first_mismatch = Some(found);
-                    }
+                    note_mismatch(&mut error_count, &mut first_mismatch, found);
                     if stop_on_error {
                         on_progress(sweeps, error_count, intensity_label);
                         return Ok(ComputeOutcome {
@@ -1260,10 +1266,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             }
             unmap_fn(ctx.as_ptr(), staging_tex.as_ptr(), 0);
             if let Some(found) = mismatch {
-                error_count += 1;
-                if first_mismatch.is_none() {
-                    first_mismatch = Some(found);
-                }
+                note_mismatch(&mut error_count, &mut first_mismatch, found);
                 if stop_on_error {
                     on_progress(rounds, error_count, intensity_label);
                     return Ok(ComputeOutcome {
@@ -1698,10 +1701,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 staging.unmap();
                 take_gpu_error(&errors)?;
                 if let Some(found) = mismatch {
-                    error_count += 1;
-                    if first_mismatch.is_none() {
-                        first_mismatch = Some(found);
-                    }
+                    note_mismatch(&mut error_count, &mut first_mismatch, found);
                     if stop_on_error {
                         on_progress(sweeps, error_count, intensity_label);
                         return Ok(ComputeOutcome {
@@ -1883,10 +1883,7 @@ struct Params { steps: u32, width: u32, height: u32, pad: u32 }
             staging.unmap();
             take_gpu_error(&errors)?;
             if let Some(found) = mismatch {
-                error_count += 1;
-                if first_mismatch.is_none() {
-                    first_mismatch = Some(found);
-                }
+                note_mismatch(&mut error_count, &mut first_mismatch, found);
                 if stop_on_error {
                     on_progress(rounds, error_count, intensity_label);
                     return Ok(ComputeOutcome {

@@ -55,7 +55,7 @@ fn main() {
     }
     let started = Instant::now();
     for _ in 0..iterations {
-        let segments = monitor_hub::history::segments(&history, at, |s| s.cpu);
+        let segments = monitor_hub::history::segments_with_gap(&history, at, std::time::Duration::from_secs(3), |s| s.cpu);
         std::hint::black_box(&segments);
     }
     let graph_ns = started.elapsed().as_nanos() as f64 / iterations as f64;
