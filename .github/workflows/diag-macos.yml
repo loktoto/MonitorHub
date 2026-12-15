@@ -1,0 +1,30 @@
+name: diag-macos-test
+
+on:
+  push:
+    branches: [diag/macos-test]
+
+jobs:
+  diag:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run tests and surface failures as annotations
+        shell: bash
+        run: |
+          set +e
+          cargo test --locked --all-targets > testlog.txt 2>&1
+          code=$?
+          echo "cargo test exit=$code"
+          grep -E "^test .* FAILED$" testlog.txt | while IFS= read -r l; do echo "::error title=FAILEDTEST::$l"; done
+          grep -E "panicked at" testlog.txt | head -5 | while IFS= read -r l; do echo "::error title=PANIC::$l"; done
+          grep -A 12 "^failures:$" testlog.txt | head -40 | while IFS= read -r l; do echo "::error title=FAILURES::$l"; done
+          grep -E "^test result:" testlog.txt | while IFS= read -r l; do echo "::notice title=RESULT::$l"; done
+          grep -E "^error" testlog.txt | head -10 | while IFS= read -r l; do echo "::error title=CARGOERROR::$l"; done
+          echo "::warning title=EXITCODE::cargo test exit=$code on ${{ matrix.runner }}"
+          test "$code" = "0"
