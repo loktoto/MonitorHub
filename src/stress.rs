@@ -1501,23 +1501,22 @@ fn blend_calculation(buf: &mut [u64]) -> bool {
         *slot = tail;
     }
     std::hint::black_box(&*buf);
-    let (mut v0, mut v1, mut v2, mut v3) = (seed, seed, seed, seed);
-    let (mut p0, mut p1, mut p2, mut p3) = (0u64, INC, INC.wrapping_mul(2), INC.wrapping_mul(3));
     let (groups, rem) = buf.as_chunks::<4>();
-    for group in groups.iter() {
-        v0 = v0.wrapping_mul(MUL).wrapping_add(p0);
-        v1 = v1.wrapping_mul(MUL).wrapping_add(p1);
-        v2 = v2.wrapping_mul(MUL).wrapping_add(p2);
-        v3 = v3.wrapping_mul(MUL).wrapping_add(p3);
-        p0 = p0.wrapping_add(step4);
-        p1 = p1.wrapping_add(step4);
-        p2 = p2.wrapping_add(step4);
-        p3 = p3.wrapping_add(step4);
-        if group[0] != v0 || group[1] != v1 || group[2] != v2 || group[3] != v3 {
+    // Verify each slot against the recurrence from the previous slot in
+    // its lane (the stored values), needing no offset accumulators.
+    let mut off = 0u64;
+    for (gi, group) in groups.iter().enumerate() {
+        let prev = if gi == 0 { [seed; 4] } else { groups[gi - 1] };
+        if group[0] != prev[0].wrapping_mul(MUL).wrapping_add(off)
+            || group[1] != prev[1].wrapping_mul(MUL).wrapping_add(off.wrapping_add(INC))
+            || group[2] != prev[2].wrapping_mul(MUL).wrapping_add(off.wrapping_add(INC.wrapping_mul(2)))
+            || group[3] != prev[3].wrapping_mul(MUL).wrapping_add(off.wrapping_add(INC.wrapping_mul(3)))
+        {
             return false;
         }
+        off = off.wrapping_add(step4);
     }
-    let mut tail_v = v0;
+    let mut tail_v = groups.last().map(|g| g[0]).unwrap_or(seed);
     let mut tail_verify_off = (rem_start as u64).wrapping_mul(INC);
     for slot in rem.iter() {
         tail_v = tail_v.wrapping_mul(MUL).wrapping_add(tail_verify_off);

@@ -1259,11 +1259,10 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
         // Independent PowerShell CIM queries and the zero-admin Storage
         // IOCTL probe run concurrently with sysinfo; wall time is the slowest
         // single query instead of every query summed.
-        let drivers = std::thread::spawn(drivers);
-        let pending: Vec<_> = [SCRIPT_BASE, SCRIPT_GPU, SCRIPT_STORAGE, SCRIPT_VOLUMES, SCRIPT_PARTITION, SCRIPT_DEVICES, SCRIPT_BLUETOOTH]
-            .into_iter()
-            .map(|script| std::thread::spawn(move || query(script)))
-            .collect();
+        let drivers = std::thread::spawn(drivers_fast);
+        let storage_native = std::thread::spawn(storage_inventory);
+        let pending: Vec<_> =
+            [SCRIPT_BASE, SCRIPT_GPU, SCRIPT_DEVICES, SCRIPT_BLUETOOTH].into_iter().map(|script| std::thread::spawn(move || query(script))).collect();
         let storage_ioctls = std::thread::spawn(crate::sensors::win_storage::probe_all);
         let mut specs = super::portable::collect();
         specs.sources = "CPUID · Windows CIM/WMI · Storage IOCTL · NVML/NVAPI (read-only)".into();
@@ -1278,6 +1277,18 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
         }
         if let Some(rows) = drivers.join().ok().flatten() {
             merged.insert("drivers".into(), rows);
+        }
+        match storage_native.join().ok().flatten() {
+            Some(Value::Object(map)) => merged.extend(map),
+            _ => {
+                // Native WMI read unavailable: fall back to the equivalent
+                // PowerShell storage queries so inventory stays complete.
+                for script in [SCRIPT_STORAGE, SCRIPT_VOLUMES, SCRIPT_PARTITION] {
+                    if let Some(Value::Object(map)) = query(script) {
+                        merged.extend(map);
+                    }
+                }
+            }
         }
         if !merged.is_empty() {
             apply(&mut specs, &Value::Object(merged));
@@ -1347,6 +1358,258 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
     pub fn bluetooth() -> Option<BluetoothSpec> {
         let value = query(BLUETOOTH_SCRIPT)?;
         bluetooth_from_value(&value)
+    }
+
+    /// Storage inventory (physical disks, reliability counters, volumes,
+    /// partitions, legacy disk drives) read directly over WMI COM in one
+    /// thread: the MSFT_* queries were the slowest PowerShell passes under
+    /// parallel process contention. Returns the same JSON shape the
+    /// PowerShell scripts produced; `collect` falls back to those scripts
+    /// when the native read returns nothing.
+    fn storage_inventory() -> Option<Value> {
+        use crate::sensors::win_wmi::WmiRow;
+        fn letter_of(row: &WmiRow) -> String {
+            row.string("DriveLetter")
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| row.u32("DriveLetter").and_then(char::from_u32).map(|c| c.to_string()).unwrap_or_default())
+        }
+        fn has_letter(letter: &str) -> bool {
+            !letter.is_empty() && letter.chars().any(|c| c != '\0')
+        }
+        let storage = crate::sensors::win_wmi::WmiNamespace::connect("ROOT\\Microsoft\\Windows\\Storage")?;
+        let disks: Vec<Value> = storage
+            .query("SELECT DeviceId,FriendlyName,Manufacturer,SerialNumber,FirmwareVersion,PhysicalLocation,MediaType,BusType,HealthStatus,Size FROM MSFT_PhysicalDisk")?
+            .iter()
+            .map(|row| {
+                let media = match row.u32("MediaType") {
+                    Some(3) => "HDD".to_owned(),
+                    Some(4) => "SSD".to_owned(),
+                    Some(5) => "SCM".to_owned(),
+                    other => other.map(|n| n.to_string()).unwrap_or_default(),
+                };
+                let bus = match row.u32("BusType") {
+                    Some(3) => "ATA".to_owned(),
+                    Some(7) => "USB".to_owned(),
+                    Some(8) => "RAID".to_owned(),
+                    Some(10) => "SAS".to_owned(),
+                    Some(11) => "SATA".to_owned(),
+                    Some(12) => "SD".to_owned(),
+                    Some(17) => "NVMe".to_owned(),
+                    other => other.map(|n| n.to_string()).unwrap_or_default(),
+                };
+                let health = match row.u32("HealthStatus") {
+                    Some(0) => "Healthy".to_owned(),
+                    Some(1) => "Warning".to_owned(),
+                    Some(2) => "Unhealthy".to_owned(),
+                    other => other.map(|n| n.to_string()).unwrap_or_default(),
+                };
+                serde_json::json!({
+                    "device_id": row.u32("DeviceId").map(|n| n.to_string()).unwrap_or_default(),
+                    "model": row.string("FriendlyName").unwrap_or_default(),
+                    "manufacturer": row.string("Manufacturer").unwrap_or_default(),
+                    "serial": row.string("SerialNumber").unwrap_or_default(),
+                    "firmware": row.string("FirmwareVersion").unwrap_or_default(),
+                    "location": row.string("PhysicalLocation").unwrap_or_default(),
+                    "media": media,
+                    "bus": bus,
+                    "health": health,
+                    "size": row.u64("Size").unwrap_or(0),
+                })
+            })
+            .collect();
+        let reliability: Vec<Value> = storage
+            .query("SELECT DeviceId,Temperature,Wear,PowerOnHours,ReadErrorsTotal,WriteErrorsTotal FROM MSFT_StorageReliabilityCounter")
+            .unwrap_or_default()
+            .iter()
+            .map(|row| {
+                serde_json::json!({
+                    "device": row.u32("DeviceId").map(|n| n.to_string()).unwrap_or_default(),
+                    "temperature": row.u64("Temperature").unwrap_or(0),
+                    "wear": row.u64("Wear").unwrap_or(0),
+                    "power_hours": row.u64("PowerOnHours").unwrap_or(0),
+                    "read_errors": row.u64("ReadErrorsTotal").unwrap_or(0),
+                    "write_errors": row.u64("WriteErrorsTotal").unwrap_or(0),
+                })
+            })
+            .collect();
+        let volumes: Vec<Value> = storage
+            .query("SELECT DriveLetter,FileSystem,HealthStatus,Size,SizeRemaining FROM MSFT_Volume")?
+            .iter()
+            .filter_map(|row| {
+                let letter = letter_of(row);
+                has_letter(&letter).then(|| {
+                    serde_json::json!({
+                        "letter": letter,
+                        "fs": row.string("FileSystem").unwrap_or_default(),
+                        "health": row.u32("HealthStatus").map(|n| n.to_string()).unwrap_or_default(),
+                        "size": row.u64("Size").unwrap_or(0),
+                        "free": row.u64("SizeRemaining").unwrap_or(0),
+                    })
+                })
+            })
+            .collect();
+        let partitions: Vec<Value> = storage
+            .query("SELECT DiskNumber,DriveLetter FROM MSFT_Partition")?
+            .iter()
+            .filter_map(|row| {
+                let letter = letter_of(row);
+                has_letter(&letter).then(|| {
+                    serde_json::json!({
+                        "disk": row.u32("DiskNumber").map(|n| n.to_string()).unwrap_or_default(),
+                        "letter": letter,
+                    })
+                })
+            })
+            .collect();
+        let diskdrives: Vec<Value> = crate::sensors::win_wmi::WmiNamespace::connect("ROOT\\CIMV2")
+            .and_then(|cimv2| cimv2.query("SELECT Index,Model,FirmwareRevision,SerialNumber,InterfaceType,Size FROM Win32_DiskDrive"))
+            .unwrap_or_default()
+            .iter()
+            .map(|row| {
+                serde_json::json!({
+                    "index": row.u32("Index").unwrap_or(0),
+                    "model": row.string("Model").unwrap_or_default(),
+                    "firmware": row.string("FirmwareRevision").unwrap_or_default(),
+                    "serial": row.string("SerialNumber").unwrap_or_default(),
+                    "interface": row.string("InterfaceType").unwrap_or_default(),
+                    "size": row.u64("Size").unwrap_or(0),
+                })
+            })
+            .collect();
+        Some(serde_json::json!({
+            "disks": disks,
+            "reliability": reliability,
+            "volumes": volumes,
+            "partitions": partitions,
+            "diskdrives": diskdrives,
+        }))
+    }
+
+    #[link(name = "setupapi")]
+    extern "system" {
+        fn SetupDiGetClassDevsW(class_guid: *const u8, enumerator: *const u16, hwnd: *mut std::ffi::c_void, flags: u32) -> *mut std::ffi::c_void;
+        fn SetupDiEnumDeviceInfo(devinfo: *mut std::ffi::c_void, index: u32, data: *mut u8) -> i32;
+        fn SetupDiGetDeviceRegistryPropertyW(
+            devinfo: *mut std::ffi::c_void,
+            data: *const u8,
+            property: u32,
+            reg_type: *mut u32,
+            buffer: *mut u8,
+            size: u32,
+            required: *mut u32,
+        ) -> i32;
+        fn SetupDiDestroyDeviceInfoList(devinfo: *mut std::ffi::c_void) -> i32;
+    }
+
+    /// Fast driver inventory: enumerate present devices via SetupAPI, read
+    /// each device's driver-key path (SPDRP_DRIVER), then the class-key
+    /// values (description/version/provider). The WMI
+    /// `Win32_PnPSignedDriver` enumeration takes over a second under load;
+    /// this path is tens of milliseconds. Signature status is not exposed
+    /// by the class key, so `signed` is null (the UI badge is omitted);
+    /// `drivers_fast` falls back to the WMI read when this yields nothing.
+    fn drivers_registry() -> Option<Value> {
+        use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+        const CLASS_NAMES: [(&str, &str); 13] = [
+            ("{4d36e968-e325-11ce-bfc1-08002be10318}", "DISPLAY"),
+            ("{4d36e972-e325-11ce-bfc1-08002be10318}", "NET"),
+            ("{4d36e96a-e325-11ce-bfc1-08002be10318}", "HDC"),
+            ("{4d36e97b-e325-11ce-bfc1-08002be10318}", "SCSIADAPTER"),
+            ("{36fc9e60-c465-11cf-8056-444553540000}", "USB"),
+            ("{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}", "BLUETOOTH"),
+            ("{72631e54-78a4-11d0-bcf7-00aa00b7b32a}", "BATTERY"),
+            ("{4d36e96e-e325-11ce-bfc1-08002be10318}", "MONITOR"),
+            ("{4d36e96c-e325-11ce-bfc1-08002be10318}", "MEDIA"),
+            ("{4d36e96f-e325-11ce-bfc1-08002be10318}", "MOUSE"),
+            ("{4d36e96b-e325-11ce-bfc1-08002be10318}", "KEYBOARD"),
+            ("{f2e7dd72-6468-4e36-b6f1-6488f42c1b52}", "FIRMWARE"),
+            ("{ca3e7ab9-b4c3-4ae6-8251-579ef933890f}", "CAMERA"),
+        ];
+        fn guid_string(bytes: &[u8]) -> String {
+            let u32_at = |i: usize| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+            let u16_at = |i: usize| u16::from_le_bytes(bytes[i..i + 2].try_into().unwrap());
+            format!(
+                "{{{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}}}",
+                u32_at(0),
+                u16_at(4),
+                u16_at(6),
+                bytes[8],
+                bytes[9],
+                bytes[10],
+                bytes[11],
+                bytes[12],
+                bytes[13],
+                bytes[14],
+                bytes[15]
+            )
+        }
+        // DIGCF_PRESENT | DIGCF_ALLCLASSES
+        let devinfo = unsafe { SetupDiGetClassDevsW(std::ptr::null(), std::ptr::null(), std::ptr::null_mut(), 0x02 | 0x04) };
+        if devinfo.is_null() || devinfo as isize == -1 {
+            return None;
+        }
+        let mut drivers = Vec::new();
+        if let Ok(class_root) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey("SYSTEM\\CurrentControlSet\\Control\\Class") {
+            let mut index = 0u32;
+            loop {
+                let mut data = vec![0u8; 32];
+                data[..4].copy_from_slice(&32u32.to_le_bytes());
+                if unsafe { SetupDiEnumDeviceInfo(devinfo, index, data.as_mut_ptr()) } == 0 {
+                    break;
+                }
+                index += 1;
+                let guid = guid_string(&data[4..20]);
+                let Some((_, class_name)) = CLASS_NAMES.iter().find(|(g, _)| *g == guid) else {
+                    continue;
+                };
+                let mut buf = vec![0u16; 512];
+                let mut required = 0u32;
+                if unsafe {
+                    SetupDiGetDeviceRegistryPropertyW(
+                        devinfo,
+                        data.as_ptr(),
+                        9, // SPDRP_DRIVER
+                        std::ptr::null_mut(),
+                        buf.as_mut_ptr() as *mut u8,
+                        (buf.len() * 2) as u32,
+                        &mut required,
+                    )
+                } == 0
+                {
+                    continue;
+                }
+                let driver_path: String = String::from_utf16_lossy(&buf).trim_end_matches('\0').to_owned();
+                let Ok(key) = class_root.open_subkey(&driver_path) else {
+                    continue;
+                };
+                let get = |name: &str| key.get_value::<String, _>(name).unwrap_or_default();
+                let name = get("DriverDesc");
+                if name.is_empty() {
+                    continue;
+                }
+                drivers.push(serde_json::json!({
+                    "name": name,
+                    "class": class_name,
+                    "version": get("DriverVersion"),
+                    "date": get("DriverDate"),
+                    "provider": get("ProviderName"),
+                    "signed": Value::Null,
+                }));
+            }
+        }
+        unsafe {
+            SetupDiDestroyDeviceInfoList(devinfo);
+        }
+        if drivers.is_empty() {
+            return None;
+        }
+        drivers.sort_by_cached_key(|row| (text(row.get("class")).to_lowercase(), text(row.get("name")).to_lowercase()));
+        drivers.truncate(300);
+        Some(Value::Array(drivers))
+    }
+
+    fn drivers_fast() -> Option<Value> {
+        drivers_registry().filter(|v| v.as_array().is_some_and(|a| !a.is_empty())).or_else(drivers)
     }
 
     /// Reads the signed driver store for the hardware classes shown in the

@@ -40,6 +40,8 @@ const VT_R4: u16 = 4;
 const VT_R8: u16 = 5;
 const VT_BSTR: u16 = 8;
 const VT_BOOL: u16 = 11;
+const VT_I8: u16 = 20;
+const VT_UI8: u16 = 21;
 const VT_UI2: u16 = 18;
 const VT_UI4: u16 = 19;
 
@@ -80,6 +82,19 @@ impl Variant {
             VT_UI4 => Some(u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])),
             VT_I2 => i16::from_ne_bytes([bytes[0], bytes[1]]).try_into().ok(),
             VT_UI2 => Some(u32::from(u16::from_ne_bytes([bytes[0], bytes[1]]))),
+            VT_BSTR => self.as_string()?.trim().parse().ok(),
+            _ => None,
+        }
+    }
+
+    fn as_u64(&self) -> Option<u64> {
+        match self.vt {
+            VT_UI8 => Some(self.data[0] as u64),
+            VT_I8 => Some(self.data[0] as u64),
+            VT_UI4 => Some(self.data[0] as u32 as u64),
+            VT_I4 => i32::from_ne_bytes(self.data[0].to_ne_bytes()[..4].try_into().ok()?).try_into().ok(),
+            VT_UI2 => Some(u64::from(self.data[0] as u16)),
+            VT_I2 => i16::from_ne_bytes(self.data[0].to_ne_bytes()[..2].try_into().ok()?).try_into().ok(),
             VT_BSTR => self.as_string()?.trim().parse().ok(),
             _ => None,
         }
@@ -216,6 +231,10 @@ impl WmiRow {
 
     pub fn u32(&self, property: &str) -> Option<u32> {
         self.get_variant(property)?.as_u32()
+    }
+
+    pub fn u64(&self, property: &str) -> Option<u64> {
+        self.get_variant(property)?.as_u64()
     }
 
     pub fn f32(&self, property: &str) -> Option<f32> {
