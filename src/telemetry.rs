@@ -519,6 +519,7 @@ fn estimate_vram_bandwidth_gbps(mem_clock_mhz: u32, bus_width_bits: u32, vram_ty
     (gbps > 1.0 && gbps < 10_000.0).then_some(gbps as f32)
 }
 
+#[allow(unused_mut)]
 fn spawn_inner(
     shared: Arc<Mutex<Arc<Snapshot>>>,
     stop: Arc<AtomicBool>,
@@ -624,13 +625,10 @@ fn spawn_inner(
             }
 
             let mut components: Option<Components> = None;
-            #[allow(unused_mut)]
             let mut nvidia = Vec::new();
             let mut gpu_telemetry: Vec<GpuTelemetry> = Vec::new();
             let mut extra_temps: Vec<Sensor> = Vec::new();
-            #[allow(unused_mut)]
             let mut extra_fans: Vec<Sensor> = Vec::new();
-            #[allow(unused_mut)]
             let mut extra_metrics: Vec<Sensor> = Vec::new();
 
             // Sample NVAPI once per tick (sub-degree GPU Core + GPU Hot Spot + Fan RPM + Voltage + VRAM specs)
@@ -925,25 +923,15 @@ fn spawn_inner(
                     None
                 };
 
-                #[allow(unused_mut)]
                 let mut temp_core_c = None;
-                #[allow(unused_mut)]
                 let mut temp_hotspot_c = None;
-                #[allow(unused_mut)]
                 let mut temp_memory_c = None;
-                #[allow(unused_mut)]
                 let mut clock_graphics_mhz = None;
-                #[allow(unused_mut)]
                 let mut clock_memory_mhz = None;
-                #[allow(unused_mut)]
                 let mut clock_video_mhz = None;
-                #[allow(unused_mut)]
                 let mut power_draw_w = None;
-                #[allow(unused_mut)]
                 let mut voltage_mv = None;
-                #[allow(unused_mut)]
                 let mut util_memory_pct = None;
-                #[allow(unused_mut)]
                 let mut amd_fans = Vec::new();
 
                 #[cfg(target_os = "windows")]
@@ -1081,9 +1069,7 @@ fn spawn_inner(
             let swap_total = system.total_swap();
             let swap_used = system.used_swap();
             let cores: Vec<f32> = system.cpus().iter().map(|c| c.cpu_usage()).collect();
-            #[allow(unused_mut)]
             let mut core_mhz: Vec<u64> = system.cpus().iter().map(|c| c.frequency()).collect();
-            #[allow(unused_mut)]
             let mut clock_source: &'static str = "OS";
             #[cfg(target_os = "windows")]
             if let Some(reader) = pdh_clocks.as_mut() {
@@ -1123,7 +1109,6 @@ fn spawn_inner(
             let readings = sensors.as_mut().map(|reader| reader.readings());
             // Logical CPU tiles use only the platform reader's topology mapping.
             // Provider-labelled thermal channels are published independently below.
-            #[allow(unused_mut)]
             let mut core_celsius =
                 sensors.as_ref().zip(readings.as_ref()).map_or_else(Vec::new, |(reader, readings)| reader.core_temperatures(readings, system.cpus()));
 

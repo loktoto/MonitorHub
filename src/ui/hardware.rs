@@ -29,6 +29,13 @@ fn format_hours_with_days(hours: u64) -> String {
     }
 }
 
+fn clock_with_max(clock: Option<u32>, max: Option<u32>) -> Option<String> {
+    clock.map(|clk| match max {
+        Some(max) => format!("{clk} MHz (Max {max} MHz)"),
+        None => format!("{clk} MHz"),
+    })
+}
+
 fn match_graphics_spec<'a>(gpu: &GpuTelemetry, inventory: &[GpuTelemetry], specs: Option<&'a SystemSpecs>) -> Option<&'a specs::GraphicsSpec> {
     let graphics = &specs?.graphics;
     let pci = parse_graphics_address(&gpu.pci_bus_id);
@@ -531,39 +538,19 @@ impl App {
                     spec_row_opt(&mut left_rows, "VRAM Free", gpu.vram_free_bytes.map(|free| format!("{:.2} GiB", gib(free))));
                     spec_row_opt(&mut left_rows, "Shared Memory", gpu.shared_memory_bytes.map(|shared| format!("{:.2} GiB", gib(shared))));
                     let drv = if !gpu.driver_version.is_empty() { gpu.driver_version.as_str() } else { os_spec.map_or("", |s| s.driver.as_str()) };
-                    spec_row_opt(
-                        &mut left_rows,
-                        "Driver",
-                        Some(os_spec.filter(|s| !s.driver_date.is_empty()).map_or_else(|| drv.to_owned(), |sp| format!("{drv} ({})", sp.driver_date))),
-                    );
+                    let driver_val = os_spec.filter(|s| !s.driver_date.is_empty()).map_or_else(|| drv.to_owned(), |sp| format!("{drv} ({})", sp.driver_date));
+                    spec_row_opt(&mut left_rows, "Driver", Some(driver_val));
                     let vbios = if !gpu.vbios_version.is_empty() { gpu.vbios_version.as_str() } else { os_spec.map_or("", |s| s.bios.as_str()) };
-                    spec_row_opt(
-                        &mut left_rows,
-                        "Video BIOS",
-                        Some(os_spec.filter(|s| !s.bios_date.is_empty()).map_or_else(|| vbios.to_owned(), |sp| format!("{vbios} ({})", sp.bios_date))),
-                    );
+                    let vbios_val = os_spec.filter(|s| !s.bios_date.is_empty()).map_or_else(|| vbios.to_owned(), |sp| format!("{vbios} ({})", sp.bios_date));
+                    spec_row_opt(&mut left_rows, "Video BIOS", Some(vbios_val));
                     spec_row_opt(&mut left_rows, "Display mode", os_spec.map(|sp| sp.current_mode.as_str()));
                     spec_row_opt(&mut left_rows, "Refresh rate", os_spec.map(|sp| sp.refresh.as_str()));
                     spec_row_opt(&mut left_rows, "Status", os_spec.map(|sp| sp.status.as_str()));
 
                     let mut right_rows = Vec::new();
-                    spec_row_opt(
-                        &mut right_rows,
-                        "Graphics clock",
-                        gpu.clock_graphics_mhz.map(|clk| match gpu.clock_max_graphics_mhz {
-                            Some(max) => format!("{clk} MHz (Max {max} MHz)"),
-                            None => format!("{clk} MHz"),
-                        }),
-                    );
+                    spec_row_opt(&mut right_rows, "Graphics clock", clock_with_max(gpu.clock_graphics_mhz, gpu.clock_max_graphics_mhz));
                     spec_row_opt(&mut right_rows, "SM clock", gpu.clock_sm_mhz.map(|clk| format!("{clk} MHz")));
-                    spec_row_opt(
-                        &mut right_rows,
-                        "Memory clock",
-                        gpu.clock_memory_mhz.map(|clk| match gpu.clock_max_memory_mhz {
-                            Some(max) => format!("{clk} MHz (Max {max} MHz)"),
-                            None => format!("{clk} MHz"),
-                        }),
-                    );
+                    spec_row_opt(&mut right_rows, "Memory clock", clock_with_max(gpu.clock_memory_mhz, gpu.clock_max_memory_mhz));
                     spec_row_opt(&mut right_rows, "Video clock", gpu.clock_video_mhz.map(|clk| format!("{clk} MHz")));
                     spec_row_opt(&mut right_rows, "Core voltage", gpu.voltage_mv.map(|mv| format!("{mv:.1} mV ({:.3} V)", mv / 1000.0)));
                     spec_row_opt(
@@ -1018,11 +1005,8 @@ impl App {
                         if !drive.link.is_empty() {
                             spec_row(&mut spec_rows, "Interface / Link", drive.link.as_str());
                         }
-                        spec_row_opt(
-                            &mut spec_rows,
-                            "TRIM",
-                            drive.trim.or_else(|| live.and_then(|h| h.trim_enabled)).map(|trim| if trim { "Enabled" } else { "Disabled" }),
-                        );
+                        let trim = drive.trim.or_else(|| live.and_then(|h| h.trim_enabled));
+                        spec_row_opt(&mut spec_rows, "TRIM", trim.map(|trim| if trim { "Enabled" } else { "Disabled" }));
                         spec_rows!(spec_rows, "Firmware" => drive.firmware.as_str(), "Serial number" => drive.serial.as_str());
                         spec_row(&mut spec_rows, "Location", drive.location.as_str());
 
@@ -1044,11 +1028,8 @@ impl App {
                             for (name, val) in &h.extra_temps_c {
                                 spec_row(&mut smart_rows, format!("Thermal {name}"), format!("{val:.1} °C"));
                             }
-                            spec_row_opt(
-                                &mut smart_rows,
-                                "Endurance / Wear",
-                                h.percentage_used.map(|used| format!("{}% remaining ({used}% rated wear used)", 100u8.saturating_sub(used))),
-                            );
+                            let wear = h.percentage_used.map(|used| format!("{}% remaining ({used}% rated wear used)", 100u8.saturating_sub(used)));
+                            spec_row_opt(&mut smart_rows, "Endurance / Wear", wear);
                             if let Some(spare) = h.available_spare {
                                 let s = match h.available_spare_threshold {
                                     Some(th) => format!("{spare}% (Threshold {th}%)"),
@@ -1061,16 +1042,10 @@ impl App {
                             spec_row_opt(&mut smart_rows, "Power-on hours", h.power_on_hours.map(format_hours_with_days));
                             spec_row_opt(&mut smart_rows, "Power cycles", h.power_cycles.map(|cycles| cycles.to_string()));
                             spec_row_opt(&mut smart_rows, "Unsafe shutdowns", h.unsafe_shutdowns.map(|unsafe_sd| unsafe_sd.to_string()));
-                            spec_row_opt(
-                                &mut smart_rows,
-                                "Media errors",
-                                h.media_errors.map(|errs| if errs == 0 { "0 (Clean)".to_owned() } else { format!("{errs} ERRORS") }),
-                            );
-                            spec_row_opt(
-                                &mut smart_rows,
-                                "Critical warning",
-                                h.critical_warning.map(|cw| if cw == 0 { "None (0x00)".to_owned() } else { format!("ACTIVE (0x{cw:02X})") }),
-                            );
+                            let media = h.media_errors.map(|errs| if errs == 0 { "0 (Clean)".to_owned() } else { format!("{errs} ERRORS") });
+                            spec_row_opt(&mut smart_rows, "Media errors", media);
+                            let warning = h.critical_warning.map(|cw| if cw == 0 { "None (0x00)".to_owned() } else { format!("ACTIVE (0x{cw:02X})") });
+                            spec_row_opt(&mut smart_rows, "Critical warning", warning);
                         }
 
                         // Remaining health bar when available
