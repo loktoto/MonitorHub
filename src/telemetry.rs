@@ -1353,6 +1353,8 @@ fn push_gpu_opt(out: &mut Vec<Sensor>, key: String, label: String, source: &'sta
     }
 }
 
+/// Hot-spot variant of `push_gpu_opt` (used by the Windows NVAPI block only).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn push_hotspot(out: &mut Vec<Sensor>, key: String, label: String, source: &'static str, device: &str, value: Option<f32>) {
     if let Some(v) = value {
         out.push(Sensor::new(key, label, source, HardwareDomain::Gpu, device.to_owned(), Some(v), Unit::Celsius).with_hot_spot(true));

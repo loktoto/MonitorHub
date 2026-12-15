@@ -131,6 +131,19 @@ fn adaptive_plan(rounds: u64, full_groups: u32) -> (u32, u32) {
     }
 }
 
+/// Largest word count dispatchable in a single wgpu compute dispatch:
+/// one dispatch may span at most `max_groups` workgroups of 64 threads and
+/// at most `binding_bytes` of storage binding. Rounded down to a whole
+/// workgroup (64 words), at least one workgroup. Metal/Vulkan typically
+/// report 65535 groups, so a flat 16 MiB dispatch (65536 groups) is invalid
+/// there even though D3D11 accepts it.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+fn dispatch_chunk_words(max_groups: u32, binding_bytes: u32) -> usize {
+    let by_groups = max_groups.max(1) as usize * 64;
+    let by_binding = (binding_bytes as usize / 4).max(64);
+    (by_groups.min(by_binding) / 64 * 64).max(64)
+}
+
 const READBACK_TIMEOUT: Duration = Duration::from_secs(15);
 
 struct VerifiedRun<'a> {
@@ -1481,7 +1494,16 @@ mod platform {
     ) -> Result<ComputeOutcome, ComputeError> {
         use wgpu::util::DeviceExt;
         let (adapter, device, queue, errors) = wgpu_setup(adapter, "VRAM sweep")?;
+        if words == 0 {
+            return Err(ComputeError::Failed("GPU compute size is zero".into()));
+        }
         let info = adapter.get_info();
+        // Metal/Vulkan cap dispatch width (max_compute_workgroups_per_dimension,
+        // typically 65535); the D3D11 path has no such limit. Split the output
+        // into chunks that fit one dispatch each, holding all chunk buffers
+        // simultaneously (same total GPU memory as one big buffer).
+        let limits = adapter.limits();
+        let cap_words = dispatch_chunk_words(limits.max_compute_workgroups_per_dimension, limits.max_storage_buffer_binding_size);
         let shader_source = format!(
             r#"
 @group(0) @binding(0) var<storage, read_write> output: array<u32>;
@@ -1503,22 +1525,28 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
             compilation_options: Default::default(),
             cache: None,
         });
-        let bytes = vec![0u8; words * 4];
-        let output = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("compute output"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        });
+        let mut chunks: Vec<(wgpu::Buffer, wgpu::BindGroup, usize)> = Vec::new();
+        let mut offset = 0usize;
+        while offset < words {
+            let len = cap_words.min(words - offset);
+            let output = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("compute output"),
+                contents: &vec![0u8; len * 4],
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            });
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: output.as_entire_binding() }],
+            });
+            chunks.push((output, bind, len));
+            offset += len;
+        }
         let staging = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
-            size: bytes.len() as u64,
+            size: (cap_words * 4) as u64,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: output.as_entire_binding() }],
         });
         if let Some(e) = pollster::block_on(device.pop_error_scope()) {
             return Err(ComputeError::Failed(format!("GPU setup failed: {e}")));
@@ -1536,42 +1564,52 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
             deadline,
         };
         run_verified_compute(&run, on_progress, |rounds, expected| {
-            let mut encoder = device.create_command_encoder(&Default::default());
-            {
-                let mut pass = encoder.begin_compute_pass(&Default::default());
-                pass.set_pipeline(&pipeline);
-                pass.set_bind_group(0, &bind, &[]);
-                let (groups, repeats) = if run.adaptive { adaptive_plan(rounds, (words / 64) as u32) } else { ((words / 64) as u32, 1) };
-                for _ in 0..repeats {
-                    pass.dispatch_workgroups(groups, 1, 1);
-                }
-            }
-            encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, bytes.len() as u64);
-            queue.submit(Some(encoder.finish()));
-            if !wgpu_wait_mapped(&device, &staging, &errors, cancel, deadline, &format!("after {rounds} verified dispatches"))? {
-                return Ok(RoundResult::Cancelled);
-            }
-            let slice = staging.slice(..);
-            let mut mismatch: Option<(usize, u32, u32)> = None;
-            {
-                let data = slice.get_mapped_range();
-                let (chunks, _) = data.as_chunks::<4>();
-                for (index, word) in chunks.iter().enumerate() {
-                    let value = u32::from_le_bytes(*word);
-                    if value != expected[index] {
-                        mismatch = Some((index, expected[index], value));
-                        break;
+            let (total_groups, repeats) = if run.adaptive { adaptive_plan(rounds, (words / 64) as u32) } else { ((words / 64) as u32, 1) };
+            let mut budget = total_groups as usize;
+            let mut offset = 0usize;
+            for (output, bind, len) in &chunks {
+                let dispatch_groups = budget.min(len / 64);
+                budget = budget.saturating_sub(dispatch_groups);
+                let mut encoder = device.create_command_encoder(&Default::default());
+                {
+                    let mut pass = encoder.begin_compute_pass(&Default::default());
+                    if dispatch_groups > 0 {
+                        pass.set_pipeline(&pipeline);
+                        pass.set_bind_group(0, bind, &[]);
+                        for _ in 0..repeats {
+                            pass.dispatch_workgroups(dispatch_groups as u32, 1, 1);
+                        }
                     }
                 }
+                encoder.copy_buffer_to_buffer(output, 0, &staging, 0, (*len * 4) as u64);
+                queue.submit(Some(encoder.finish()));
+                if !wgpu_wait_mapped(&device, &staging, &errors, cancel, deadline, &format!("after {rounds} verified dispatches"))? {
+                    return Ok(RoundResult::Cancelled);
+                }
+                let slice = staging.slice(..);
+                let mut mismatch: Option<(usize, u32, u32)> = None;
+                {
+                    let data = slice.get_mapped_range();
+                    let (chunk, _) = data.as_chunks::<4>();
+                    for (local, word) in chunk[..*len].iter().enumerate() {
+                        let value = u32::from_le_bytes(*word);
+                        let want = expected[offset + local];
+                        if value != want {
+                            mismatch = Some((offset + local, want, value));
+                            break;
+                        }
+                    }
+                }
+                staging.unmap();
+                if let Some(found) = mismatch {
+                    return Ok(RoundResult::Mismatch(found));
+                }
+                offset += len;
             }
-            staging.unmap();
             if let Some(e) = errors.lock().map_err(|_| ComputeError::Failed("GPU error state unavailable".into()))?.take() {
                 return Err(ComputeError::Failed(format!("GPU error: {e}")));
             }
-            Ok(match mismatch {
-                Some(found) => RoundResult::Mismatch(found),
-                None => RoundResult::Verified,
-            })
+            Ok(RoundResult::Verified)
         })
     }
 
@@ -1587,13 +1625,23 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
         on_progress: &mut dyn FnMut(u64, u64, &str),
     ) -> Result<ComputeOutcome, ComputeError> {
         let (adapter, device, queue, errors) = wgpu_setup(adapter, "3D render test")?;
+        if total_bytes == 0 {
+            return Err(ComputeError::Failed("VRAM sweep size is zero".into()));
+        }
         let info = adapter.get_info();
 
-        // Chunk size must fit the storage-binding limit; all chunk buffers
-        // stay allocated together so the sweep covers distinct GPU memory.
+        // Chunk size must fit the storage-binding limit and one dispatch's
+        // workgroup-width limit (Metal/Vulkan cap at typically 65535);
+        // all chunk buffers stay allocated together so the sweep covers
+        // distinct GPU memory.
         let limits = adapter.limits();
         let binding_cap = u64::from(limits.max_storage_buffer_binding_size);
-        let chunk_bytes = VRAM_CHUNK_BYTES.min(binding_cap.max(4 * 1024 * 1024)).max(4 * 1024 * 1024);
+        let wg_cap = u64::from(limits.max_compute_workgroups_per_dimension.max(1)) * 64 * 4;
+        let mut chunk_bytes = VRAM_CHUNK_BYTES.min(binding_cap.max(4 * 1024 * 1024)).min(wg_cap);
+        chunk_bytes -= chunk_bytes % 256;
+        if chunk_bytes < 256 {
+            chunk_bytes = 256;
+        }
         let chunk_words = (chunk_bytes / 4) as u32;
         let chunks = total_bytes.div_ceil(chunk_bytes) as usize;
         let effective_mib = chunks as u64 * chunk_bytes / (1024 * 1024);
@@ -2022,6 +2070,24 @@ mod tests {
         assert_eq!(adaptive_plan(1800, 400), (400, 3));
         assert_eq!(adaptive_plan(600, 2), (1, 1));
         assert_eq!(adaptive_plan(2400, 400), (400, 1));
+    }
+
+    #[test]
+    fn dispatch_chunk_words_respects_backend_dispatch_limits() {
+        // Metal/Vulkan-typical: 65535 groups x 64 threads, large binding cap.
+        // A flat 16 MiB buffer needs 65536 groups and must split in two.
+        assert_eq!(dispatch_chunk_words(65535, 128 * 1024 * 1024), 65535 * 64);
+        // Tiny reported binding limit wins over the group limit.
+        assert_eq!(dispatch_chunk_words(65535, 4096), 1024);
+        // Degenerate limits still yield one workgroup.
+        assert_eq!(dispatch_chunk_words(0, 0), 64);
+        // Result is always a whole number of workgroups within both limits.
+        for (groups, binding) in [(1u32, 256u32), (16, 1 << 20), (65535, 1 << 27), (1024, 9999)] {
+            let chunk = dispatch_chunk_words(groups, binding);
+            assert_eq!(chunk % 64, 0);
+            assert!(chunk / 64 <= groups.max(1) as usize);
+            assert!(chunk * 4 <= (binding as usize).max(256));
+        }
     }
 
     #[test]
