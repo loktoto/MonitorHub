@@ -46,6 +46,15 @@ jobs:
           sudo apt-get install -y \
             libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev \
             libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+      - name: Probe vector FMA path (AVX-512 where the runner CPU supports it)
+        run: cargo test --locked --lib vector_fma_matches_scalar_body_on_this_cpu -- --nocapture
+      - name: Report host CPU AVX-512 support (Linux)
+        if: runner.os == 'Linux'
+        run: grep -m1 flags /proc/cpuinfo | tr ' ' '\n' | grep avx512f || echo "avx512f not advertised by this runner"
+      - name: Report host CPU model (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: (Get-CimInstance Win32_Processor).Name
       - run: cargo test --locked --all-targets
 
   minimum-rust:

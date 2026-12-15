@@ -2682,7 +2682,15 @@ mod tests {
     #[test]
     fn vector_fma_matches_scalar_body_on_this_cpu() {
         // Whichever path runtime detection picks here (AVX-512, AVX2 or
-        // scalar), the folded checksum must equal the scalar body's.
+        // scalar), the folded checksum must equal the scalar body's. The
+        // detected features are printed so CI logs show which path ran.
+        #[cfg(target_arch = "x86_64")]
+        println!(
+            "vector_fma path probe: avx512f={} avx2={} fma={}",
+            is_x86_feature_detected!("avx512f"),
+            is_x86_feature_detected!("avx2"),
+            is_x86_feature_detected!("fma")
+        );
         let expected = vector_fma_body!();
         assert_eq!(vector_fma_calculation(), expected);
     }
