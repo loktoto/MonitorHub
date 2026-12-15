@@ -283,6 +283,69 @@ pub fn empty_note(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(11.0).color(MUTED).italics());
 }
 
+pub fn badge_if(ui: &mut egui::Ui, show: bool, text: &str, color: Color32) {
+    if show {
+        mono_badge(ui, text, color);
+    }
+}
+
+pub fn show_opt<T>(ui: &mut egui::Ui, value: Option<T>, f: impl FnOnce(&mut egui::Ui, T)) {
+    if let Some(v) = value {
+        f(ui, v);
+    }
+}
+
+pub fn chip_if(ui: &mut egui::Ui, show: bool, text: &str, color: Color32) {
+    if show {
+        chip(ui, text, color);
+    }
+}
+
+pub fn loading_row(ui: &mut egui::Ui, text: &str) {
+    ui.horizontal(|ui| {
+        ui.spinner();
+        ui.label(RichText::new(text).size(11.0).color(MUTED));
+    });
+}
+
+pub fn push_opt<T>(vec: &mut Vec<String>, value: Option<T>, text: impl FnOnce(T) -> String) {
+    if let Some(v) = value {
+        vec.push(text(v));
+    }
+}
+
+pub fn push_if(vec: &mut Vec<String>, cond: bool, text: impl FnOnce() -> String) {
+    if cond {
+        vec.push(text());
+    }
+}
+
+pub fn kpi_pod(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: Color32) {
+    let f = egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(9, 7));
+    f.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new(label).size(9.0).strong().color(MUTED));
+        ui.add_space(1.0);
+        ui.label(RichText::new(value).monospace().size(14.5).strong().color(color));
+        if !sub.is_empty() {
+            ui.label(RichText::new(sub).size(9.5).color(TEXT_DIM));
+        }
+    });
+}
+
+pub fn kpi_grid(ui: &mut egui::Ui, narrow: bool, cols: usize, kpis: &[(&str, String, String, Color32)]) {
+    for row in kpis.chunks(cols) {
+        ui.columns(row.len(), |col_uis| {
+            for ((label, value, sub, color), col_ui) in row.iter().zip(col_uis) {
+                kpi_pod(col_ui, label, value, sub, *color);
+            }
+        });
+        if narrow {
+            ui.add_space(4.0);
+        }
+    }
+}
+
 pub fn page_rule(ui: &mut egui::Ui) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), egui::Sense::hover());

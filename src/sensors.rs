@@ -182,21 +182,23 @@ pub fn classify_domain(device: &str, label: &str, key: &str) -> HardwareDomain {
     let dev = device.to_ascii_lowercase();
     let lbl = label.to_ascii_lowercase();
     let k = key.to_ascii_lowercase();
+    let has = |text: &str, needles: &[&str]| needles.iter().any(|needle| text.contains(needle));
+    let starts = |text: &str, prefixes: &[&str]| prefixes.iter().any(|prefix| text.starts_with(prefix));
 
     // 1. Explicit device path / provider prefixes (highest precision)
-    if k.starts_with("nvml:") || k.starts_with("nvapi:") || k.contains("/gpu-") {
+    if starts(&k, &["nvml:", "nvapi:"]) || k.contains("/gpu-") {
         return HardwareDomain::Gpu;
     }
-    if k.starts_with("nvme:") || k.starts_with("storage:") || k.contains("/nvme/") || k.contains("/hdd/") || k.contains("/ssd/") {
+    if starts(&k, &["nvme:", "storage:"]) || has(&k, &["/nvme/", "/hdd/", "/ssd/"]) {
         return HardwareDomain::Storage;
     }
-    if k.contains("/intelcpu/") || k.contains("/amdcpu/") || k.starts_with("cpu:") {
+    if has(&k, &["/intelcpu/", "/amdcpu/"]) || k.starts_with("cpu:") {
         return HardwareDomain::Cpu;
     }
-    if k.contains("/ram/") || k.contains("/memory/") {
+    if has(&k, &["/ram/", "/memory/"]) {
         return HardwareDomain::Memory;
     }
-    if k.contains("/lpc/") || k.contains("/mainboard/") || k.contains("/motherboard/") || k.starts_with("\\_tz") || k.starts_with("acpi\\") {
+    if has(&k, &["/lpc/", "/mainboard/", "/motherboard/"]) || starts(&k, &["\\_tz", "acpi\\"]) {
         return HardwareDomain::Motherboard;
     }
     if k.contains("/battery/") {
@@ -207,133 +209,76 @@ pub fn classify_domain(device: &str, label: &str, key: &str) -> HardwareDomain {
     }
 
     // 2. Device name classification
-    if dev.starts_with("cpu [#")
-        || dev.contains("ryzen")
-        || dev.contains("epyc")
-        || dev.contains("threadripper")
-        || dev.contains("athlon")
-        || dev.contains("intel core")
-        || dev.contains("intel(r) core")
-        || dev.contains("xeon")
-        || dev.contains("pentium")
-        || dev.contains("celeron")
-        || dev.contains("intel cpu")
-        || dev.contains("amd cpu")
+    if starts(&dev, &["cpu [#"])
+        || has(&dev, &["ryzen", "epyc", "threadripper", "athlon", "intel core", "intel(r) core", "xeon", "pentium", "celeron", "intel cpu", "amd cpu"])
         || dev == "cpu"
     {
         return HardwareDomain::Cpu;
     }
-    if dev.starts_with("gpu [#")
-        || dev.contains("geforce")
-        || dev.contains("radeon")
-        || dev.contains("quadro")
-        || dev.contains("nvidia")
-        || dev.contains("rtx ")
-        || dev.contains("gtx ")
-        || dev.contains("intel arc")
-        || dev.contains("uhd graphics")
-        || dev.contains("iris")
-        || dev.contains("amd gpu")
-        || dev.contains("nvidia gpu")
+    if starts(&dev, &["gpu [#"])
+        || has(&dev, &["geforce", "radeon", "quadro", "nvidia", "rtx ", "gtx ", "intel arc", "uhd graphics", "iris", "amd gpu", "nvidia gpu"])
         || dev == "gpu"
     {
         return HardwareDomain::Gpu;
     }
-    if dev.contains("s.m.a.r.t.")
-        || dev.contains("nvme")
-        || dev.contains("ssd")
-        || dev.contains("hdd")
-        || dev.contains("sata drive")
-        || dev.contains("drive ")
-        || dev.contains("samsung 9")
-        || dev.contains("samsung 8")
-        || dev.contains("crucial")
-        || dev.contains("mx500")
-        || dev.contains("bx500")
-        || dev.contains("sx8200")
-        || dev.contains("wdc ")
-        || dev.contains("wd_black")
-        || dev.contains("seagate")
-        || dev.contains("kioxia")
-        || dev.contains("sabrent")
-        || dev.contains("solidigm")
-    {
+    if has(
+        &dev,
+        &[
+            "s.m.a.r.t.",
+            "nvme",
+            "ssd",
+            "hdd",
+            "sata drive",
+            "drive ",
+            "samsung 9",
+            "samsung 8",
+            "crucial",
+            "mx500",
+            "bx500",
+            "sx8200",
+            "wdc ",
+            "wd_black",
+            "seagate",
+            "kioxia",
+            "sabrent",
+            "solidigm",
+        ],
+    ) {
         return HardwareDomain::Storage;
     }
-    if dev.contains("dimm")
-        || dev.contains("ddr3")
-        || dev.contains("ddr4")
-        || dev.contains("ddr5")
-        || dev.contains("lpddr")
-        || dev.contains("memory")
-        || dev.contains("ram")
-        || dev.contains("spd")
-    {
+    if has(&dev, &["dimm", "ddr3", "ddr4", "ddr5", "lpddr", "memory", "ram", "spd"]) {
         return HardwareDomain::Memory;
     }
     if dev.contains("battery") || dev.starts_with("bat") {
         return HardwareDomain::Battery;
     }
-    if dev.contains("wi-fi") || dev.contains("wifi") || dev.contains("ethernet") || dev.contains("network") || dev.contains("wlan") || dev.contains("iwlwifi") {
+    if has(&dev, &["wi-fi", "wifi", "ethernet", "network", "wlan", "iwlwifi"]) {
         return HardwareDomain::Network;
     }
-    if dev.contains("motherboard")
-        || dev.contains("mainboard")
-        || dev.contains("board")
-        || dev.contains("chipset")
-        || dev.contains("nuvoton")
-        || dev.contains("ite ")
-        || dev.contains("super-i/o")
-        || dev.contains("acpi")
-        || dev.contains("asus")
-        || dev.contains("gigabyte")
-        || dev.contains("msi ")
-        || dev.contains("asrock")
-    {
+    if has(&dev, &["motherboard", "mainboard", "board", "chipset", "nuvoton", "ite ", "super-i/o", "acpi", "asus", "gigabyte", "msi ", "asrock"]) {
         return HardwareDomain::Motherboard;
     }
 
     // 3. Label fallback
-    if lbl.contains("gpu") || lbl.contains("vram") || lbl.contains("hot spot") || lbl.contains("hotspot") || lbl.contains("junction") {
+    if has(&lbl, &["gpu", "vram", "hot spot", "hotspot", "junction"]) {
         return HardwareDomain::Gpu;
     }
-    if lbl.contains("cpu")
-        || lbl.contains("tctl")
-        || lbl.contains("tdie")
-        || lbl.contains("ccd")
-        || lbl.contains("p-core")
-        || lbl.contains("e-core")
-        || lbl.starts_with("core #")
-        || lbl.starts_with("core ")
-        || lbl.contains("package")
-    {
+    if has(&lbl, &["cpu", "tctl", "tdie", "ccd", "p-core", "e-core", "package"]) || starts(&lbl, &["core #", "core "]) {
         return HardwareDomain::Cpu;
     }
-    if lbl.contains("nvme") || lbl.contains("ssd") || lbl.contains("hdd") || lbl.contains("drive") || lbl.contains("nand") {
+    if has(&lbl, &["nvme", "ssd", "hdd", "drive", "nand"]) {
         return HardwareDomain::Storage;
     }
-    if lbl.contains("dimm") || lbl.contains("dram") || lbl.contains("memory") || lbl.contains("spd") {
+    if has(&lbl, &["dimm", "dram", "memory", "spd"]) {
         return HardwareDomain::Memory;
     }
     if lbl.contains("battery") {
         return HardwareDomain::Battery;
     }
-    if lbl.contains("wi-fi") || lbl.contains("wireless") || lbl.contains("nic") {
+    if has(&lbl, &["wi-fi", "wireless", "nic"]) {
         return HardwareDomain::Network;
     }
-    if lbl.contains("acpi")
-        || lbl.contains("pch")
-        || lbl.contains("chipset")
-        || lbl.contains("vrm")
-        || lbl.contains("mos")
-        || lbl.contains("motherboard")
-        || lbl.contains("mainboard")
-        || lbl.contains("ambient")
-        || lbl.contains("chassis")
-        || lbl.contains("system")
-        || lbl.contains("northbridge")
-        || lbl.contains("heatsink")
-    {
+    if has(&lbl, &["acpi", "pch", "chipset", "vrm", "mos", "motherboard", "mainboard", "ambient", "chassis", "system", "northbridge", "heatsink"]) {
         return HardwareDomain::Motherboard;
     }
 

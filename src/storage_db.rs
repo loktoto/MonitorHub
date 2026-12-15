@@ -94,29 +94,20 @@ pub fn decode_ram_manufacturer(raw: &str) -> String {
     if upper.contains("A-DATA") || upper == "ADATA" {
         return "ADATA".into();
     }
-    if upper.contains("HYNIX") || upper.contains("HYUNDAI") {
-        return "SK Hynix".into();
-    }
-    if upper.contains("MICRON") {
-        return "Micron".into();
-    }
-    if upper.contains("CRUCIAL") {
-        return "Crucial".into();
-    }
-    if upper.contains("SAMSUNG") {
-        return "Samsung".into();
-    }
-    if upper.contains("KINGSTON") {
-        return "Kingston".into();
-    }
-    if upper.contains("CORSAIR") {
-        return "Corsair".into();
-    }
-    if upper.contains("G.SKILL") || upper.contains("GSKILL") {
-        return "G.Skill".into();
-    }
-    if upper.contains("TEAM") {
-        return "TeamGroup".into();
+    const SPELLINGS: &[(&str, &[&str])] = &[
+        ("SK Hynix", &["HYNIX", "HYUNDAI"]),
+        ("Micron", &["MICRON"]),
+        ("Crucial", &["CRUCIAL"]),
+        ("Samsung", &["SAMSUNG"]),
+        ("Kingston", &["KINGSTON"]),
+        ("Corsair", &["CORSAIR"]),
+        ("G.Skill", &["G.SKILL", "GSKILL"]),
+        ("TeamGroup", &["TEAM"]),
+    ];
+    for &(name, patterns) in SPELLINGS {
+        if patterns.iter().any(|p| upper.contains(p)) {
+            return name.into();
+        }
     }
     clean
 }
@@ -335,123 +326,64 @@ pub fn lookup_storage(model: &str, os_vendor: &str, protocol: &str, media: &str)
     StorageCatalogMatch { brand, nand_type, controller: "", dram_cache: "", form_factor }
 }
 
+struct BrandRule {
+    name: &'static str,
+    contains: &'static [&'static str],
+    prefixes: &'static [&'static str],
+    combos: &'static [(&'static str, &'static str)],
+}
+
+const BRAND_RULES: &[BrandRule] = &[
+    BrandRule { name: "Samsung", contains: &["SAMSUNG"], prefixes: &["MZ-", "MZV", "MZ7"], combos: &[] },
+    BrandRule { name: "Micron", contains: &["MICRON"], prefixes: &["MTFD"], combos: &[] },
+    BrandRule { name: "ADATA / XPG", contains: &["ADATA", "XPG"], prefixes: &["SX8200", "SU800", "SU650"], combos: &[] },
+    BrandRule { name: "Western Digital (WD)", contains: &["WESTERN DIGITAL", "WD BLACK", "WD BLUE"], prefixes: &["WDC", "WDS", "WD_", "WD "], combos: &[] },
+    BrandRule { name: "SanDisk", contains: &["SANDISK"], prefixes: &["SDSS"], combos: &[] },
+    BrandRule { name: "SK Hynix", contains: &["HYNIX"], prefixes: &["HFS", "HFM", "SHP", "SHG", "BC711", "PC711", "PC801"], combos: &[] },
+    BrandRule { name: "Solidigm", contains: &["SOLIDIGM"], prefixes: &[], combos: &[] },
+    BrandRule { name: "Intel", contains: &["INTEL"], prefixes: &["SSDP", "SSDSC"], combos: &[] },
+    BrandRule { name: "Kingston", contains: &["KINGSTON"], prefixes: &["SA400", "SKC", "SNV", "SFYR"], combos: &[] },
+    BrandRule { name: "Kioxia", contains: &["KIOXIA"], prefixes: &["KBG", "KXG"], combos: &[] },
+    BrandRule { name: "Toshiba", contains: &["TOSHIBA"], prefixes: &["THNS", "DT01", "HDWD", "MG0"], combos: &[] },
+    BrandRule { name: "Seagate", contains: &["SEAGATE"], prefixes: &["ST1", "ST2", "ST4", "ST6", "ST8", "ZP"], combos: &[] },
+    BrandRule { name: "Sabrent", contains: &["SABRENT"], prefixes: &["SB-RKT"], combos: &[] },
+    BrandRule { name: "Corsair", contains: &["CORSAIR"], prefixes: &["CSSD", "MP600", "MP700"], combos: &[] },
+    BrandRule { name: "Lexar", contains: &["LEXAR"], prefixes: &["LNM"], combos: &[] },
+    BrandRule { name: "TeamGroup", contains: &["TEAM"], prefixes: &["TM8", "T253"], combos: &[] },
+    BrandRule { name: "Transcend", contains: &[], prefixes: &[], combos: &[("TS", "MTE")] },
+    BrandRule { name: "Phison", contains: &["PHISON"], prefixes: &[], combos: &[] },
+    BrandRule { name: "YMTC / ZhiTai", contains: &["YMTC", "ZHITAI", "TIPLUS", "TIPRO"], prefixes: &[], combos: &[] },
+    BrandRule { name: "Patriot", contains: &["PATRIOT", "VIPER"], prefixes: &[], combos: &[] },
+    BrandRule { name: "PNY", contains: &["PNY"], prefixes: &["CS3", "CS2"], combos: &[] },
+    BrandRule { name: "Gigabyte / AORUS", contains: &["GIGABYTE", "AORUS"], prefixes: &[], combos: &[] },
+    BrandRule { name: "MSI", contains: &["MSI", "SPATIUM"], prefixes: &[], combos: &[] },
+    BrandRule { name: "Silicon Power", contains: &["SILICON POWER"], prefixes: &["SPCC"], combos: &[] },
+    BrandRule { name: "Apple", contains: &["APPLE"], prefixes: &[], combos: &[] },
+    BrandRule { name: "HGST / Western Digital", contains: &["HGST", "HITACHI"], prefixes: &[], combos: &[] },
+];
+
+fn brand_matches(text: &str, rule: &BrandRule) -> bool {
+    rule.contains.iter().any(|p| text.contains(p))
+        || rule.prefixes.iter().any(|p| text.starts_with(p))
+        || rule.combos.iter().any(|(prefix, part)| text.starts_with(prefix) && text.contains(part))
+}
+
 pub fn identify_storage_brand(model_upper: &str, vendor_upper: &str) -> &'static str {
-    let hay = [vendor_upper, model_upper];
-    for text in hay {
+    const CRUCIAL_MODELS: &[&str] = &["SSD", "MX", "BX", "P3", "P5", "T500", "T700"];
+    for text in [vendor_upper, model_upper] {
         if text.is_empty() {
             continue;
         }
-        if text.contains("SAMSUNG") || text.starts_with("MZ-") || text.starts_with("MZV") || text.starts_with("MZ7") {
+        if brand_matches(text, &BRAND_RULES[0]) {
             return "Samsung";
         }
-        if text.contains("CRUCIAL")
-            || text.starts_with("CT")
-                && (text.contains("SSD")
-                    || text.contains("MX")
-                    || text.contains("BX")
-                    || text.contains("P3")
-                    || text.contains("P5")
-                    || text.contains("T500")
-                    || text.contains("T700"))
-        {
+        if text.contains("CRUCIAL") || text.starts_with("CT") && CRUCIAL_MODELS.iter().any(|p| text.contains(p)) {
             return "Crucial (Micron)";
         }
-        if text.contains("MICRON") || text.starts_with("MTFD") {
-            return "Micron";
-        }
-        if text.contains("ADATA") || text.contains("XPG") || text.starts_with("SX8200") || text.starts_with("SU800") || text.starts_with("SU650") {
-            return "ADATA / XPG";
-        }
-        if text.contains("WESTERN DIGITAL")
-            || text.starts_with("WDC")
-            || text.starts_with("WDS")
-            || text.starts_with("WD_")
-            || text.starts_with("WD ")
-            || text.contains("WD BLACK")
-            || text.contains("WD BLUE")
-        {
-            return "Western Digital (WD)";
-        }
-        if text.contains("SANDISK") || text.starts_with("SDSS") {
-            return "SanDisk";
-        }
-        if text.contains("HYNIX")
-            || text.starts_with("HFS")
-            || text.starts_with("HFM")
-            || text.starts_with("SHP")
-            || text.starts_with("SHG")
-            || text.starts_with("BC711")
-            || text.starts_with("PC711")
-            || text.starts_with("PC801")
-        {
-            return "SK Hynix";
-        }
-        if text.contains("SOLIDIGM") {
-            return "Solidigm";
-        }
-        if text.contains("INTEL") || text.starts_with("SSDP") || text.starts_with("SSDSC") {
-            return "Intel";
-        }
-        if text.contains("KINGSTON") || text.starts_with("SA400") || text.starts_with("SKC") || text.starts_with("SNV") || text.starts_with("SFYR") {
-            return "Kingston";
-        }
-        if text.contains("KIOXIA") || text.starts_with("KBG") || text.starts_with("KXG") {
-            return "Kioxia";
-        }
-        if text.contains("TOSHIBA") || text.starts_with("THNS") || text.starts_with("DT01") || text.starts_with("HDWD") || text.starts_with("MG0") {
-            return "Toshiba";
-        }
-        if text.contains("SEAGATE")
-            || text.starts_with("ST1")
-            || text.starts_with("ST2")
-            || text.starts_with("ST4")
-            || text.starts_with("ST6")
-            || text.starts_with("ST8")
-            || text.starts_with("ZP")
-        {
-            return "Seagate";
-        }
-        if text.contains("SABRENT") || text.starts_with("SB-RKT") {
-            return "Sabrent";
-        }
-        if text.contains("CORSAIR") || text.starts_with("CSSD") || text.starts_with("MP600") || text.starts_with("MP700") {
-            return "Corsair";
-        }
-        if text.contains("LEXAR") || text.starts_with("LNM") {
-            return "Lexar";
-        }
-        if text.contains("TEAM") || text.starts_with("TM8") || text.starts_with("T253") {
-            return "TeamGroup";
-        }
-        if text.contains("TRANSCEND") || text.starts_with("TS") && text.contains("MTE") {
-            return "Transcend";
-        }
-        if text.contains("PHISON") {
-            return "Phison";
-        }
-        if text.contains("YMTC") || text.contains("ZHITAI") || text.contains("TIPLUS") || text.contains("TIPRO") {
-            return "YMTC / ZhiTai";
-        }
-        if text.contains("PATRIOT") || text.contains("VIPER") {
-            return "Patriot";
-        }
-        if text.contains("PNY") || text.starts_with("CS3") || text.starts_with("CS2") {
-            return "PNY";
-        }
-        if text.contains("GIGABYTE") || text.contains("AORUS") {
-            return "Gigabyte / AORUS";
-        }
-        if text.contains("MSI") || text.contains("SPATIUM") {
-            return "MSI";
-        }
-        if text.contains("SILICON POWER") || text.starts_with("SPCC") {
-            return "Silicon Power";
-        }
-        if text.contains("APPLE") {
-            return "Apple";
-        }
-        if text.contains("HGST") || text.contains("HITACHI") {
-            return "HGST / Western Digital";
+        for rule in &BRAND_RULES[1..] {
+            if brand_matches(text, rule) {
+                return rule.name;
+            }
         }
     }
     ""

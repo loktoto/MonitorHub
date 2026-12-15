@@ -3,7 +3,7 @@
 
 use crate::ui::{kind_label, theme::*, widgets::*, Page};
 use crate::App;
-use egui::{Color32, CornerRadius, RichText, Stroke};
+use egui::RichText;
 use monitor_hub::{
     diskbench, netcheck, smart,
     specs::{self, SystemSpecs},
@@ -18,19 +18,6 @@ use std::{
 pub(crate) enum SmartUpdate {
     Scan(Result<Vec<smart::Device>, String>),
     Read(String, Result<smart::SmartReport, String>),
-}
-
-fn kpi_pod(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: Color32) {
-    let f = egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(9, 7));
-    f.show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(RichText::new(label).size(9.0).strong().color(MUTED));
-        ui.add_space(1.0);
-        ui.label(RichText::new(value).monospace().size(14.5).strong().color(color));
-        if !sub.is_empty() {
-            ui.label(RichText::new(sub).size(9.5).color(TEXT_DIM));
-        }
-    });
 }
 
 fn format_hours_with_days(hours: u64) -> String {
@@ -144,7 +131,6 @@ impl App {
             let running = self.state.lock().map(|s| s.running).unwrap_or(false);
             if running && self.kind != kind {
                 glass_card(ui, |ui| {
-                    ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!("A {} check is already running. Only one check can run at a time.", kind_label(self.kind)));
                         if ghost_button(ui, self.locale.text("Open Stress Lab", "開啟壓力測試", "打开压力测试")).clicked() {
@@ -186,7 +172,6 @@ impl App {
             if domain == HardwareDomain::Motherboard && snapshot.pawnio_status != monitor_hub::sensors::PawnIoStatus::NotApplicable {
                 ui.add_space(10.0);
                 glass_card(ui, |ui| {
-                    ui.set_width(ui.available_width());
                     section_title(ui, title, Some(subtitle));
                     ui.add_space(6.0);
                     self.render_ring0_telemetry_strip(ui, snapshot);
@@ -197,7 +182,6 @@ impl App {
 
         ui.add_space(10.0);
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(ui, title, Some(subtitle));
             ui.add_space(6.0);
             if domain == HardwareDomain::Motherboard {
@@ -211,29 +195,16 @@ impl App {
     fn view_cpu_dive(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot, specs: Option<&SystemSpecs>, narrow: bool) {
         // Header identity pills
         compact_glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 let name = specs.map(|sp| sp.cpu.name.as_str()).filter(|s| !s.is_empty()).unwrap_or(&snapshot.cpu_name);
                 ui.label(RichText::new(name).size(14.5).strong().color(TEXT));
                 if let Some(sp) = specs {
-                    if !sp.cpu.architecture.is_empty() {
-                        mono_badge(ui, &sp.cpu.architecture, CYAN);
-                    }
-                    if !sp.cpu.codename.is_empty() {
-                        mono_badge(ui, &sp.cpu.codename, ACCENT);
-                    }
-                    if !sp.cpu.lithography.is_empty() {
-                        mono_badge(ui, &sp.cpu.lithography, VIOLET);
-                    }
-                    if sp.cpu.logical_cores.is_some() && sp.cpu.physical_cores.is_some_and(|p| sp.cpu.logical_cores.unwrap_or(0) > p) {
-                        chip(ui, "SMT", GREEN);
-                    }
-                    if let Some(true) = sp.cpu.virtualization {
-                        chip(ui, "VT / VIRT", ACCENT);
-                    }
-                    if let Some(true) = sp.cpu.hypervisor {
-                        chip(ui, "HYPERVISOR", MUTED);
-                    }
+                    badge_if(ui, !sp.cpu.architecture.is_empty(), &sp.cpu.architecture, CYAN);
+                    badge_if(ui, !sp.cpu.codename.is_empty(), &sp.cpu.codename, ACCENT);
+                    badge_if(ui, !sp.cpu.lithography.is_empty(), &sp.cpu.lithography, VIOLET);
+                    chip_if(ui, sp.cpu.logical_cores.is_some() && sp.cpu.physical_cores.is_some_and(|p| sp.cpu.logical_cores.unwrap_or(0) > p), "SMT", GREEN);
+                    chip_if(ui, sp.cpu.virtualization == Some(true), "VT / VIRT", ACCENT);
+                    chip_if(ui, sp.cpu.hypervisor == Some(true), "HYPERVISOR", MUTED);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ghost_button(ui, self.locale.text("Export System Report", "匯出系統報告", "导出系统报告")).clicked() {
@@ -292,23 +263,12 @@ impl App {
             ("CPU TEMPERATURE", temp_val, temp_sub, cpu_temp.map(|(_, c)| temperature_color(c)).unwrap_or(MUTED)),
             (fourth_lbl, fourth_val, fourth_sub, fourth_col),
         ];
-        let kpi_cols = if narrow { 2 } else { 4 };
-        for row in kpis.chunks(kpi_cols) {
-            ui.columns(kpi_cols, |cols| {
-                for ((label, val, sub, col), col_ui) in row.iter().zip(cols) {
-                    kpi_pod(col_ui, label, val, sub, *col);
-                }
-            });
-            if narrow {
-                ui.add_space(4.0);
-            }
-        }
+        kpi_grid(ui, narrow, if narrow { 2 } else { 4 }, &kpis);
         ui.add_space(10.0);
 
         // Top Bento: Identity, Caches & Instructions (left) + Thread Activity (right)
         let draw_identity = |ui: &mut egui::Ui| {
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 section_title(ui, "Processor Architecture & Clocks", Some("CPUID & OS telemetry"));
                 ui.add_space(6.0);
                 match specs {
@@ -354,18 +314,12 @@ impl App {
                             ui.add_space(10.0);
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new("CACHE HIERARCHY").size(9.5).strong().color(MUTED));
-                                if let Some(line) = cpu.cache_line_bytes {
-                                    mono_badge(ui, &format!("{line} B line"), MUTED);
-                                }
+                                show_opt(ui, cpu.cache_line_bytes, |ui, line| mono_badge(ui, &format!("{line} B line"), MUTED));
                             });
                             ui.add_space(4.0);
                             ui.columns(caches.len(), |cols| {
                                 for (i, (label, sz, ways)) in caches.iter().enumerate() {
-                                    let f = egui::Frame::NONE
-                                        .fill(INPUT)
-                                        .stroke(Stroke::new(1.0_f32, BORDER))
-                                        .corner_radius(CornerRadius::same(7))
-                                        .inner_margin(egui::Margin::same(8));
+                                    let f = inset_frame(7, egui::Margin::same(8));
                                     f.show(&mut cols[i], |ui| {
                                         ui.set_width(ui.available_width());
                                         ui.label(RichText::new(*label).size(9.5).strong().color(MUTED));
@@ -389,10 +343,7 @@ impl App {
                         }
                     }
                     None => {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(RichText::new("Reading processor inventory…").size(11.0).color(MUTED));
-                        });
+                        loading_row(ui, "Reading processor inventory…");
                     }
                 }
             });
@@ -400,7 +351,6 @@ impl App {
 
         let draw_topology = |ui: &mut egui::Ui| {
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 let hint = format!("{} {}", snapshot.cores.len(), self.locale.text("logical processors", "個邏輯處理器", "个逻辑处理器"));
                 section_title(ui, self.locale.text("CPU Thread Activity", "CPU 執行緒動態", "CPU 线程活动"), Some(&hint));
                 ui.add_space(6.0);
@@ -454,7 +404,6 @@ impl App {
             for (idx, gpu) in snapshot.gpu_telemetry.iter().enumerate() {
                 let os_spec = match_graphics_spec(gpu, &snapshot.gpu_telemetry, specs);
                 glass_card(ui, |ui| {
-                    ui.set_width(ui.available_width());
                     // Header row
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(&gpu.name).size(14.5).strong().color(TEXT));
@@ -463,15 +412,9 @@ impl App {
                         } else {
                             chip(ui, "HARDWARE", GREEN);
                         }
-                        if !gpu.architecture.is_empty() {
-                            mono_badge(ui, &gpu.architecture, ACCENT);
-                        }
-                        if !gpu.backend.is_empty() {
-                            mono_badge(ui, &gpu.backend, CYAN);
-                        }
-                        if !gpu.pstate.is_empty() {
-                            mono_badge(ui, &gpu.pstate, VIOLET);
-                        }
+                        badge_if(ui, !gpu.architecture.is_empty(), &gpu.architecture, ACCENT);
+                        badge_if(ui, !gpu.backend.is_empty(), &gpu.backend, CYAN);
+                        badge_if(ui, !gpu.pstate.is_empty(), &gpu.pstate, VIOLET);
                         for reason in &gpu.throttle_reasons {
                             let col = if reason.contains("Thermal") || reason.contains("Slowdown") {
                                 RED
@@ -498,25 +441,15 @@ impl App {
 
                     let load_str = gpu.util_gpu_pct.map(|u| format!("{u}%")).unwrap_or_else(|| "—".into());
                     let mut load_parts = Vec::new();
-                    if let Some(m) = gpu.util_memory_pct {
-                        load_parts.push(format!("Mem {m}%"));
-                    }
-                    if let Some(e) = gpu.util_encoder_pct {
-                        load_parts.push(format!("Enc {e}%"));
-                    }
-                    if let Some(d) = gpu.util_decoder_pct {
-                        load_parts.push(format!("Dec {d}%"));
-                    }
+                    push_opt(&mut load_parts, gpu.util_memory_pct, |m| format!("Mem {m}%"));
+                    push_opt(&mut load_parts, gpu.util_encoder_pct, |e| format!("Enc {e}%"));
+                    push_opt(&mut load_parts, gpu.util_decoder_pct, |d| format!("Dec {d}%"));
                     let load_sub = load_parts.join(" · ");
 
                     let pwr_str = gpu.power_draw_w.map(|w| format!("{w:.1} W")).unwrap_or_else(|| "—".into());
                     let mut pwr_parts = Vec::new();
-                    if let Some(lim) = gpu.power_limit_w {
-                        pwr_parts.push(format!("Lim {lim:.0} W"));
-                    }
-                    if let Some(mv) = gpu.voltage_mv {
-                        pwr_parts.push(format!("{mv:.0} mV"));
-                    }
+                    push_opt(&mut pwr_parts, gpu.power_limit_w, |lim| format!("Lim {lim:.0} W"));
+                    push_opt(&mut pwr_parts, gpu.voltage_mv, |mv| format!("{mv:.0} mV"));
                     let pwr_sub = pwr_parts.join(" · ");
 
                     let primary_fan = gpu.fans.first();
@@ -528,12 +461,8 @@ impl App {
                     let fan_sub = match primary_fan {
                         Some(f) => {
                             let mut fp = Vec::new();
-                            if let Some(pct) = f.duty_pct {
-                                fp.push(format!("{pct}% duty"));
-                            }
-                            if gpu.fans.len() > 1 {
-                                fp.push(format!("{} fans", gpu.fans.len()));
-                            }
+                            push_opt(&mut fp, f.duty_pct, |pct| format!("{pct}% duty"));
+                            push_if(&mut fp, gpu.fans.len() > 1, || format!("{} fans", gpu.fans.len()));
                             fp.join(" · ")
                         }
                         None => String::new(),
@@ -546,17 +475,7 @@ impl App {
                         ("POWER & VOLT", pwr_str, pwr_sub, AMBER),
                         ("FAN SPEED", fan_str, fan_sub, CYAN),
                     ];
-                    let cols = if narrow { 2 } else { 5 };
-                    for row in gpu_kpis.chunks(cols) {
-                        ui.columns(row.len(), |col_uis| {
-                            for ((lbl, val, sub, col), col_ui) in row.iter().zip(col_uis) {
-                                kpi_pod(col_ui, lbl, val, sub, *col);
-                            }
-                        });
-                        if narrow {
-                            ui.add_space(4.0);
-                        }
-                    }
+                    kpi_grid(ui, narrow, if narrow { 2 } else { 5 }, &gpu_kpis);
 
                     // Live VRAM usage bar + memory architecture badges
                     if let Some(total) = gpu.vram_total_bytes.filter(|&v| v > 0) {
@@ -576,21 +495,11 @@ impl App {
                             } else {
                                 ui.label(RichText::new(format!("{:.2} GiB Dedicated", gib(total))).monospace().size(12.0).strong().color(TEXT));
                             }
-                            if !gpu.vram_type.is_empty() {
-                                mono_badge(ui, &gpu.vram_type, CYAN);
-                            }
-                            if let Some(bw) = gpu.vram_bus_width {
-                                mono_badge(ui, &format!("{bw}-bit"), VIOLET);
-                            }
-                            if !gpu.vram_vendor.is_empty() {
-                                mono_badge(ui, &gpu.vram_vendor, ACCENT);
-                            }
-                            if let Some(gbps) = gpu.vram_bandwidth_gbps {
-                                mono_badge(ui, &format!("{gbps:.0} GB/s"), TEXT_DIM);
-                            }
-                            if let Some(cores) = gpu.cuda_cores {
-                                mono_badge(ui, &format!("{cores} CUDA Cores"), GREEN);
-                            }
+                            badge_if(ui, !gpu.vram_type.is_empty(), &gpu.vram_type, CYAN);
+                            show_opt(ui, gpu.vram_bus_width, |ui, bw| mono_badge(ui, &format!("{bw}-bit"), VIOLET));
+                            badge_if(ui, !gpu.vram_vendor.is_empty(), &gpu.vram_vendor, ACCENT);
+                            show_opt(ui, gpu.vram_bandwidth_gbps, |ui, gbps| mono_badge(ui, &format!("{gbps:.0} GB/s"), TEXT_DIM));
+                            show_opt(ui, gpu.cuda_cores, |ui, cores| mono_badge(ui, &format!("{cores} CUDA Cores"), GREEN));
                         });
                         if gpu.vram_used_bytes.is_some() {
                             ui.add_space(4.0);
@@ -622,18 +531,10 @@ impl App {
                     }
                     if !gpu.vram_type.is_empty() || gpu.vram_bus_width.is_some() || !gpu.vram_vendor.is_empty() {
                         let mut vspec = Vec::new();
-                        if !gpu.vram_type.is_empty() {
-                            vspec.push(gpu.vram_type.clone());
-                        }
-                        if let Some(bw) = gpu.vram_bus_width {
-                            vspec.push(format!("{bw}-bit"));
-                        }
-                        if !gpu.vram_vendor.is_empty() {
-                            vspec.push(gpu.vram_vendor.clone());
-                        }
-                        if let Some(gbps) = gpu.vram_bandwidth_gbps {
-                            vspec.push(format!("{gbps:.1} GB/s"));
-                        }
+                        push_if(&mut vspec, !gpu.vram_type.is_empty(), || gpu.vram_type.clone());
+                        push_opt(&mut vspec, gpu.vram_bus_width, |bw| format!("{bw}-bit"));
+                        push_if(&mut vspec, !gpu.vram_vendor.is_empty(), || gpu.vram_vendor.clone());
+                        push_opt(&mut vspec, gpu.vram_bandwidth_gbps, |gbps| format!("{gbps:.1} GB/s"));
                         spec_row(&mut left_rows, "VRAM Specs", vspec.join(" · "));
                     }
                     spec_row_opt(&mut left_rows, "VRAM Free", gpu.vram_free_bytes.map(|free| format!("{:.2} GiB", gib(free))));
@@ -724,7 +625,6 @@ impl App {
         } else {
             // Fallback for platforms/GPUs without structured NVML/NVAPI telemetry
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     section_title(
                         ui,
@@ -740,11 +640,7 @@ impl App {
                     empty_note(ui, "No graphics adapter reported.");
                 } else {
                     for gpu in &snapshot.gpus {
-                        let f = egui::Frame::NONE
-                            .fill(INPUT)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .corner_radius(CornerRadius::same(9))
-                            .inner_margin(egui::Margin::same(10));
+                        let f = inset_frame(9, egui::Margin::same(10));
                         f.show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
@@ -801,7 +697,6 @@ impl App {
         // API Capabilities & Frame Analysis shortcut
         ui.add_space(10.0);
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             if !snapshot.adapters.is_empty() {
                 egui::CollapsingHeader::new(self.locale.text("Graphics API Capabilities & Limits", "圖形 API 能力與規格上限", "图形 API 能力与规格上限"))
                     .default_open(snapshot.gpu_telemetry.is_empty())
@@ -862,21 +757,10 @@ impl App {
             ("MEMORY SPEED", speed_val, speed_sub, ACCENT),
             ("SLOTS & ECC", slots_val, ecc_sub, GREEN),
         ];
-        let cols = if narrow { 2 } else { 4 };
-        for row in mem_kpis.chunks(cols) {
-            ui.columns(cols, |col_uis| {
-                for ((lbl, val, sub, col), col_ui) in row.iter().zip(col_uis) {
-                    kpi_pod(col_ui, lbl, val, sub, *col);
-                }
-            });
-            if narrow {
-                ui.add_space(4.0);
-            }
-        }
+        kpi_grid(ui, narrow, if narrow { 2 } else { 4 }, &mem_kpis);
         ui.add_space(10.0);
 
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(ui, "Memory Usage & DIMM Topology", Some("Physical RAM, pagefile & per-DIMM SMBIOS specifications"));
             ui.add_space(6.0);
             if snapshot.memory_total == 0 {
@@ -992,10 +876,7 @@ impl App {
                     }
                 }
                 None => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(RichText::new("Reading memory modules…").size(11.0).color(MUTED));
-                    });
+                    loading_row(ui, "Reading memory modules…");
                 }
             }
         });
@@ -1015,7 +896,6 @@ impl App {
     // ---------------------------------------------------------------- Storage
     fn storage_benchmark(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         compact_glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Drive benchmark", "磁碟效能測試", "磁盘性能测试"),
@@ -1102,7 +982,6 @@ impl App {
 
     fn view_storage_dive(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot, specs: Option<&SystemSpecs>, narrow: bool) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(ui, "Physical Drives, NAND Flash & Live S.M.A.R.T.", (!narrow).then_some("Brand, flash type, controller, live temperature & health"));
             ui.add_space(8.0);
             if let Some(sp) = specs {
@@ -1111,34 +990,20 @@ impl App {
                 }
                 for (idx, drive) in sp.drives.iter().enumerate() {
                     let live = drive.matching_live_health(&snapshot.drive_health);
-                    let f = egui::Frame::NONE
-                        .fill(INPUT)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(CornerRadius::same(9))
-                        .inner_margin(egui::Margin::same(11));
+                    let f = inset_frame(9, egui::Margin::same(11));
                     f.show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         // Header row: Brand + Model + Protocol + Media + Capacity + Mapped Volumes + Temp + Health
                         ui.horizontal_wrapped(|ui| {
-                            if !drive.brand.is_empty() {
-                                chip(ui, &drive.brand.to_uppercase(), CYAN);
-                            }
+                            chip_if(ui, !drive.brand.is_empty(), &drive.brand.to_uppercase(), CYAN);
                             ui.label(RichText::new(&drive.model).size(13.0).strong().color(TEXT));
-                            if !drive.protocol.is_empty() {
-                                mono_badge(ui, &drive.protocol, ACCENT);
-                            }
-                            if !drive.media_type.is_empty() {
-                                mono_badge(ui, &drive.media_type, VIOLET);
-                            }
-                            if let Some(cap) = drive.capacity_bytes {
-                                mono_badge(ui, &format!("{} ({:.0} GiB)", decimal_bytes(cap), gib(cap)), TEXT_DIM);
-                            }
+                            badge_if(ui, !drive.protocol.is_empty(), &drive.protocol, ACCENT);
+                            badge_if(ui, !drive.media_type.is_empty(), &drive.media_type, VIOLET);
+                            show_opt(ui, drive.capacity_bytes, |ui, cap| mono_badge(ui, &format!("{} ({:.0} GiB)", decimal_bytes(cap), gib(cap)), TEXT_DIM));
                             for vol in &drive.volumes {
                                 mono_badge(ui, vol, GREEN);
                             }
-                            if let Some(temp) = live.and_then(|h| h.temperature_c) {
-                                chip(ui, &format!("{temp:.1} °C"), temperature_color(temp));
-                            }
+                            show_opt(ui, live.and_then(|h| h.temperature_c), |ui, temp| chip(ui, &format!("{temp:.1} °C"), temperature_color(temp)));
                             if let Some(pct) = live.and_then(|h| h.health_percent()) {
                                 let col = if pct >= 80 {
                                     GREEN
@@ -1261,10 +1126,7 @@ impl App {
                 }
                 ui.add_space(10.0);
             } else {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new("Reading physical storage inventory…").size(11.0).color(MUTED));
-                });
+                loading_row(ui, "Reading physical storage inventory…");
                 ui.add_space(8.0);
             }
 
@@ -1284,15 +1146,11 @@ impl App {
                     ui.label(RichText::new(&d.mount).monospace().strong().size(12.0).color(TEXT));
                     mono_badge(ui, &d.kind.to_uppercase(), MUTED);
                     if let Some(h) = health {
-                        if !h.drive_brand.is_empty() {
-                            mono_badge(ui, &h.drive_brand, CYAN);
-                        }
+                        badge_if(ui, !h.drive_brand.is_empty(), &h.drive_brand, CYAN);
                         if !h.drive_model.is_empty() {
                             ui.label(RichText::new(&h.drive_model).size(10.5).color(TEXT_DIM));
                         }
-                        if !h.smart.is_empty() {
-                            chip(ui, &h.smart.to_uppercase(), smart_color(&h.smart));
-                        }
+                        chip_if(ui, !h.smart.is_empty(), &h.smart.to_uppercase(), smart_color(&h.smart));
                     }
                     ui.label(
                         RichText::new(format!("{:.1} / {:.1} GiB free · R {} · W {}", gib(d.available), gib(d.total), bytes(d.read), bytes(d.written)))
@@ -1321,7 +1179,6 @@ impl App {
     // ---------------------------------------------------------------- Motherboard
     fn view_motherboard_dive(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot, specs: Option<&SystemSpecs>) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Mainboard, Chipset & BIOS", "主機板、晶片組與 BIOS", "主板、芯片组与 BIOS"),
@@ -1387,10 +1244,7 @@ impl App {
                     }
                 }
                 None => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(RichText::new("Reading mainboard inventory…").size(11.0).color(MUTED));
-                    });
+                    loading_row(ui, "Reading mainboard inventory…");
                 }
             }
         });
@@ -1414,7 +1268,6 @@ impl App {
     // ---------------------------------------------------------------- Drivers
     fn view_drivers_dive(&mut self, ui: &mut egui::Ui, specs: Option<&SystemSpecs>) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Installed Hardware Drivers", "已安裝的硬件驅動程式", "已安装的硬件驱动程序"),
@@ -1470,10 +1323,7 @@ impl App {
                 }
                 Some(_) => empty_note(ui, "No driver records reported on this platform."),
                 None => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(RichText::new("Reading OS driver store…").size(11.0).color(MUTED));
-                    });
+                    loading_row(ui, "Reading OS driver store…");
                 }
             }
         });
@@ -1485,7 +1335,6 @@ impl App {
         if let Some(sp) = specs {
             if !sp.network_adapters.is_empty() || sp.wifi_interface.is_some() {
                 glass_card(ui, |ui| {
-                    ui.set_width(ui.available_width());
                     section_title(ui, "Physical Network Adapters", Some("Hardware NICs, link speeds & MAC addresses"));
                     if let Some(wifi) = &sp.wifi_interface {
                         chip(ui, &format!("WI-FI: {wifi}"), CYAN);
@@ -1499,12 +1348,8 @@ impl App {
                             } else if !a.status.is_empty() {
                                 chip(ui, &a.status.to_uppercase(), MUTED);
                             }
-                            if !a.speed.is_empty() {
-                                mono_badge(ui, &a.speed, CYAN);
-                            }
-                            if !a.mac.is_empty() {
-                                mono_badge(ui, &a.mac, MUTED);
-                            }
+                            badge_if(ui, !a.speed.is_empty(), &a.speed, CYAN);
+                            badge_if(ui, !a.mac.is_empty(), &a.mac, MUTED);
                             if !a.description.is_empty() {
                                 ui.label(RichText::new(&a.description).size(10.5).color(TEXT_DIM));
                             }
@@ -1516,7 +1361,6 @@ impl App {
         }
 
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Live Network Throughput", "即時網路傳輸速率", "实时网络吞吐量"),
@@ -1550,7 +1394,6 @@ impl App {
 
         ui.add_space(10.0);
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("TCP Reachability Check", "TCP 連線可達性檢測", "TCP 连通性检测"),
@@ -1599,7 +1442,6 @@ impl App {
     // ---------------------------------------------------------------- Bluetooth
     fn view_bluetooth_dive(&mut self, ui: &mut egui::Ui, specs: Option<&SystemSpecs>) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Bluetooth Controller", "藍牙控制器", "蓝牙控制器"),
@@ -1668,7 +1510,6 @@ impl App {
         let specs: Option<Arc<SystemSpecs>> = self.specs.lock().ok().and_then(|held| held.clone());
         let Some(specs) = specs else {
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(RichText::new("Reading local system inventory…").color(TEXT_DIM));
@@ -1716,7 +1557,6 @@ impl App {
 
         if narrow {
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 section_title(
                     ui,
                     self.locale.text("System & Mainboard", "系統與主機板", "系统与主板"),
@@ -1726,7 +1566,6 @@ impl App {
             });
             ui.add_space(10.0);
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 section_title(
                     ui,
                     self.locale.text("Processor", "處理器", "处理器"),
@@ -1737,7 +1576,6 @@ impl App {
         } else {
             ui.columns(2, |cols| {
                 glass_card(&mut cols[0], |ui| {
-                    ui.set_width(ui.available_width());
                     section_title(
                         ui,
                         self.locale.text("System & Mainboard", "系統與主機板", "系统与主板"),
@@ -1746,7 +1584,6 @@ impl App {
                     spec_grid(ui, "det-sys", &sys_rows);
                 });
                 glass_card(&mut cols[1], |ui| {
-                    ui.set_width(ui.available_width());
                     section_title(
                         ui,
                         self.locale.text("Processor", "處理器", "处理器"),
@@ -1759,7 +1596,6 @@ impl App {
 
         ui.add_space(10.0);
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Memory Modules", "記憶體模組", "内存模组"),
@@ -1775,19 +1611,9 @@ impl App {
         if !s.gpu_telemetry.is_empty() {
             for (i, g) in s.gpu_telemetry.iter().enumerate() {
                 let mut parts = vec![g.name.clone()];
-                if let Some(vram) = g.vram_total_bytes {
-                    if !g.vram_type.is_empty() {
-                        parts.push(format!("{} {}", bytes(vram), g.vram_type));
-                    } else {
-                        parts.push(bytes(vram));
-                    }
-                }
-                if let Some(c) = g.temp_core_c {
-                    parts.push(format!("{c:.0} °C"));
-                }
-                if let Some(hs) = g.temp_hotspot_c {
-                    parts.push(format!("Hot Spot {hs:.0} °C"));
-                }
+                push_opt(&mut parts, g.vram_total_bytes, |vram| if g.vram_type.is_empty() { bytes(vram) } else { format!("{} {}", bytes(vram), g.vram_type) });
+                push_opt(&mut parts, g.temp_core_c, |c| format!("{c:.0} °C"));
+                push_opt(&mut parts, g.temp_hotspot_c, |hs| format!("Hot Spot {hs:.0} °C"));
                 spec_row(&mut gpu_rows, format!("GPU {}", i + 1), parts.join(" · "));
             }
         } else {
@@ -1799,19 +1625,11 @@ impl App {
         for (i, d) in specs.drives.iter().enumerate() {
             let live = d.matching_live_health(&s.drive_health);
             let mut parts = Vec::new();
-            if !d.brand.is_empty() {
-                parts.push(d.brand.clone());
-            }
+            push_if(&mut parts, !d.brand.is_empty(), || d.brand.clone());
             parts.push(d.model.clone());
-            if !d.protocol.is_empty() {
-                parts.push(d.protocol.clone());
-            }
-            if !d.nand_type.is_empty() {
-                parts.push(d.nand_type.clone());
-            }
-            if let Some(temp) = live.and_then(|h| h.temperature_c) {
-                parts.push(format!("{temp:.0} °C"));
-            }
+            push_if(&mut parts, !d.protocol.is_empty(), || d.protocol.clone());
+            push_if(&mut parts, !d.nand_type.is_empty(), || d.nand_type.clone());
+            push_opt(&mut parts, live.and_then(|h| h.temperature_c), |temp| format!("{temp:.0} °C"));
             if let Some(pct) = live.and_then(|h| h.health_percent()) {
                 parts.push(format!("{pct}% health"));
             } else if !d.smart.is_empty() {
@@ -1822,7 +1640,6 @@ impl App {
 
         if narrow {
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 section_title(ui, "Graphics", None);
                 if gpu_rows.is_empty() {
                     empty_note(ui, "No graphics adapter reported.");
@@ -1832,7 +1649,6 @@ impl App {
             });
             ui.add_space(10.0);
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 section_title(ui, "Storage", None);
                 if drive_rows.is_empty() {
                     empty_note(ui, "No physical drive reported.");
@@ -1843,7 +1659,6 @@ impl App {
         } else {
             ui.columns(2, |cols| {
                 glass_card(&mut cols[0], |ui| {
-                    ui.set_width(ui.available_width());
                     section_title(ui, "Graphics", Some("Adapters & live thermals"));
                     if gpu_rows.is_empty() {
                         empty_note(ui, "No graphics adapter reported.");
@@ -1852,7 +1667,6 @@ impl App {
                     }
                 });
                 glass_card(&mut cols[1], |ui| {
-                    ui.set_width(ui.available_width());
                     section_title(ui, "Storage", Some("Drives, NAND & health"));
                     if drive_rows.is_empty() {
                         empty_note(ui, "No physical drive reported.");
@@ -1866,7 +1680,6 @@ impl App {
         if !specs.unavailable.is_empty() {
             ui.add_space(10.0);
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 egui::CollapsingHeader::new(format!("Platform Limits ({} notes)", specs.unavailable.len())).show(ui, |ui| {
                     for note in &specs.unavailable {
                         ui.label(RichText::new(format!("• {note}")).size(10.5).color(MUTED));
@@ -1907,7 +1720,6 @@ impl App {
             }
         }
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Deep S.M.A.R.T. Attribute Reader", "深度 S.M.A.R.T. 屬性讀取器", "深度 S.M.A.R.T. 属性读取器"),
@@ -2040,7 +1852,6 @@ impl App {
         ui.add_space(10.0);
         let records = self.state.lock().map(|s| s.results.iter().filter(|r| r.kind == kind).rev().take(3).cloned().collect::<Vec<_>>()).unwrap_or_default();
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 section_title(
                     ui,

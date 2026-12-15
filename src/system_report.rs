@@ -22,15 +22,40 @@ fn row(label: impl Into<String>, value: impl Into<String>) -> Row {
     Row { label: label.into(), value: value.into() }
 }
 
+fn available<T: ToString>(value: Option<T>) -> String {
+    value.map(|v| v.to_string()).unwrap_or_else(|| "unavailable".into())
+}
+
+fn fixed(value: Option<f32>, precision: usize) -> String {
+    value.map(|v| format!("{v:.precision$}")).unwrap_or_else(|| "unavailable".into())
+}
+
+fn with(parts: &mut Vec<String>, cond: bool, text: impl FnOnce() -> String) {
+    if cond {
+        parts.push(text());
+    }
+}
+
+fn maybe<T>(parts: &mut Vec<String>, value: Option<T>, text: impl FnOnce(T) -> String) {
+    if let Some(v) = value {
+        parts.push(text(v));
+    }
+}
+
+fn add(detail: &mut String, cond: bool, text: impl FnOnce() -> String) {
+    if cond {
+        detail.push_str(&text());
+    }
+}
+
+fn maybe_into<T>(detail: &mut String, value: Option<T>, text: impl FnOnce(T) -> String) {
+    if let Some(v) = value {
+        detail.push_str(&text(v));
+    }
+}
+
 fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'static str, Vec<Row>)> {
-    let value = |text: &str| {
-        if text.trim().is_empty() {
-            "unavailable".to_owned()
-        } else {
-            text.to_owned()
-        }
-    };
-    let available = |number: Option<u64>| number.map(|v| v.to_string()).unwrap_or_else(|| "unavailable".into());
+    let value = |text: &str| if text.trim().is_empty() { "unavailable".to_owned() } else { text.to_owned() };
     let cpu = &specs.cpu;
 
     let system = vec![
@@ -60,10 +85,7 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
         row("Reference clock (BCLK)", cpu.ext_clock_mhz.map(|m| format!("{m} MHz")).unwrap_or_else(|| "unavailable".into())),
         row("Cores (physical / logical)", format!("{} / {}", available(cpu.physical_cores.map(u64::from)), available(cpu.logical_cores.map(u64::from)))),
         row("Clock (base / max)", format!("{} / {} MHz", available(cpu.base_mhz), available(cpu.max_mhz))),
-        row(
-            "Cache L1I / L1D / L2 / L3",
-            [cpu.l1_instruction_bytes, cpu.l1_data_bytes, cpu.l2_bytes, cpu.l3_bytes].iter().map(|size| available(*size)).collect::<Vec<_>>().join(" / "),
-        ),
+        row("Cache L1I / L1D / L2 / L3", [cpu.l1_instruction_bytes, cpu.l1_data_bytes, cpu.l2_bytes, cpu.l3_bytes].map(available).join(" / ")),
         row("Clock at collection", format!("{} MHz", available(cpu.current_mhz))),
         row("Instruction sets", value(&cpu.instructions)),
         row(
@@ -86,69 +108,39 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
         row("Slots (used / total)", format!("{} / {}", available(specs.memory.slots_used.map(u64::from)), available(specs.memory.slots_total.map(u64::from)))),
         row("Maximum capacity", format!("{} bytes", available(specs.memory.max_capacity_bytes))),
         row("Channel topology", value(&specs.memory.channel_mode)),
-        row(
-            "ECC / upgradeable",
-            format!(
-                "{} / {}",
-                specs.memory.ecc.map(|v| v.to_string()).unwrap_or_else(|| "unavailable".into()),
-                specs.memory.upgradeable.map(|v| v.to_string()).unwrap_or_else(|| "unavailable".into())
-            ),
-        ),
+        row("ECC / upgradeable", format!("{} / {}", available(specs.memory.ecc), available(specs.memory.upgradeable))),
     ];
     for module in &specs.memory.modules {
-        let mut detail = format!("{} · {} · {}", module.display_slot(0), value(&module.kind), available(module.size_bytes));
-        detail.push_str(&format!(" · rated {}", available(module.speed_mhz)));
-        if let Some(configured) = module.configured_mhz {
-            detail.push_str(&format!(" · running {configured} MT/s"));
-        }
-        if let Some(rank) = module.rank {
-            detail.push_str(&format!(" · {rank}R"));
-        }
-        if !module.form_factor.is_empty() {
-            detail.push_str(&format!(" · {}", module.form_factor));
-        }
-        if let Some(mv) = module.configured_voltage_mv {
-            detail.push_str(&format!(" · {:.3} V", mv as f64 / 1000.0));
-        }
+        let mut parts = vec![module.display_slot(0), value(&module.kind), available(module.size_bytes), format!("rated {}", available(module.speed_mhz))];
+        maybe(&mut parts, module.configured_mhz, |v| format!("running {v} MT/s"));
+        maybe(&mut parts, module.rank, |v| format!("{v}R"));
+        with(&mut parts, !module.form_factor.is_empty(), || module.form_factor.clone());
+        maybe(&mut parts, module.configured_voltage_mv, |v| format!("{:.3} V", v as f64 / 1000.0));
         if let (Some(data), Some(total)) = (module.data_width, module.total_width) {
-            detail.push_str(&format!(" · {data}/{total}-bit bus"));
+            parts.push(format!("{data}/{total}-bit bus"));
         }
-        if !module.manufacturer.is_empty() {
-            detail.push_str(&format!(" · {}", module.manufacturer));
-        }
-        if !module.part_number.is_empty() {
-            detail.push_str(&format!(" · part {}", module.part_number));
-        }
-        if !redact && !module.serial.is_empty() {
-            detail.push_str(&format!(" · serial {}", module.serial));
-        }
-        memory.push(row("Module", detail));
+        with(&mut parts, !module.manufacturer.is_empty(), || module.manufacturer.clone());
+        with(&mut parts, !module.part_number.is_empty(), || format!("part {}", module.part_number));
+        with(&mut parts, !redact && !module.serial.is_empty(), || format!("serial {}", module.serial));
+        memory.push(row("Module", parts.join(" · ")));
     }
 
     let mut graphics: Vec<Row> = specs
         .graphics
         .iter()
         .map(|gpu| {
-            let mut detail = format!(
-                "{} · {} · {} · VRAM {} · bus {}",
+            let mut parts = vec![
                 value(&gpu.name),
                 value(&gpu.chipset),
                 value(&gpu.device_id),
-                available(gpu.vram_bytes),
-                value(&gpu.bus)
-            );
-            if !gpu.driver.is_empty() {
-                detail.push_str(&format!(" · driver {}", gpu.driver));
-            }
-            if !gpu.driver_date.is_empty() {
-                detail.push_str(&format!(" ({})", gpu.driver_date));
-            }
-            if !gpu.bios.is_empty() {
-                detail.push_str(&format!(" · BIOS {}", gpu.bios));
-            }
-            if !gpu.status.is_empty() {
-                detail.push_str(&format!(" · {}", gpu.status));
-            }
+                format!("VRAM {}", available(gpu.vram_bytes)),
+                format!("bus {}", value(&gpu.bus)),
+            ];
+            with(&mut parts, !gpu.driver.is_empty(), || format!("driver {}", gpu.driver));
+            let mut detail = parts.join(" · ");
+            add(&mut detail, !gpu.driver_date.is_empty(), || format!(" ({})", gpu.driver_date));
+            add(&mut detail, !gpu.bios.is_empty(), || format!(" · BIOS {}", gpu.bios));
+            add(&mut detail, !gpu.status.is_empty(), || format!(" · {}", gpu.status));
             row("Adapter", detail)
         })
         .collect();
@@ -160,34 +152,18 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
             continue;
         }
         let mut parts = Vec::new();
-        if !g.architecture.is_empty() {
-            parts.push(g.architecture.clone());
-        }
-        if let Some(cores) = g.cuda_cores {
-            parts.push(format!("{cores} CUDA cores"));
-        }
-        if !g.vram_type.is_empty() {
+        with(&mut parts, !g.architecture.is_empty(), || g.architecture.clone());
+        maybe(&mut parts, g.cuda_cores, |cores| format!("{cores} CUDA cores"));
+        with(&mut parts, !g.vram_type.is_empty(), || {
             let mut mem = g.vram_type.clone();
-            if let Some(bw) = g.vram_bus_width {
-                mem.push_str(&format!(" {bw}-bit"));
-            }
-            if !g.vram_vendor.is_empty() {
-                mem.push_str(&format!(" ({})", g.vram_vendor));
-            }
-            parts.push(mem);
-        }
-        if let Some(c) = g.temp_core_c {
-            parts.push(format!("Core {c:.1} °C"));
-        }
-        if let Some(hs) = g.temp_hotspot_c {
-            parts.push(format!("Hot Spot {hs:.1} °C"));
-        }
-        if let Some(w) = g.power_draw_w {
-            parts.push(format!("{w:.1} W"));
-        }
-        if let Some(mv) = g.voltage_mv {
-            parts.push(format!("{mv:.0} mV"));
-        }
+            maybe_into(&mut mem, g.vram_bus_width, |bw| format!(" {bw}-bit"));
+            add(&mut mem, !g.vram_vendor.is_empty(), || format!(" ({})", g.vram_vendor));
+            mem
+        });
+        maybe(&mut parts, g.temp_core_c, |c| format!("Core {c:.1} °C"));
+        maybe(&mut parts, g.temp_hotspot_c, |hs| format!("Hot Spot {hs:.1} °C"));
+        maybe(&mut parts, g.power_draw_w, |w| format!("{w:.1} W"));
+        maybe(&mut parts, g.voltage_mv, |mv| format!("{mv:.0} mV"));
         if let (Some(gen), Some(width)) = (g.pcie_gen_current, g.pcie_width_current) {
             parts.push(format!("PCIe Gen{gen} x{width}"));
         }
@@ -204,15 +180,8 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
         .iter()
         .map(|monitor| {
             let mut detail = format!("{} · {}", value(&monitor.manufacturer), value(&monitor.model));
-            if !redact && !monitor.serial.is_empty() {
-                detail.push_str(&format!(" · serial {}", monitor.serial));
-            }
-            if let Some(year) = monitor.year {
-                detail.push_str(&format!(" · {year}"));
-                if let Some(week) = monitor.week {
-                    detail.push_str(&format!(" week {week}"));
-                }
-            }
+            add(&mut detail, !redact && !monitor.serial.is_empty(), || format!(" · serial {}", monitor.serial));
+            maybe_into(&mut detail, monitor.year, |year| format!(" · {year}{}", monitor.week.map(|week| format!(" week {week}")).unwrap_or_default()));
             row("Display", detail)
         })
         .collect();
@@ -225,21 +194,12 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
         .iter()
         .map(|driver| {
             let name = if redact { "redacted".to_owned() } else { value(&driver.name) };
-            row(
-                "Driver",
-                format!(
-                    "{} · {} · version {} · {} · {}",
-                    name,
-                    value(&driver.class_name),
-                    value(&driver.version),
-                    value(&driver.provider),
-                    match driver.signed {
-                        Some(true) => "signed",
-                        Some(false) => "unsigned",
-                        None => "signature unknown",
-                    }
-                ),
-            )
+            let signed = match driver.signed {
+                Some(true) => "signed",
+                Some(false) => "unsigned",
+                None => "signature unknown",
+            };
+            row("Driver", format!("{} · {} · version {} · {} · {}", name, value(&driver.class_name), value(&driver.version), value(&driver.provider), signed))
         })
         .collect();
     if drivers.is_empty() {
@@ -250,57 +210,25 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
         .drives
         .iter()
         .map(|drive| {
-            let mut detail = format!(
-                "{}{} · {} · {} · SMART {}",
-                if drive.brand.is_empty() { String::new() } else { format!("{} · ", drive.brand) },
-                value(&drive.model),
-                value(&drive.protocol),
-                value(&drive.link),
-                value(&drive.smart)
-            );
-            if !drive.nand_type.is_empty() {
-                detail.push_str(&format!(" · NAND {}", drive.nand_type));
-            }
-            if !drive.controller.is_empty() {
-                detail.push_str(&format!(" · controller {}", drive.controller));
-            }
-            if !drive.dram_cache.is_empty() {
-                detail.push_str(&format!(" · cache {}", drive.dram_cache));
-            }
-            if let Some(trim) = drive.trim {
-                detail.push_str(if trim { " · TRIM on" } else { " · TRIM off" });
-            }
-            if !drive.firmware.is_empty() {
-                detail.push_str(&format!(" · firmware {}", drive.firmware));
-            }
+            let brand = if drive.brand.is_empty() { String::new() } else { format!("{} · ", drive.brand) };
+            let mut detail = format!("{}{} · {} · {} · SMART {}", brand, value(&drive.model), value(&drive.protocol), value(&drive.link), value(&drive.smart));
+            add(&mut detail, !drive.nand_type.is_empty(), || format!(" · NAND {}", drive.nand_type));
+            add(&mut detail, !drive.controller.is_empty(), || format!(" · controller {}", drive.controller));
+            add(&mut detail, !drive.dram_cache.is_empty(), || format!(" · cache {}", drive.dram_cache));
+            maybe_into(&mut detail, drive.trim, |trim| if trim { " · TRIM on" } else { " · TRIM off" }.into());
+            add(&mut detail, !drive.firmware.is_empty(), || format!(" · firmware {}", drive.firmware));
             if let Some(h) = &drive.health {
-                if let Some(hp) = h.health_percent() {
-                    detail.push_str(&format!(" · health {hp}%"));
-                }
-                if let Some(w) = h.data_written_bytes {
-                    detail.push_str(&format!(" · written {:.1} TB", w as f64 / 1e12));
-                }
-                if let Some(hrs) = h.power_on_hours {
-                    detail.push_str(&format!(" · {hrs} power-on hours"));
-                }
+                maybe_into(&mut detail, h.health_percent(), |hp| format!(" · health {hp}%"));
+                maybe_into(&mut detail, h.data_written_bytes, |w| format!(" · written {:.1} TB", w as f64 / 1e12));
+                maybe_into(&mut detail, h.power_on_hours, |hrs| format!(" · {hrs} power-on hours"));
             }
-            if !redact && !drive.serial.is_empty() {
-                detail.push_str(&format!(" · serial {}", drive.serial));
-            }
+            add(&mut detail, !redact && !drive.serial.is_empty(), || format!(" · serial {}", drive.serial));
             row("Drive", detail)
         })
         .collect();
     for volume in &specs.volumes {
-        storage.push(row(
-            "Volume",
-            format!(
-                "{} · {} · {} · SMART {}",
-                if redact { "redacted".into() } else { value(&volume.mount) },
-                value(&volume.media),
-                value(&volume.protocol),
-                value(&volume.smart)
-            ),
-        ));
+        let mount = if redact { "redacted".to_string() } else { value(&volume.mount) };
+        storage.push(row("Volume", format!("{mount} · {} · {} · SMART {}", value(&volume.media), value(&volume.protocol), value(&volume.smart))));
     }
     for disk in &snapshot.disks {
         storage.push(row(
@@ -313,55 +241,31 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
         .temperatures
         .iter()
         .map(|t| {
+            let v = |n| fixed(n, 1);
             row(
                 format!("{} ({} · {})", t.label, t.source, t.key),
-                format!(
-                    "now {} · min {} · max {} · avg {} °C",
-                    t.celsius.map(|v| format!("{v:.1}")).unwrap_or_else(|| "unavailable".into()),
-                    t.min.map(|v| format!("{v:.1}")).unwrap_or_else(|| "unavailable".into()),
-                    t.max.map(|v| format!("{v:.1}")).unwrap_or_else(|| "unavailable".into()),
-                    t.average.map(|v| format!("{v:.1}")).unwrap_or_else(|| "unavailable".into())
-                ),
+                format!("now {} · min {} · max {} · avg {} °C", v(t.celsius), v(t.min), v(t.max), v(t.average)),
             )
         })
         .collect();
     sensors.extend(snapshot.fans.iter().map(|f| {
-        row(
-            format!("{} ({})", f.label, f.key),
-            format!(
-                "now {} · min {} · max {} RPM",
-                f.rpm.map(|v| format!("{v:.0}")).unwrap_or_else(|| "unavailable".into()),
-                f.min.map(|v| format!("{v:.0}")).unwrap_or_else(|| "unavailable".into()),
-                f.max.map(|v| format!("{v:.0}")).unwrap_or_else(|| "unavailable".into())
-            ),
-        )
+        let v = |n| fixed(n, 0);
+        row(format!("{} ({})", f.label, f.key), format!("now {} · min {} · max {} RPM", v(f.rpm), v(f.min), v(f.max)))
     }));
     sensors.extend(snapshot.metrics.iter().map(|m| {
         let fmt_val = |v: Option<f32>| -> String {
             match v {
                 Some(n) if m.unit == "V" => format!("{n:.3}"),
                 Some(n) if m.unit == "W" => format!("{n:.2}"),
-                Some(n) if m.unit == "flag" => {
-                    if n >= 0.5 {
-                        "1 (Active)".into()
-                    } else {
-                        "0 (Clear)".into()
-                    }
-                }
+                Some(n) if m.unit == "flag" => if n >= 0.5 { "1 (Active)" } else { "0 (Clear)" }.into(),
                 Some(n) => format!("{n:.0}"),
                 None => "unavailable".into(),
             }
         };
-        let suffix = if m.unit == "flag" { "" } else { m.unit };
+        let suffix = if m.unit == "flag" || m.unit.is_empty() { String::new() } else { format!(" {}", m.unit) };
         row(
             format!("[{}] {} ({} · {})", m.domain.label(), m.label, m.source, m.key),
-            format!(
-                "now {} · min {} · max {}{}",
-                fmt_val(m.value),
-                fmt_val(m.min),
-                fmt_val(m.max),
-                if suffix.is_empty() { String::new() } else { format!(" {suffix}") }
-            ),
+            format!("now {} · min {} · max {}{}", fmt_val(m.value), fmt_val(m.min), fmt_val(m.max), suffix),
         )
     }));
 
@@ -371,25 +275,16 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
             connectivity.push(row("Wi-Fi interface", wifi.clone()));
         }
         if let Some(bluetooth) = &specs.bluetooth {
-            connectivity.push(row(
-                "Bluetooth",
-                format!(
-                    "state {} · {} · {}",
-                    bluetooth.state.map(|v| v.to_string()).unwrap_or_else(|| "unavailable".into()),
-                    value(&bluetooth.transport),
-                    value(&bluetooth.chipset)
-                ),
-            ));
+            let state = available(bluetooth.state);
+            connectivity.push(row("Bluetooth", format!("state {} · {} · {}", state, value(&bluetooth.transport), value(&bluetooth.chipset))));
             if let Some(devices) = &bluetooth.connected_devices {
                 connectivity.push(row("Connected devices", devices.join(", ")));
             }
         }
     }
     for network in &snapshot.networks {
-        connectivity.push(row(
-            "Interface",
-            format!("{} · received {} · sent {} bytes", if redact { "redacted".into() } else { network.name.clone() }, network.received, network.transmitted),
-        ));
+        let name = if redact { "redacted".to_string() } else { network.name.clone() };
+        connectivity.push(row("Interface", format!("{name} · received {} · sent {} bytes", network.received, network.transmitted)));
     }
 
     let limitations = specs.unavailable.iter().map(|item| row("Limit", item.clone())).collect();

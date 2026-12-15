@@ -878,43 +878,27 @@ mod imp {
         }
     }
 
-    /// Push a decoded reading only when the decode produced a value.
-    #[allow(clippy::too_many_arguments)]
-    fn push_sensor(
-        out: &mut Vec<Sensor>,
-        key: String,
-        label: String,
-        source: &'static str,
-        domain: HardwareDomain,
-        device: &str,
-        value: Option<f32>,
-        unit: Unit,
-        cpu_core: bool,
-    ) {
-        if let Some(v) = value {
-            out.push(Sensor::new(key, label, source, domain, device.to_owned(), Some(v), unit).with_cpu_core(cpu_core));
-        }
+    fn s(text: impl Into<String>) -> String {
+        text.into()
     }
 
     fn sample_amd_zen(lib: &PawnLib, amd: &mut AmdZenBackend, out: &mut PawnIoSample) {
         let now = Instant::now();
         let dev = amd.brand.clone();
+        macro_rules! emit {
+            ($src:literal, $vec:ident, $key:expr, $label:expr, $val:expr, $unit:expr, $core:expr) => {
+                if let Some(v) = $val {
+                    out.$vec.push(Sensor::new(s($key), s($label), $src, HardwareDomain::Cpu, dev.clone(), Some(v), $unit).with_cpu_core($core));
+                }
+            };
+        }
 
         // 1. SMN reads (Tctl/Tdie, CCD1..8, SVI2 TFN Core & SoC Voltage) under PCI mutex
         if let Some(_pci_guard) = GlobalMutex::lock(r"Global\Access_PCI", 25) {
             let mut smn = [0u64; 1];
             if lib.exec(amd.handle, b"ioctl_read_smn\0", &[0x0005_9800], &mut smn) {
-                push_sensor(
-                    &mut out.temps,
-                    "pawnio:amd:package".into(),
-                    "CPU Package (Tctl/Tdie)".into(),
-                    "SMU",
-                    HardwareDomain::Cpu,
-                    &dev,
-                    decode_amd_tctl_tdie(smn[0] as u32, &amd.brand),
-                    Unit::Celsius,
-                    true,
-                );
+                let v = decode_amd_tctl_tdie(smn[0] as u32, &amd.brand);
+                emit!("SMU", temps, "pawnio:amd:package", "CPU Package (Tctl/Tdie)", v, Unit::Celsius, true);
             }
 
             // CCD die temperatures
@@ -930,17 +914,8 @@ mod imp {
             if let Some(base) = ccd_base {
                 for idx in 0..8u64 {
                     if lib.exec(amd.handle, b"ioctl_read_smn\0", &[base + idx * 4], &mut smn) {
-                        push_sensor(
-                            &mut out.temps,
-                            format!("pawnio:amd:ccd{idx}"),
-                            format!("CPU CCD{} (Tdie)", idx + 1),
-                            "SMU",
-                            HardwareDomain::Cpu,
-                            &dev,
-                            decode_amd_ccd_temp(smn[0] as u32),
-                            Unit::Celsius,
-                            true,
-                        );
+                        let v = decode_amd_ccd_temp(smn[0] as u32);
+                        emit!("SMU", temps, format!("pawnio:amd:ccd{idx}"), format!("CPU CCD{} (Tdie)", idx + 1), v, Unit::Celsius, true);
                     }
                 }
             }
@@ -959,17 +934,8 @@ mod imp {
                     (p1_off, "pawnio:amd:vdd_soc", "CPU SoC (SVI2)", (tfn & 0x02) == 0 || matches!(amd.model, 0x11 | 0x21 | 0x31 | 0x71)),
                 ] {
                     if enabled && lib.exec(amd.handle, b"ioctl_read_smn\0", &[reg], &mut smn) {
-                        push_sensor(
-                            &mut out.metrics,
-                            key.into(),
-                            label.into(),
-                            "SMU",
-                            HardwareDomain::Cpu,
-                            &dev,
-                            decode_amd_svi2_voltage(smn[0] as u32),
-                            Unit::Volts,
-                            false,
-                        );
+                        let v = decode_amd_svi2_voltage(smn[0] as u32);
+                        emit!("SMU", metrics, key, label, v, Unit::Volts, false);
                     }
                 }
             }
@@ -981,17 +947,7 @@ mod imp {
             if lib.exec(amd.handle, b"ioctl_read_msr\0", &[0xC001_029B], &mut msr) {
                 let raw = msr[0] as u32;
                 let watts = amd.last_pkg_energy.and_then(|(prev, prev_at)| decode_rapl_watts(prev, raw, unit_j, now.duration_since(prev_at).as_secs_f64()));
-                push_sensor(
-                    &mut out.metrics,
-                    "pawnio:amd:pwr_pkg".into(),
-                    "CPU Package Power".into(),
-                    "MSR",
-                    HardwareDomain::Cpu,
-                    &dev,
-                    watts,
-                    Unit::Watts,
-                    false,
-                );
+                emit!("MSR", metrics, "pawnio:amd:pwr_pkg", "CPU Package Power", watts, Unit::Watts, false);
                 amd.last_pkg_energy = Some((raw, now));
             }
         }
@@ -1002,34 +958,15 @@ mod imp {
             let _ = on_logical_cpu(logical, || {
                 let mut val = [0u64; 1];
                 if lib.exec(amd.handle, b"ioctl_read_msr\0", &[0xC001_0293], &mut val) {
-                    push_sensor(
-                        &mut out.metrics,
-                        format!("pawnio:amd:vid:{core_idx:03}"),
-                        format!("VID #{core_idx}"),
-                        "MSR",
-                        HardwareDomain::Cpu,
-                        &dev,
-                        decode_amd_pstate_vid(val[0]),
-                        Unit::Volts,
-                        false,
-                    );
+                    let v = decode_amd_pstate_vid(val[0]);
+                    emit!("MSR", metrics, format!("pawnio:amd:vid:{core_idx:03}"), format!("VID #{core_idx}"), v, Unit::Volts, false);
                 }
                 if let Some(unit_j) = amd.energy_unit {
                     if lib.exec(amd.handle, b"ioctl_read_msr\0", &[0xC001_029A], &mut val) {
                         let raw = val[0] as u32;
                         let watts = amd.last_core_energy[core_idx]
                             .and_then(|(prev, prev_at)| decode_rapl_watts(prev, raw, unit_j, now.duration_since(prev_at).as_secs_f64()));
-                        push_sensor(
-                            &mut out.metrics,
-                            format!("pawnio:amd:pwr_core:{core_idx:03}"),
-                            format!("Core #{core_idx} Power"),
-                            "MSR",
-                            HardwareDomain::Cpu,
-                            &dev,
-                            watts,
-                            Unit::Watts,
-                            false,
-                        );
+                        emit!("MSR", metrics, format!("pawnio:amd:pwr_core:{core_idx:03}"), format!("Core #{core_idx} Power"), watts, Unit::Watts, false);
                         amd.last_core_energy[core_idx] = Some((raw, now));
                     }
                 }
@@ -1041,20 +978,21 @@ mod imp {
         let now = Instant::now();
         let dev = intel.brand.clone();
         let mut msr = [0u64; 1];
+        macro_rules! emit {
+            ($vec:ident, $key:expr, $label:expr, $val:expr, $unit:expr, $core:expr) => {
+                emit!($vec, HardwareDomain::Cpu, $key, $label, $val, $unit, $core);
+            };
+            ($vec:ident, $domain:expr, $key:expr, $label:expr, $val:expr, $unit:expr, $core:expr) => {
+                if let Some(v) = $val {
+                    out.$vec.push(Sensor::new(s($key), s($label), "MSR", $domain, dev.clone(), Some(v), $unit).with_cpu_core($core));
+                }
+            };
+        }
 
         // Package temperature (0x1B1)
         if lib.exec(intel.handle, b"ioctl_read_msr\0", &[0x1B1], &mut msr) {
-            push_sensor(
-                &mut out.temps,
-                "pawnio:intel:package".into(),
-                "CPU Package".into(),
-                "MSR",
-                HardwareDomain::Cpu,
-                &dev,
-                decode_intel_dts_temp(msr[0], intel.tjmax),
-                Unit::Celsius,
-                true,
-            );
+            let v = decode_intel_dts_temp(msr[0], intel.tjmax);
+            emit!(temps, "pawnio:intel:package", "CPU Package", v, Unit::Celsius, true);
         }
 
         // Per-physical-core DTS temperature (0x19C) + VID (0x198)
@@ -1066,31 +1004,12 @@ mod imp {
                 if lib.exec(intel.handle, b"ioctl_read_msr\0", &[0x19C], &mut val) {
                     if let Some(c) = decode_intel_dts_temp(val[0], intel.tjmax) {
                         out.physical_core_temps[core_idx] = Some(c);
-                        push_sensor(
-                            &mut out.temps,
-                            format!("pawnio:intel:core:{core_idx:03}"),
-                            format!("Core #{core_idx}"),
-                            "MSR",
-                            HardwareDomain::Cpu,
-                            &dev,
-                            Some(c),
-                            Unit::Celsius,
-                            true,
-                        );
+                        emit!(temps, format!("pawnio:intel:core:{core_idx:03}"), format!("Core #{core_idx}"), Some(c), Unit::Celsius, true);
                     }
                 }
                 if lib.exec(intel.handle, b"ioctl_read_msr\0", &[0x198], &mut val) {
-                    push_sensor(
-                        &mut out.metrics,
-                        format!("pawnio:intel:vid:{core_idx:03}"),
-                        format!("VID #{core_idx}"),
-                        "MSR",
-                        HardwareDomain::Cpu,
-                        &dev,
-                        decode_intel_vid(val[0]),
-                        Unit::Volts,
-                        false,
-                    );
+                    let v = decode_intel_vid(val[0]);
+                    emit!(metrics, format!("pawnio:intel:vid:{core_idx:03}"), format!("VID #{core_idx}"), v, Unit::Volts, false);
                 }
             });
         }
@@ -1108,17 +1027,8 @@ mod imp {
                 if lib.exec(intel.handle, b"ioctl_read_msr\0", &[addr], &mut msr) {
                     let raw = msr[0] as u32;
                     let watts = (*slot).and_then(|(prev, prev_at)| decode_rapl_watts(prev, raw, unit_j, now.duration_since(prev_at).as_secs_f64()));
-                    push_sensor(
-                        &mut out.metrics,
-                        key.into(),
-                        label.into(),
-                        "MSR",
-                        if addr == 0x619 { HardwareDomain::Memory } else { HardwareDomain::Cpu },
-                        &dev,
-                        watts,
-                        Unit::Watts,
-                        false,
-                    );
+                    let domain = if addr == 0x619 { HardwareDomain::Memory } else { HardwareDomain::Cpu };
+                    emit!(metrics, domain, key, label, watts, Unit::Watts, false);
                     *slot = Some((raw, now));
                 }
             }
@@ -1154,6 +1064,11 @@ mod imp {
         let (v_cnt, t_cnt, f_cnt) = ite.chip.counts();
         let gain = ite.chip.voltage_gain();
         let dev = format!("{} ({})", ite.board_name, ite.chip.name());
+        macro_rules! emit {
+            ($vec:ident, $key:expr, $label:expr, $val:expr, $unit:expr) => {
+                out.$vec.push(Sensor::new(s($key), s($label), "Super-I/O", HardwareDomain::Motherboard, dev.clone(), Some($val), $unit));
+            };
+        }
 
         const VIN_REGS: [u8; 9] = [0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28];
         // Gigabyte X570/B550/B450/AORUS IT8688E / IT8686E calibrated divider profile
@@ -1188,15 +1103,7 @@ mod imp {
                 continue;
             }
             let final_label = if label.is_empty() { format!("VIN{i}") } else { label.to_owned() };
-            out.metrics.push(Sensor::new(
-                format!("pawnio:sio:vin{i}"),
-                final_label,
-                "Super-I/O",
-                HardwareDomain::Motherboard,
-                dev.clone(),
-                Some(volts),
-                Unit::Volts,
-            ));
+            emit!(metrics, format!("pawnio:sio:vin{i}"), final_label, volts, Unit::Volts);
         }
 
         const GBT_TEMPS: [&str; 6] = ["System 1", "External 1", "CPU (Socket)", "PCIEX16_1", "VRM MOS", "PCH / Chipset"];
@@ -1210,7 +1117,7 @@ mod imp {
                 continue;
             }
             let label = if ite.gigabyte_board { gbt_label.to_owned() } else { format!("Board Temp #{}", i + 1) };
-            out.temps.push(Sensor::new(format!("pawnio:sio:temp{i}"), label, "Super-I/O", HardwareDomain::Motherboard, dev.clone(), Some(c), Unit::Celsius));
+            emit!(temps, format!("pawnio:sio:temp{i}"), label, c, Unit::Celsius);
         }
 
         const FAN_LO: [u8; 6] = [0x0D, 0x0E, 0x0F, 0x80, 0x82, 0x4C];
@@ -1225,15 +1132,7 @@ mod imp {
                 continue;
             };
             if let Some(rpm) = decode_ite_fan_16bit(lo, hi) {
-                out.fans.push(Sensor::new(
-                    format!("pawnio:sio:fan{i}"),
-                    format!("FANIN{}", i + 1),
-                    "Super-I/O",
-                    HardwareDomain::Motherboard,
-                    dev.clone(),
-                    Some(rpm),
-                    Unit::Rpm,
-                ));
+                emit!(fans, format!("pawnio:sio:fan{i}"), format!("FANIN{}", i + 1), rpm, Unit::Rpm);
             }
         }
 
@@ -1248,15 +1147,7 @@ mod imp {
                 ite_read_reg(lib, ite, PWM_CTRL[i]).and_then(|v| ((v & 0x80) == 0).then(|| (f32::from(v & 0x7F) * 100.0 / 127.0).round()))
             };
             if let Some(p) = pct {
-                out.metrics.push(Sensor::new(
-                    format!("pawnio:sio:fan_pwm_{i}"),
-                    format!("FANPWM{i}"),
-                    "Super-I/O",
-                    HardwareDomain::Motherboard,
-                    dev.clone(),
-                    Some(p),
-                    Unit::Percent,
-                ));
+                emit!(metrics, format!("pawnio:sio:fan_pwm_{i}"), format!("FANPWM{i}"), p, Unit::Percent);
             }
         }
     }
@@ -1277,6 +1168,11 @@ mod imp {
             return;
         };
         let dev = format!("{} ({})", nct.board_name, nct.chip_name);
+        macro_rules! emit {
+            ($vec:ident, $key:expr, $label:expr, $val:expr, $unit:expr) => {
+                out.$vec.push(Sensor::new(s($key), s($label), "Super-I/O", HardwareDomain::Motherboard, dev.clone(), Some($val), $unit));
+            };
+        }
 
         // Standard Nuvoton NCT6779/679x voltage bank 0x480..0x48E (8 mV/LSB, AVCC/3VCC/3VSB/VBAT 2x internal)
         const NCT_VOLTS: [(&str, u16, f32); 9] = [
@@ -1299,51 +1195,25 @@ mod imp {
             }
             let volts = f32::from(raw) * scale;
             if (0.10..=16.0).contains(&volts) {
-                out.metrics.push(Sensor::new(
-                    format!("pawnio:sio:nct_vin{i}"),
-                    label.into(),
-                    "Super-I/O",
-                    HardwareDomain::Motherboard,
-                    dev.clone(),
-                    Some(volts),
-                    Unit::Volts,
-                ));
+                emit!(metrics, format!("pawnio:sio:nct_vin{i}"), label, volts, Unit::Volts);
             }
         }
 
         // Standard Nuvoton temperatures
-        let temps: &[(&str, u16, u16, i8)] = if nct.modern_bank {
-            &[
-                ("CPU (Socket)", 0x073, 0x074, 7),
-                ("System", 0x075, 0x076, 7),
-                ("Aux 0", 0x077, 0x078, 7),
-                ("Aux 1", 0x079, 0x07A, 7),
-                ("Aux 2", 0x07B, 0x07C, 7),
-                ("Aux 3", 0x07D, 0x07E, 7),
-            ]
-        } else {
-            &[
-                ("CPU (Socket)", 0x073, 0x074, 7),
-                ("System", 0x075, 0x076, 7),
-                ("Aux 0", 0x077, 0x078, 7),
-                ("Aux 1", 0x079, 0x07A, 7),
-                ("Aux 2", 0x07B, 0x07C, 7),
-            ]
-        };
-        for (i, &(label, int_r, half_r, hbit)) in temps.iter().enumerate() {
+        let temps: &[(&str, u16, u16, i8)] = &[
+            ("CPU (Socket)", 0x073, 0x074, 7),
+            ("System", 0x075, 0x076, 7),
+            ("Aux 0", 0x077, 0x078, 7),
+            ("Aux 1", 0x079, 0x07A, 7),
+            ("Aux 2", 0x07B, 0x07C, 7),
+            ("Aux 3", 0x07D, 0x07E, 7),
+        ];
+        for (i, &(label, int_r, half_r, hbit)) in temps.iter().take(if nct.modern_bank { 6 } else { 5 }).enumerate() {
             let (Some(iv), Some(hv)) = (nct_read_reg(lib, nct, int_r), nct_read_reg(lib, nct, half_r)) else {
                 continue;
             };
             if let Some(c) = decode_nct_temp(iv, hv, hbit) {
-                out.temps.push(Sensor::new(
-                    format!("pawnio:sio:nct_temp{i}"),
-                    label.into(),
-                    "Super-I/O",
-                    HardwareDomain::Motherboard,
-                    dev.clone(),
-                    Some(c),
-                    Unit::Celsius,
-                ));
+                emit!(temps, format!("pawnio:sio:nct_temp{i}"), label, c, Unit::Celsius);
             }
         }
 
@@ -1355,15 +1225,7 @@ mod imp {
             };
             let rpm = (u16::from(hi) << 8) | u16::from(lo);
             if (50..=18_000).contains(&rpm) {
-                out.fans.push(Sensor::new(
-                    format!("pawnio:sio:nct_fan{i}"),
-                    format!("FANIN{}", i + 1),
-                    "Super-I/O",
-                    HardwareDomain::Motherboard,
-                    dev.clone(),
-                    Some(f32::from(rpm)),
-                    Unit::Rpm,
-                ));
+                emit!(fans, format!("pawnio:sio:nct_fan{i}"), format!("FANIN{}", i + 1), f32::from(rpm), Unit::Rpm);
             }
         }
 
@@ -1371,15 +1233,7 @@ mod imp {
         const NCT_PWMS: [u16; 7] = [0x001, 0x003, 0x011, 0x013, 0x015, 0x017, 0x019];
         for (i, &reg) in NCT_PWMS.iter().enumerate() {
             if let Some(raw) = nct_read_reg(lib, nct, reg) {
-                out.metrics.push(Sensor::new(
-                    format!("pawnio:sio:nct_pwm_{i}"),
-                    format!("FANPWM{i}"),
-                    "Super-I/O",
-                    HardwareDomain::Motherboard,
-                    dev.clone(),
-                    Some(decode_ite_pwm_pct(raw)),
-                    Unit::Percent,
-                ));
+                emit!(metrics, format!("pawnio:sio:nct_pwm_{i}"), format!("FANPWM{i}"), decode_ite_pwm_pct(raw), Unit::Percent);
             }
         }
     }

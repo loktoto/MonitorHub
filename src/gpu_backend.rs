@@ -79,6 +79,86 @@ fn compute_expected_lcg(words: usize, steps: u32) -> Vec<u32> {
     expected
 }
 
+const READBACK_TIMEOUT: Duration = Duration::from_secs(15);
+
+struct VerifiedRun<'a> {
+    name: &'a str,
+    backend: &'a str,
+    words: usize,
+    steps: u32,
+    intensity_label: &'static str,
+    target_dispatches: Option<u64>,
+    stop_on_error: bool,
+    cancel: &'a AtomicBool,
+    deadline: Option<Instant>,
+}
+
+enum RoundResult {
+    Verified,
+    Mismatch((usize, u32, u32)),
+    Cancelled,
+}
+
+fn run_verified_compute(
+    run: &VerifiedRun<'_>,
+    on_progress: &mut dyn FnMut(u64, u64, &str),
+    mut round: impl FnMut(u64, &[u32]) -> Result<RoundResult, ComputeError>,
+) -> Result<ComputeOutcome, ComputeError> {
+    let expected = compute_expected_lcg(run.words, run.steps);
+    let mut rounds = 0u64;
+    let mut error_count = 0u64;
+    let mut first_mismatch: Option<(usize, u32, u32)> = None;
+    let mut last_publish = Instant::now();
+    while !reached_deadline(run.deadline) && !run.cancel.load(Ordering::Relaxed) && run.target_dispatches.is_none_or(|t| rounds < t) {
+        match round(rounds, &expected)? {
+            RoundResult::Verified => {
+                rounds += 1;
+                if last_publish.elapsed() >= Duration::from_millis(200) {
+                    last_publish = Instant::now();
+                    on_progress(rounds, error_count, run.intensity_label);
+                }
+            }
+            RoundResult::Mismatch((index, want, got)) => {
+                error_count += 1;
+                if first_mismatch.is_none() {
+                    first_mismatch = Some((index, want, got));
+                }
+                if run.stop_on_error {
+                    on_progress(rounds, error_count, run.intensity_label);
+                    return Ok(ComputeOutcome {
+                        verified: rounds,
+                        detail: format!("GPU result mismatch at word {index} after {rounds} verified dispatches"),
+                        mismatch: Some((index, want, got)),
+                        error_count,
+                    });
+                }
+                rounds += 1;
+                on_progress(rounds, error_count, run.intensity_label);
+            }
+            RoundResult::Cancelled => {
+                on_progress(rounds, error_count, run.intensity_label);
+                return Ok(ComputeOutcome {
+                    verified: rounds,
+                    detail: format!("{rounds} verified compute dispatches on {}; pending dispatch was not verified", run.name),
+                    mismatch: first_mismatch,
+                    error_count,
+                });
+            }
+        }
+    }
+    on_progress(rounds, error_count, run.intensity_label);
+    Ok(ComputeOutcome {
+        verified: rounds,
+        detail: if error_count > 0 {
+            format!("{rounds} verified compute dispatches on {} ({}) with {}; {error_count} mismatch(es) detected", run.name, run.backend, run.intensity_label)
+        } else {
+            format!("{rounds} verified compute dispatches on {} ({}) with {}; no mismatches detected", run.name, run.backend, run.intensity_label)
+        },
+        mismatch: first_mismatch,
+        error_count,
+    })
+}
+
 // ============================================================================
 // Windows native DXGI + D3D11 Compute backend
 // ============================================================================
@@ -662,18 +742,12 @@ void main(uint3 id : SV_DispatchThreadID) {
             unsafe { std::mem::transmute(ctx.vtable_fn(14)) };
         let unmap_fn: extern "system" fn(*mut c_void, *mut c_void, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(15)) };
 
-        let expected = compute_expected_lcg(words, steps);
         let groups_x = (words / 64) as u32;
-        let mut rounds = 0u64;
-        let mut error_count = 0u64;
-        let mut first_mismatch: Option<(usize, u32, u32)> = None;
-        let mut last_publish = Instant::now();
-
-        while !reached_deadline(deadline) && !cancel.load(Ordering::Relaxed) && target_dispatches.is_none_or(|t| rounds < t) {
+        let run = VerifiedRun { name: &info.name, backend: &info.backend, words, steps, intensity_label, target_dispatches, stop_on_error, cancel, deadline };
+        run_verified_compute(&run, on_progress, |rounds, expected| {
             dispatch_fn(ctx.as_ptr(), groups_x, 1, 1);
             copy_fn(ctx.as_ptr(), staging_buf.as_ptr(), output_buf.as_ptr());
             flush_fn(ctx.as_ptr());
-
             let mut mapped = D3d11MappedSubresource { data: std::ptr::null_mut(), row_pitch: 0, depth_pitch: 0 };
             let dispatch_started = Instant::now();
             // Spin briefly before sleeping: tiny dispatches finish in tens of
@@ -688,15 +762,9 @@ void main(uint3 id : SV_DispatchThreadID) {
                     return Err(ComputeError::Failed(format!("GPU readback failed (HRESULT {hr:#010x}) after {rounds} verified dispatches")));
                 }
                 if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
-                    on_progress(rounds, error_count, intensity_label);
-                    return Ok(ComputeOutcome {
-                        verified: rounds,
-                        detail: format!("{rounds} verified compute dispatches on {}; pending dispatch was not verified", info.name),
-                        mismatch: first_mismatch,
-                        error_count,
-                    });
+                    return Ok(RoundResult::Cancelled);
                 }
-                if dispatch_started.elapsed() >= Duration::from_secs(15) {
+                if dispatch_started.elapsed() >= READBACK_TIMEOUT {
                     return Err(ComputeError::Failed(format!("GPU readback timed out after {rounds} verified dispatches")));
                 }
                 if spins < 2_000 {
@@ -706,7 +774,6 @@ void main(uint3 id : SV_DispatchThreadID) {
                     std::thread::sleep(Duration::from_micros(200));
                 }
             }
-
             let mut mismatch = None;
             if !mapped.data.is_null() {
                 let actual = unsafe { std::slice::from_raw_parts(mapped.data as *const u32, words) };
@@ -721,47 +788,10 @@ void main(uint3 id : SV_DispatchThreadID) {
                 return Err(ComputeError::Failed("GPU readback returned a null staging pointer".into()));
             }
             unmap_fn(ctx.as_ptr(), staging_buf.as_ptr(), 0);
-
-            if let Some(found) = mismatch {
-                error_count += 1;
-                if first_mismatch.is_none() {
-                    first_mismatch = Some(found);
-                }
-                if stop_on_error {
-                    let (index, want, got) = found;
-                    on_progress(rounds, error_count, intensity_label);
-                    return Ok(ComputeOutcome {
-                        verified: rounds,
-                        detail: format!("GPU result mismatch at word {index} after {rounds} verified dispatches"),
-                        mismatch: Some((index, want, got)),
-                        error_count,
-                    });
-                }
-                rounds += 1;
-                on_progress(rounds, error_count, intensity_label);
-                continue;
-            }
-
-            rounds += 1;
-            if last_publish.elapsed() >= Duration::from_millis(200) {
-                last_publish = Instant::now();
-                on_progress(rounds, error_count, intensity_label);
-            }
-        }
-
-        on_progress(rounds, error_count, intensity_label);
-        Ok(ComputeOutcome {
-            verified: rounds,
-            detail: if error_count > 0 {
-                format!(
-                    "{rounds} verified compute dispatches on {} ({}) with {}; {error_count} mismatch(es) detected",
-                    info.name, info.backend, intensity_label
-                )
-            } else {
-                format!("{rounds} verified compute dispatches on {} ({}) with {}; no mismatches detected", info.name, info.backend, intensity_label)
-            },
-            mismatch: first_mismatch,
-            error_count,
+            Ok(match mismatch {
+                Some(found) => RoundResult::Mismatch(found),
+                None => RoundResult::Verified,
+            })
         })
     }
 }
@@ -928,12 +958,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
         if let Some(e) = pollster::block_on(device.pop_error_scope()) {
             return Err(ComputeError::Failed(format!("GPU setup failed: {e}")));
         }
-        let expected = compute_expected_lcg(words, steps);
-        let mut rounds = 0u64;
-        let mut error_count = 0u64;
-        let mut first_mismatch: Option<(usize, u32, u32)> = None;
-        let mut last_publish = Instant::now();
-        while !reached_deadline(deadline) && !cancel.load(Ordering::Relaxed) && target_dispatches.is_none_or(|t| rounds < t) {
+        let run = VerifiedRun {
+            name: &info.name,
+            backend: &format!("{:?}", info.backend),
+            words,
+            steps,
+            intensity_label,
+            target_dispatches,
+            stop_on_error,
+            cancel,
+            deadline,
+        };
+        run_verified_compute(&run, on_progress, |rounds, expected| {
             let mut encoder = device.create_command_encoder(&Default::default());
             {
                 let mut pass = encoder.begin_compute_pass(&Default::default());
@@ -968,15 +1004,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
                     return Err(ComputeError::Failed(format!("GPU error: {e}")));
                 }
                 if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
-                    on_progress(rounds, error_count, intensity_label);
-                    return Ok(ComputeOutcome {
-                        verified: rounds,
-                        detail: format!("{rounds} verified compute dispatches on {}; pending dispatch was not verified", info.name),
-                        mismatch: first_mismatch,
-                        error_count,
-                    });
+                    return Ok(RoundResult::Cancelled);
                 }
-                if dispatch_started.elapsed() >= Duration::from_secs(15) {
+                if dispatch_started.elapsed() >= READBACK_TIMEOUT {
                     return Err(ComputeError::Failed(format!("GPU readback timed out after {rounds} verified dispatches")));
                 }
                 if spins < 500 {
@@ -1001,44 +1031,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
             if let Some(e) = errors.lock().map_err(|_| ComputeError::Failed("GPU error state unavailable".into()))?.take() {
                 return Err(ComputeError::Failed(format!("GPU error: {e}")));
             }
-            if let Some(found) = mismatch {
-                error_count += 1;
-                if first_mismatch.is_none() {
-                    first_mismatch = Some(found);
-                }
-                if stop_on_error {
-                    let (index, want, got) = found;
-                    on_progress(rounds, error_count, intensity_label);
-                    return Ok(ComputeOutcome {
-                        verified: rounds,
-                        detail: format!("GPU result mismatch at word {index} after {rounds} verified dispatches"),
-                        mismatch: Some((index, want, got)),
-                        error_count,
-                    });
-                }
-                rounds += 1;
-                on_progress(rounds, error_count, intensity_label);
-                continue;
-            }
-            rounds += 1;
-            if last_publish.elapsed() >= Duration::from_millis(200) {
-                last_publish = Instant::now();
-                on_progress(rounds, error_count, intensity_label);
-            }
-        }
-        on_progress(rounds, error_count, intensity_label);
-        Ok(ComputeOutcome {
-            verified: rounds,
-            detail: if error_count > 0 {
-                format!(
-                    "{rounds} verified compute dispatches on {} ({:?}) with {}; {error_count} mismatch(es) detected",
-                    info.name, info.backend, intensity_label
-                )
-            } else {
-                format!("{rounds} verified compute dispatches on {} ({:?}) with {}; no mismatches detected", info.name, info.backend, intensity_label)
-            },
-            mismatch: first_mismatch,
-            error_count,
+            Ok(match mismatch {
+                Some(found) => RoundResult::Mismatch(found),
+                None => RoundResult::Verified,
+            })
         })
     }
 }

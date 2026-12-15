@@ -156,13 +156,10 @@ impl App {
 
     fn stress_config_panel(&mut self, ui: &mut egui::Ui, s: &Snapshot, fixed: Option<Kind>, running: bool, logical_cores: usize, safe_mem_max: usize) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 section_title(ui, self.locale.text("Check settings", "測試設定", "测试设置"), None);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if running {
-                        chip(ui, self.locale.text("LOCKED", "已鎖定", "已锁定"), AMBER);
-                    }
+                    chip_if(ui, running, self.locale.text("LOCKED", "已鎖定", "已锁定"), AMBER);
                 });
             });
             ui.add_space(6.0);
@@ -525,7 +522,6 @@ impl App {
 
     fn stress_cockpit_panel(&mut self, ui: &mut egui::Ui, s: &Snapshot, fixed: Option<Kind>, running: bool) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             if running {
                 let heat_limit = self.run_thermal_rule.map_or(self.alert_celsius, |rule| rule.celsius);
                 let (elapsed, active_cfg, live) = self
@@ -597,9 +593,7 @@ impl App {
                 let render_badges = |ui: &mut egui::Ui| {
                     ui.horizontal_wrapped(|ui| {
                         mono_badge(ui, &format!("CPU {:.0}%", s.cpu_usage), load_color(s.cpu_usage / 100.0));
-                        if s.memory_total > 0 {
-                            mono_badge(ui, &format!("RAM {:.0}%", s.memory_used as f32 * 100.0 / s.memory_total as f32), VIOLET);
-                        }
+                        badge_if(ui, s.memory_total > 0, &format!("RAM {:.0}%", s.memory_used as f32 * 100.0 / s.memory_total as f32), VIOLET);
                         if let Some(rule) = self.run_thermal_rule {
                             let (text, color) = if self.run_peak_c.is_some() {
                                 (format!("AUTO-STOP {:.0} °C · {} s", rule.celsius, rule.hold.as_secs()), GREEN)

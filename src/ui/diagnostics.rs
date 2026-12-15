@@ -16,7 +16,6 @@ use std::{path::PathBuf, sync::mpsc};
 impl App {
     pub fn view_processes(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Live Processes", "即時處理程序", "实时进程"),
@@ -64,7 +63,6 @@ impl App {
     pub fn view_frames(&mut self, ui: &mut egui::Ui) {
         self.poll_frame_analysis();
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Frame Analysis", "幀時間分析", "帧时间分析"),
@@ -163,7 +161,6 @@ impl App {
 
         if records.is_empty() {
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
                     ui.add_space(14.0);
                     ui.label(
@@ -205,7 +202,6 @@ impl App {
         if records.len() >= 2 {
             ui.add_space(10.0);
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 section_title(
                     ui,
                     self.locale.text("Compare Runs", "比較測試紀錄", "对比测试记录"),
@@ -251,7 +247,6 @@ impl App {
         ui.add_space(10.0);
         // Session test results export
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(ui, "Export session results", Some("never overwrites"));
             ui.add_space(6.0);
             let before = self.report_format;
@@ -285,16 +280,11 @@ impl App {
     fn run_report(&mut self, ui: &mut egui::Ui, idx: usize, r: &monitor_hub::stress::ResultRecord, peak: Option<f32>) {
         let tone = status_color(&r.status);
         let inner = glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 pill(ui, &r.status.to_string().to_uppercase(), tone);
                 ui.label(RichText::new(kind_label(r.kind)).family(display_font()).size(14.0).strong().color(TEXT));
-                if let Some(units) = r.verified_units {
-                    mono_badge(ui, &format!("{units} {}", r.verified_unit), ACCENT);
-                }
-                if let Some(p) = peak {
-                    mono_badge(ui, &format!("Peak {p:.0} °C"), temperature_color(p));
-                }
+                show_opt(ui, r.verified_units, |ui, units| mono_badge(ui, &format!("{units} {}", r.verified_unit), ACCENT));
+                show_opt(ui, peak, |ui, p| mono_badge(ui, &format!("Peak {p:.0} °C"), temperature_color(p)));
                 ui.label(RichText::new(format!("{:.1}s · {}", r.elapsed, timestamp_text(r.timestamp))).monospace().size(10.5).color(MUTED));
             });
             ui.add_space(5.0);
@@ -344,7 +334,6 @@ impl App {
 
     fn inventory_export(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("System inventory report", "系統硬件規格報告", "系统硬件规格报告"),

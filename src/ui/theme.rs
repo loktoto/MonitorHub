@@ -342,7 +342,10 @@ pub fn paint_specular_rim(painter: &egui::Painter, rect: egui::Rect, radius: f32
 }
 
 fn glass_card_with<R>(frame: egui::Frame, radius: f32, ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<R> {
-    let inner = frame.show(ui, add_contents);
+    let inner = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add_contents(ui)
+    });
     if ui.is_rect_visible(inner.response.rect) {
         paint_specular_rim(ui.painter(), inner.response.rect, radius, SPECULAR);
     }
@@ -352,6 +355,14 @@ fn glass_card_with<R>(frame: egui::Frame, radius: f32, ui: &mut egui::Ui, add_co
 /// Render an optical glass card with a subtle top specular rim highlight.
 pub fn glass_card<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<R> {
     glass_card_with(card_frame(), 13.0, ui, add_contents)
+}
+
+pub fn inset_frame(radius: u8, margin: egui::Margin) -> egui::Frame {
+    egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(radius)).inner_margin(margin)
+}
+
+pub fn tint_frame(fill: Color32, stroke: Color32, radius: u8, margin: egui::Margin) -> egui::Frame {
+    egui::Frame::NONE.fill(fill).stroke(Stroke::new(1.0_f32, stroke)).corner_radius(CornerRadius::same(radius)).inner_margin(margin)
 }
 
 /// Render a compact optical glass card with a subtle top specular rim highlight.

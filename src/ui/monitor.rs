@@ -265,7 +265,6 @@ impl App {
         let specs: Option<Arc<SystemSpecs>> = self.specs.lock().ok().and_then(|held| held.clone());
         if !s.ready {
             glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.add_space(6.0);
@@ -502,7 +501,6 @@ impl App {
             (self.locale.text("Network", "網路", "网络"), net_str.as_str(), Page::Network, CYAN, None),
         ];
         compact_glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             if avail_w >= 680.0 {
                 ui.columns(2, |cols| {
                     for (col, (label, value, page, color, frac)) in cols.iter_mut().zip(links) {
@@ -558,7 +556,6 @@ impl App {
                     .then_with(|| a.key.cmp(&b.key))
             });
             compact_glass_card(ui, |ui| {
-                ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(self.locale.text("TEMPERATURE SENSORS", "溫度感測器", "温度传感器")).size(9.5).strong().color(MUTED));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -711,11 +708,7 @@ impl App {
                 ui.add_space(4.0);
             }
             PawnIoStatus::NeedsElevation => {
-                let frame = egui::Frame::NONE
-                    .fill(tint_alpha(AMBER, 16))
-                    .stroke(egui::Stroke::new(1.0_f32, tint_alpha(AMBER, 85)))
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::symmetric(9, 6));
+                let frame = tint_frame(tint_alpha(AMBER, 16), tint_alpha(AMBER, 85), 8, egui::Margin::symmetric(9, 6));
                 frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
@@ -848,11 +841,7 @@ impl App {
 
         let color = domain_color(domain);
         let subtitle = domain_device_subtitle(domain, s, specs);
-        let frame = egui::Frame::NONE
-            .fill(INPUT)
-            .stroke(egui::Stroke::new(1.0_f32, BORDER))
-            .corner_radius(egui::CornerRadius::same(8))
-            .inner_margin(egui::Margin::symmetric(9, 7));
+        let frame = inset_frame(8, egui::Margin::symmetric(9, 7));
 
         frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -884,7 +873,6 @@ impl App {
     /// Min–Current–Max range bars, click-to-plot, and Pin-to-HUD.
     fn sensor_tree_card(&mut self, ui: &mut egui::Ui, s: &Snapshot, specs: Option<&SystemSpecs>, narrow: bool) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             let show_subtitle = !narrow && ui.available_width() >= 620.0;
             ui.horizontal(|ui| {
                 section_title(
@@ -958,9 +946,7 @@ impl App {
                 for g in &s.gpus {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(&g.name).strong().size(11.5).color(TEXT));
-                        if g.detail.contains("software") {
-                            chip(ui, "SOFTWARE", AMBER);
-                        }
+                        chip_if(ui, g.detail.contains("software"), "SOFTWARE", AMBER);
                     });
                     ui.label(RichText::new(&g.detail).size(10.5).color(MUTED));
                     ui.add_space(4.0);
@@ -972,7 +958,6 @@ impl App {
     /// Liquid water-fill CPU core grid card (scales 4T -> 128T+).
     fn liquid_cores_card(&mut self, ui: &mut egui::Ui, s: &Snapshot, specs: Option<&SystemSpecs>, narrow: bool) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             let p_cores = specs.and_then(|sp| sp.cpu.performance_cores);
             let e_cores = specs.and_then(|sp| sp.cpu.efficiency_cores);
             let hint = match (p_cores, e_cores) {
@@ -999,7 +984,6 @@ impl App {
     /// sensor is selected in the sensor table.
     fn sensor_inspector_card(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             let keys = history::temperature_keys(&self.history);
             if !keys.is_empty() && !keys.iter().any(|k| k == &self.selected_temp_key) {
                 self.selected_temp_key = keys[0].clone();
@@ -1022,9 +1006,7 @@ impl App {
             if let Some(t) = live_temp {
                 ui.horizontal_wrapped(|ui| {
                     mono_badge(ui, t.domain.label(), domain_color(t.domain));
-                    if t.hot_spot {
-                        chip(ui, "HOT SPOT", AMBER);
-                    }
+                    chip_if(ui, t.hot_spot, "HOT SPOT", AMBER);
                     mono_badge(ui, t.source, CYAN);
                     mono_badge(ui, &t.key, MUTED);
                     if let Some((lo, hi, mean)) = stats {
@@ -1073,7 +1055,6 @@ impl App {
 
     fn recent_activity_card(&mut self, ui: &mut egui::Ui, compact: bool) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             let mut open = self.overview.activity;
             let count = self.history.len();
             let hint = if count == 1 { "1 sample".into() } else { format!("{count} samples") };
@@ -1114,7 +1095,6 @@ impl App {
 
     fn storage_snapshot_card(&mut self, ui: &mut egui::Ui, s: &Snapshot, specs: Option<&SystemSpecs>) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             let mut open = self.overview.storage;
             let hint = format!("{} {}", s.disks.len(), self.locale.text("volume(s)", "個磁碟區", "个卷"));
             if collapsible_header(ui, self.locale.text("Storage Snapshot", "儲存空間概覽", "存储空间概览"), Some(&hint), open, |_| {}) {
@@ -1140,16 +1120,10 @@ impl App {
                         ui.label(RichText::new(&d.mount).monospace().strong().size(12.0).color(TEXT));
                         mono_badge(ui, &d.kind.to_uppercase(), MUTED);
                         if let Some(h) = health {
-                            if !h.drive_brand.is_empty() {
-                                mono_badge(ui, &truncate(&h.drive_brand, 14), CYAN);
-                            }
-                            if !h.smart.is_empty() {
-                                chip(ui, &h.smart.to_uppercase(), smart_color(&h.smart));
-                            }
+                            badge_if(ui, !h.drive_brand.is_empty(), &truncate(&h.drive_brand, 14), CYAN);
+                            chip_if(ui, !h.smart.is_empty(), &h.smart.to_uppercase(), smart_color(&h.smart));
                         }
-                        if let Some(temp) = drive_temp {
-                            mono_badge(ui, &format!("{temp:.0} °C"), temperature_color(temp));
-                        }
+                        show_opt(ui, drive_temp, |ui, temp| mono_badge(ui, &format!("{temp:.0} °C"), temperature_color(temp)));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(RichText::new(format!("{:.0}%", fraction * 100.0)).monospace().size(11.0).color(if fraction > 0.9 {
                                 AMBER
@@ -1173,7 +1147,6 @@ impl App {
 
     fn session_log_card(&mut self, ui: &mut egui::Ui) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             let mut open = self.overview.log;
             if collapsible_header(
                 ui,
@@ -1247,7 +1220,6 @@ impl App {
 
     pub fn view_core_temperatures(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot) {
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 section_title(ui, self.locale.text("CPU core & die temperatures", "CPU 核心與晶片溫度", "CPU 核心与芯片温度"), None);
                 if ghost_button(ui, self.locale.text("Reset statistics", "重設統計", "重置统计")).clicked() {
@@ -1347,7 +1319,6 @@ impl App {
 
         // Top telemetry control strip
         compact_glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 let peak_str = peak_c.map(|v| format!("Peak {v:.0}°C")).unwrap_or_else(|| "Peak —".into());
                 chip(ui, &peak_str, peak_c.map(temperature_color).unwrap_or(MUTED));
@@ -1385,7 +1356,6 @@ impl App {
         ui.add_space(10.0);
 
         let chart = glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Temperature History", "溫度歷史曲線", "温度历史曲线"),
@@ -1514,7 +1484,6 @@ impl App {
 
         // Domain-grouped hardware sensors (Temperatures, Fans, Power, Voltage, Clocks)
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Sensors by Hardware", "依硬件分類感測器", "按硬件分类传感器"),
@@ -1542,7 +1511,6 @@ impl App {
 
         // Advisory alert configuration + fine sampling slider
         glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
             section_title(
                 ui,
                 self.locale.text("Temperature Alert & Polling", "溫度警示與採樣頻率", "温度告警与采样频率"),
