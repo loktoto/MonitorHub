@@ -39,6 +39,7 @@ const VT_I4: u16 = 3;
 const VT_R4: u16 = 4;
 const VT_R8: u16 = 5;
 const VT_BSTR: u16 = 8;
+const VT_BOOL: u16 = 11;
 const VT_UI2: u16 = 18;
 const VT_UI4: u16 = 19;
 
@@ -97,6 +98,14 @@ impl Variant {
             }
             VT_I4 => Some(i32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f32),
             VT_UI4 => Some(u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f32),
+            VT_BSTR => self.as_string()?.trim().parse().ok(),
+            _ => None,
+        }
+    }
+
+    fn as_bool(&self) -> Option<bool> {
+        match self.vt {
+            VT_BOOL => Some((self.data[0] as u16) != 0),
             VT_BSTR => self.as_string()?.trim().parse().ok(),
             _ => None,
         }
@@ -211,6 +220,10 @@ impl WmiRow {
 
     pub fn f32(&self, property: &str) -> Option<f32> {
         self.get_variant(property)?.as_f32()
+    }
+
+    pub fn bool(&self, property: &str) -> Option<bool> {
+        self.get_variant(property)?.as_bool()
     }
 }
 

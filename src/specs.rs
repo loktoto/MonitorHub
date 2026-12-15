@@ -694,8 +694,9 @@ mod portable {
     use super::*;
 
     pub fn collect() -> SystemSpecs {
-        let mut system = sysinfo::System::new_all();
-        system.refresh_all();
+        let mut system = sysinfo::System::new();
+        system.refresh_cpu_all();
+        system.refresh_memory();
         let mut specs = SystemSpecs { sources: "sysinfo (OS APIs)".into(), ..Default::default() };
         specs.os_name = sysinfo::System::name().unwrap_or_else(|| std::env::consts::OS.into());
         specs.os_version = sysinfo::System::os_version().unwrap_or_default();
@@ -1085,21 +1086,21 @@ mod windows {
     // `collect`): wall time is the slowest query, and each returns a partial
     // JSON object whose keys are merged for the single value `apply` expects.
     const SCRIPT_BASE: &str = r#"
-$cs = Get-CimInstance Win32_ComputerSystem
-$bios = Get-CimInstance Win32_BIOS
-$board = Get-CimInstance Win32_BaseBoard
-$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-$caches = @(Get-CimInstance Win32_CacheMemory -ErrorAction SilentlyContinue)
-$memArray = Get-CimInstance Win32_PhysicalMemoryArray -ErrorAction SilentlyContinue | Select-Object -First 1
+$cs = Get-CimInstance Win32_ComputerSystem -Property Manufacturer,Model,SystemSKUNumber,SystemFamily
+$bios = Get-CimInstance Win32_BIOS -Property Manufacturer,SMBIOSBIOSVersion,ReleaseDate
+$board = Get-CimInstance Win32_BaseBoard -Property Manufacturer,Product,Version
+$cpu = Get-CimInstance Win32_Processor -Property Description,ProcessorId,VirtualizationFirmwareEnabled,CurrentVoltage,ThreadCount,MaxClockSpeed,L2CacheSize,L3CacheSize,SocketDesignation,Stepping,ExtClock | Select-Object -First 1
+$caches = @(Get-CimInstance Win32_CacheMemory -Property Level,MaxCacheSize,InstalledSize -ErrorAction SilentlyContinue)
+$memArray = Get-CimInstance Win32_PhysicalMemoryArray -Property MemoryDevices,MaxCapacity,MemoryErrorCorrection -ErrorAction SilentlyContinue | Select-Object -First 1
 $cpuClock = (Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' -ErrorAction SilentlyContinue).'~MHz'
 $l1dKb = [uint64]($caches | Where-Object { $_.Level -eq 3 } | Measure-Object -Property MaxCacheSize -Maximum).Maximum
 if (-not $l1dKb) { $l1dKb = [uint64]($caches | Where-Object { $_.Level -eq 3 } | Measure-Object -Property InstalledSize -Maximum).Maximum }
 $l1iKb = 0
-$chassis = Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue | Select-Object -First 1
+$chassis = Get-CimInstance Win32_SystemEnclosure -Property ChassisTypes -ErrorAction SilentlyContinue | Select-Object -First 1
 $chassisCode = "$(@($chassis.ChassisTypes)[0])"
 $chassisName = switch ($chassisCode) { '3' {'Desktop'} '4' {'Low-profile desktop'} '5' {'Pizza box'} '6' {'Mini tower'} '7' {'Tower'} '8' {'Portable'} '9' {'Laptop'} '10' {'Notebook'} '11' {'Handheld'} '12' {'Docking station'} '13' {'All-in-one'} '14' {'Sub-notebook'} '15' {'Space-saving'} '16' {'Lunch box'} '17' {'Main system chassis'} '23' {'Rack mount'} '24' {'Sealed case'} '30' {'Tablet'} '31' {'Convertible'} '32' {'Detachable'} '35' {'Mini PC'} '36' {'Stick PC'} default {''} }
-$bat = Get-CimInstance Win32_Battery | Select-Object -First 1
-$mem = @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object {
+$bat = Get-CimInstance Win32_Battery -Property Name,EstimatedChargeRemaining,BatteryStatus | Select-Object -First 1
+$mem = @(Get-CimInstance Win32_PhysicalMemory -Property DeviceLocator,BankLabel,Capacity,SMBIOSMemoryType,Speed,ConfiguredClockSpeed,Manufacturer,PartNumber,SerialNumber,FormFactor,Attributes,DataWidth,TotalWidth,ConfiguredVoltage,MinVoltage,MaxVoltage | ForEach-Object {
   $form = switch ("$($_.FormFactor)") { '8' { 'DIMM' } '12' { 'SODIMM' } '13' { 'SRIMM' } '14' { 'SMDIMM' } default { '' } }
   $rank = [uint64](([uint64]$_.Attributes) -band 15)
   [pscustomobject]@{ slot = [string]$_.DeviceLocator; bank = [string]$_.BankLabel; size = [uint64]$_.Capacity; type = [uint64]$_.SMBIOSMemoryType; speed = [uint64]$_.Speed; configured = [uint64]$_.ConfiguredClockSpeed; manufacturer = [string]$_.Manufacturer; part = [string]$_.PartNumber; serial = [string]$_.SerialNumber; form = $form; rank = $rank; data_width = [uint64]$_.DataWidth; total_width = [uint64]$_.TotalWidth; voltage = [uint64]$_.ConfiguredVoltage; min_voltage = [uint64]$_.MinVoltage; max_voltage = [uint64]$_.MaxVoltage }
@@ -1145,8 +1146,8 @@ $gpuReg = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e96
   $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
   if ($p.DriverDesc) { [pscustomobject]@{ name = [string]$p.DriverDesc; bios = [string]$p.BiosVersion; bios_date = [string]$p.BiosDate; memory = [uint64]$p.'HardwareInformation.qwMemorySize' } }
 })
-$pnpDisplay = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Display'" -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ id = [string]$_.PNPDeviceID; location = [string]$_.LocationInformation } })
-$gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object {
+$pnpDisplay = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Display'" -Property PNPDeviceID,LocationInformation -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ id = [string]$_.PNPDeviceID; location = [string]$_.LocationInformation } })
+$gpus = @(Get-CimInstance Win32_VideoController -Property Name,AdapterCompatibility,VideoProcessor,PNPDeviceID,DriverVersion,DriverDate,AdapterRAM,CurrentHorizontalResolution,CurrentVerticalResolution,VideoModeDescription,CurrentRefreshRate,Status | ForEach-Object {
   $pnp = [string]$_.PNPDeviceID
   $location = ($pnpDisplay | Where-Object { $_.id -eq $pnp } | Select-Object -First 1).location
   [pscustomobject]@{
@@ -1164,8 +1165,8 @@ $gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object {
   }
 })
 $decode = { param($arr) (($arr | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ }) -join '').Trim() }
-$monParams = @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBasicDisplayParams -ErrorAction SilentlyContinue)
-$monitors = @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue | ForEach-Object {
+$monParams = @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBasicDisplayParams -Property InstanceName,MaxHorizontalImageSize,MaxVerticalImageSize -ErrorAction SilentlyContinue)
+$monitors = @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorID -Property InstanceName,ManufacturerName,UserFriendlyName,SerialNumberID,YearOfManufacture,WeekOfManufacture -ErrorAction SilentlyContinue | ForEach-Object {
   $m = $_
   $p = $monParams | Where-Object { $_.InstanceName -eq $m.InstanceName } | Select-Object -First 1
   [pscustomobject]@{ manufacturer = (& $decode $m.ManufacturerName); model = (& $decode $m.UserFriendlyName); serial = (& $decode $m.SerialNumberID); year = [uint64]$m.YearOfManufacture; week = [uint64]$m.WeekOfManufacture; width_cm = [uint64]$p.MaxHorizontalImageSize; height_cm = [uint64]$p.MaxVerticalImageSize }
@@ -1204,31 +1205,38 @@ $diskdrives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object { [pscustomobje
 "#;
 
     const SCRIPT_VOLUMES: &str = r#"
-$volumes = @(Get-Volume | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ letter = [string]$_.DriveLetter; fs = [string]$_.FileSystem; health = [string]$_.HealthStatus; size = [uint64]$_.Size; free = [uint64]$_.SizeRemaining } })
+$volumes = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ letter = [string]$_.DriveLetter; fs = [string]$_.FileSystem; health = [string]$_.HealthStatus; size = [uint64]$_.Size; free = [uint64]$_.SizeRemaining } })
 [pscustomobject]@{
   volumes = $volumes
 } | ConvertTo-Json -Depth 6 -Compress
 "#;
 
     const SCRIPT_PARTITION: &str = r#"
-$partitions = @(Get-Partition -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ disk = [string]$_.DiskNumber; letter = [string]$_.DriveLetter } })
+$partitions = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Partition -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ disk = [string]$_.DiskNumber; letter = [string]$_.DriveLetter } })
 [pscustomobject]@{
   partitions = $partitions
 } | ConvertTo-Json -Depth 6 -Compress
 "#;
 
-    const SCRIPT_DRIVERS: &str = r#"
-$drivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | Where-Object { $_.DeviceClass -in @('DISPLAY','NET','HDC','SCSIADAPTER','USB','BLUETOOTH','BATTERY','MONITOR','MEDIA','MOUSE','KEYBOARD','FIRMWARE','CAMERA') } | Sort-Object DeviceClass, DeviceName | Select-Object -First 300 | ForEach-Object {
-  [pscustomobject]@{ name = [string]$_.DeviceName; class = [string]$_.DeviceClass; version = [string]$_.DriverVersion; date = [string]$_.DriverDate; provider = [string]$_.DriverProviderName; signed = [bool]$_.IsSigned }
-})
-[pscustomobject]@{
-  drivers = $drivers
-} | ConvertTo-Json -Depth 6 -Compress
-"#;
-
     const SCRIPT_DEVICES: &str = r#"
-$network = @(Get-NetAdapter | ForEach-Object { [pscustomobject]@{ name = [string]$_.Name; description = [string]$_.InterfaceDescription; media = [string]$_.PhysicalMediaType; status = [string]$_.Status; speed = [string]$_.LinkSpeed; mac = [string]$_.MacAddress } })
-$audio = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | Where-Object { $_.Name } | ForEach-Object { [string]$_.Name })
+function Format-Speed([uint64]$bps) {
+  if ($bps -eq 0) { return '0 bps' }
+  if ($bps -ge 1000000000) { return ((($bps / 1000000000).ToString('0.##')) + ' Gbps') }
+  if ($bps -ge 1000000) { return ((($bps / 1000000).ToString('0.##')) + ' Mbps') }
+  if ($bps -ge 1000) { return ((($bps / 1000).ToString('0.##')) + ' Kbps') }
+  return "$bps bps"
+}
+function Format-Mac([string]$raw) {
+  if (-not $raw) { return '' }
+  return (($raw -replace '(..)', '$1-').TrimEnd('-'))
+}
+$mediaMap = @{ 0='Unspecified'; 1='WirelessLan'; 2='CableModem'; 3='PhoneLine'; 4='PowerLine'; 5='DSL'; 6='FibreChannel'; 9='Native 802.11'; 10='BlueTooth'; 14='802.3' }
+$statusMap = @{ 1='Up'; 2='Disconnected'; 3='Testing'; 4='Unknown'; 5='Dormant'; 6='Not Present'; 7='Lower Layer Down' }
+$network = @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetAdapter -Property Name,InterfaceDescription,NdisPhysicalMedium,InterfaceOperationalStatus,InterfaceAdminStatus,Speed,PermanentAddress -ErrorAction SilentlyContinue | ForEach-Object {
+  $status = if ($_.InterfaceAdminStatus -eq 2) { 'Disabled' } else { $statusMap[[int]$_.InterfaceOperationalStatus] }
+  [pscustomobject]@{ name = [string]$_.Name; description = [string]$_.InterfaceDescription; media = [string]$mediaMap[[int]$_.NdisPhysicalMedium]; status = [string]$status; speed = (Format-Speed ([uint64]$_.Speed)); mac = (Format-Mac ([string]$_.PermanentAddress)) }
+})
+$audio = @(Get-CimInstance Win32_SoundDevice -Property Name -ErrorAction SilentlyContinue | Where-Object { $_.Name } | ForEach-Object { [string]$_.Name })
 [pscustomobject]@{
   network = $network
   audio = $audio
@@ -1236,14 +1244,14 @@ $audio = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | Whe
 "#;
 
     const SCRIPT_BLUETOOTH: &str = r#"
-$bluetooth = @(Get-PnpDevice -Class Bluetooth | ForEach-Object { [pscustomobject]@{ name = [string]$_.FriendlyName; status = [string]$_.Status } })
+$bluetooth = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Bluetooth'" -Property Name,Status -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ name = [string]$_.Name; status = [string]$_.Status } })
 [pscustomobject]@{
   bluetooth = $bluetooth
 } | ConvertTo-Json -Depth 6 -Compress
 "#;
 
     const BLUETOOTH_SCRIPT: &str = r#"
-$devices = @(Get-PnpDevice -Class Bluetooth | ForEach-Object { [pscustomobject]@{ name = [string]$_.FriendlyName; status = [string]$_.Status } })
+$devices = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Bluetooth'" -Property Name,Status -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ name = [string]$_.Name; status = [string]$_.Status } })
 ConvertTo-Json -InputObject $devices -Depth 3 -Compress
 "#;
 
@@ -1251,7 +1259,8 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
         // Independent PowerShell CIM queries and the zero-admin Storage
         // IOCTL probe run concurrently with sysinfo; wall time is the slowest
         // single query instead of every query summed.
-        let pending: Vec<_> = [SCRIPT_BASE, SCRIPT_GPU, SCRIPT_STORAGE, SCRIPT_VOLUMES, SCRIPT_PARTITION, SCRIPT_DRIVERS, SCRIPT_DEVICES, SCRIPT_BLUETOOTH]
+        let drivers = std::thread::spawn(drivers);
+        let pending: Vec<_> = [SCRIPT_BASE, SCRIPT_GPU, SCRIPT_STORAGE, SCRIPT_VOLUMES, SCRIPT_PARTITION, SCRIPT_DEVICES, SCRIPT_BLUETOOTH]
             .into_iter()
             .map(|script| std::thread::spawn(move || query(script)))
             .collect();
@@ -1266,6 +1275,9 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
             if let Some(Value::Object(map)) = part.join().ok().flatten() {
                 merged.extend(map);
             }
+        }
+        if let Some(rows) = drivers.join().ok().flatten() {
+            merged.insert("drivers".into(), rows);
         }
         if !merged.is_empty() {
             apply(&mut specs, &Value::Object(merged));
@@ -1337,16 +1349,48 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
         bluetooth_from_value(&value)
     }
 
+    /// Reads the signed driver store for the hardware classes shown in the
+    /// specification sheet directly over WMI COM instead of spawning a
+    /// PowerShell process.
+    fn drivers() -> Option<Value> {
+        let namespace = crate::sensors::win_wmi::WmiNamespace::connect("ROOT\\CIMV2")?;
+        let rows = namespace.query(
+            "SELECT DeviceName,DeviceClass,DriverVersion,DriverProviderName,IsSigned FROM Win32_PnPSignedDriver WHERE DeviceClass='DISPLAY' OR DeviceClass='NET' OR DeviceClass='HDC' OR DeviceClass='SCSIADAPTER' OR DeviceClass='USB' OR DeviceClass='BLUETOOTH' OR DeviceClass='BATTERY' OR DeviceClass='MONITOR' OR DeviceClass='MEDIA' OR DeviceClass='MOUSE' OR DeviceClass='KEYBOARD' OR DeviceClass='FIRMWARE' OR DeviceClass='CAMERA'",
+        )?;
+        let mut drivers: Vec<Value> = rows
+            .iter()
+            .filter_map(|row| {
+                let name = row.string("DeviceName").unwrap_or_default();
+                if name.is_empty() {
+                    return None;
+                }
+                Some(serde_json::json!({
+                    "name": name,
+                    "class": row.string("DeviceClass").unwrap_or_default(),
+                    "version": row.string("DriverVersion").unwrap_or_default(),
+                    "date": "",
+                    "provider": row.string("DriverProviderName").unwrap_or_default(),
+                    "signed": row.bool("IsSigned"),
+                }))
+            })
+            .collect();
+        drivers.sort_by_cached_key(|row| (text(row.get("class")).to_lowercase(), text(row.get("name")).to_lowercase()));
+        drivers.truncate(300);
+        Some(Value::Array(drivers))
+    }
+
     fn query(body: &str) -> Option<Value> {
         let script = format!("{PS_PREAMBLE}{body}");
-        let output = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script.as_str()])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
+        // PowerShell 7 starts faster and its CIM provider is quicker than the
+        // inbox Windows PowerShell 5.1; fall back when pwsh is not installed.
+        let output = ["pwsh", "powershell"].into_iter().find_map(|exe| {
+            Command::new(exe)
+                .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script.as_str()])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+        })?;
         serde_json::from_slice(&output.stdout).ok()
     }
 

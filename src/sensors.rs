@@ -30,7 +30,7 @@ pub mod pawnio;
 pub mod win_perf;
 pub mod win_storage;
 #[cfg(target_os = "windows")]
-mod win_wmi;
+pub(crate) mod win_wmi;
 
 use serde::{Deserialize, Serialize};
 

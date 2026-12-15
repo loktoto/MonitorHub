@@ -900,32 +900,72 @@ fn classify(result: Result<Outcome, TestError>, cancelled: bool) -> (Status, Out
     }
 }
 
-const CPU_EXPECTED: u64 = 0xd982_2508_a3ea_7285;
+const CPU_EXPECTED: u64 = 0x5841_d5d6_522f_e380;
 fn cpu_result_is_correct(actual: u64) -> bool {
     actual == CPU_EXPECTED
 }
-/// 100k LCG steps split across four independent chains so the multiply units
-/// run in parallel (the old single serial chain was latency-bound, and a
-/// `black_box` per step forced a compiler barrier every iteration). The
-/// combined result is verified against [`CPU_EXPECTED`].
-fn calculation(seed: u64) -> u64 {
-    // Named registers (not an indexed array) so the four chains pipeline.
-    let (mut x0, mut x1, mut x2, mut x3) = (
-        seed.wrapping_add(0x9e37_79b9_7f4a_7c15),
-        seed.wrapping_add(0x9e37_79b9_7f4a_7c15u64.wrapping_mul(2)),
-        seed.wrapping_add(0x9e37_79b9_7f4a_7c15u64.wrapping_mul(3)),
-        seed.wrapping_add(0x9e37_79b9_7f4a_7c15u64.wrapping_mul(4)),
-    );
-    for _ in 0..25_000 {
-        x0 = x0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        x1 = x1.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        x2 = x2.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        x3 = x3.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+
+fn fold_lanes(lanes: &[u32; 32]) -> u64 {
+    let mut acc = 0u64;
+    for (i, &value) in lanes.iter().enumerate() {
+        acc = acc.wrapping_mul(6364136223846793005).wrapping_add(u64::from(value) ^ (i as u64));
     }
-    let mut acc = x0 ^ x1.rotate_left(17);
-    acc = acc.wrapping_add(x2.rotate_left(31));
-    acc ^= x3.rotate_left(47);
     std::hint::black_box(acc)
+}
+
+/// 100k 32-bit LCG steps spread over 32 independent lanes (100k multiply-add
+/// operations per round) so AVX2 can execute eight lanes per vector op while
+/// scalar fallback remains deterministic. The folded result is verified
+/// against [`CPU_EXPECTED`].
+fn calculation(seed: u64) -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 was just detected on this CPU.
+            return unsafe { calculation_avx2(seed) };
+        }
+    }
+    calculation_scalar(seed)
+}
+
+fn lane_seeds(seed: u64) -> [u32; 32] {
+    let base = (seed as u32) ^ ((seed >> 32) as u32);
+    let mut lanes = [0u32; 32];
+    for (i, slot) in lanes.iter_mut().enumerate() {
+        *slot = base.wrapping_add((i as u32 + 1).wrapping_mul(0x9e37_79b9));
+    }
+    lanes
+}
+
+fn calculation_scalar(seed: u64) -> u64 {
+    let mut lanes = lane_seeds(seed);
+    for _ in 0..3_125 {
+        for slot in &mut lanes {
+            *slot = slot.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        }
+    }
+    fold_lanes(&lanes)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn calculation_avx2(seed: u64) -> u64 {
+    use std::arch::x86_64::*;
+    let lanes = lane_seeds(seed);
+    let init = |offset: usize| -> __m256i { _mm256_loadu_si256(lanes.as_ptr().add(offset) as *const __m256i) };
+    let mut v = [init(0), init(8), init(16), init(24)];
+    let mul = _mm256_set1_epi32(1_664_525);
+    let add = _mm256_set1_epi32(1_013_904_223);
+    for _ in 0..3_125 {
+        for x in &mut v {
+            *x = _mm256_add_epi32(_mm256_mullo_epi32(*x, mul), add);
+        }
+    }
+    let mut out = [0u32; 32];
+    for (i, x) in v.iter().enumerate() {
+        _mm256_storeu_si256(out.as_mut_ptr().add(i * 8) as *mut __m256i, *x);
+    }
+    fold_lanes(&out)
 }
 
 /// Deterministic FP64 multiply-add workload verified against a golden reference
@@ -1053,45 +1093,57 @@ fn linpack_round(a: &[f64], b: &[f64], c: &mut [f64], n: usize) -> u64 {
 /// chains (stride 4) replace the single serial chain; fill and verify use
 /// the identical recurrence, so every slot is still fully checked.
 fn blend_calculation(buf: &mut [u64]) -> bool {
-    fn step(acc: &mut u64, i: usize) {
-        *acc = acc.wrapping_mul(6364136223846793005).wrapping_add((i as u64).wrapping_mul(1442695040888963407));
-    }
-    let seed = 0x9e37_79b9_7f4a_7c15u64.wrapping_mul(6364136223846793005).wrapping_add(0x243f_6a88_85a3_08d3);
+    const MUL: u64 = 6364136223846793005;
+    const INC: u64 = 1442695040888963407;
+    let seed = 0x9e37_79b9_7f4a_7c15u64.wrapping_mul(MUL).wrapping_add(0x243f_6a88_85a3_08d3);
     let (mut a0, mut a1, mut a2, mut a3) = (seed, seed, seed, seed);
+    let (mut o0, mut o1, mut o2, mut o3) = (0u64, INC, INC.wrapping_mul(2), INC.wrapping_mul(3));
+    let step4 = INC.wrapping_mul(4);
     let rem_start = buf.len() - buf.len() % 4;
     let (groups, rem) = buf.as_chunks_mut::<4>();
-    for (gi, group) in groups.iter_mut().enumerate() {
-        let i = gi * 4;
-        step(&mut a0, i);
-        step(&mut a1, i + 1);
-        step(&mut a2, i + 2);
-        step(&mut a3, i + 3);
+    for group in groups.iter_mut() {
+        a0 = a0.wrapping_mul(MUL).wrapping_add(o0);
+        a1 = a1.wrapping_mul(MUL).wrapping_add(o1);
+        a2 = a2.wrapping_mul(MUL).wrapping_add(o2);
+        a3 = a3.wrapping_mul(MUL).wrapping_add(o3);
+        o0 = o0.wrapping_add(step4);
+        o1 = o1.wrapping_add(step4);
+        o2 = o2.wrapping_add(step4);
+        o3 = o3.wrapping_add(step4);
         group[0] = a0;
         group[1] = a1;
         group[2] = a2;
         group[3] = a3;
     }
     let mut tail = a0;
-    for (j, slot) in rem.iter_mut().enumerate() {
-        step(&mut tail, rem_start + j);
+    let mut tail_off = (rem_start as u64).wrapping_mul(INC);
+    for slot in rem.iter_mut() {
+        tail = tail.wrapping_mul(MUL).wrapping_add(tail_off);
+        tail_off = tail_off.wrapping_add(INC);
         *slot = tail;
     }
     std::hint::black_box(&*buf);
     let (mut v0, mut v1, mut v2, mut v3) = (seed, seed, seed, seed);
+    let (mut p0, mut p1, mut p2, mut p3) = (0u64, INC, INC.wrapping_mul(2), INC.wrapping_mul(3));
     let (groups, rem) = buf.as_chunks::<4>();
-    for (gi, group) in groups.iter().enumerate() {
-        let i = gi * 4;
-        step(&mut v0, i);
-        step(&mut v1, i + 1);
-        step(&mut v2, i + 2);
-        step(&mut v3, i + 3);
+    for group in groups.iter() {
+        v0 = v0.wrapping_mul(MUL).wrapping_add(p0);
+        v1 = v1.wrapping_mul(MUL).wrapping_add(p1);
+        v2 = v2.wrapping_mul(MUL).wrapping_add(p2);
+        v3 = v3.wrapping_mul(MUL).wrapping_add(p3);
+        p0 = p0.wrapping_add(step4);
+        p1 = p1.wrapping_add(step4);
+        p2 = p2.wrapping_add(step4);
+        p3 = p3.wrapping_add(step4);
         if group[0] != v0 || group[1] != v1 || group[2] != v2 || group[3] != v3 {
             return false;
         }
     }
     let mut tail_v = v0;
-    for (j, slot) in rem.iter().enumerate() {
-        step(&mut tail_v, rem_start + j);
+    let mut tail_verify_off = (rem_start as u64).wrapping_mul(INC);
+    for slot in rem.iter() {
+        tail_v = tail_v.wrapping_mul(MUL).wrapping_add(tail_verify_off);
+        tail_verify_off = tail_verify_off.wrapping_add(INC);
         if *slot != tail_v {
             return false;
         }
@@ -1900,27 +1952,25 @@ mod tests {
     }
     #[test]
     fn deterministic_cpu() {
-        // Independent closed form per chain: x_n = seed*M^n + C*(M^(n-1)+...+1).
-        let (mut base_pow, mut base_sum) = (6364136223846793005u64, 1u64);
-        let (mut accum_pow, mut accum_sum) = (1u64, 0u64);
-        let mut count = 25_000u64;
+        // Independent closed form per 32-bit lane: x_n = seed*M^n + C*(M^(n-1)+...+1).
+        let (mut base_pow, mut base_sum) = (1_664_525u32, 1u32);
+        let (mut accum_pow, mut accum_sum) = (1u32, 0u32);
+        let mut count = 3_125u32;
         while count > 0 {
             if count & 1 != 0 {
                 accum_sum = accum_sum.wrapping_add(accum_pow.wrapping_mul(base_sum));
                 accum_pow = accum_pow.wrapping_mul(base_pow);
             }
-            base_sum = base_sum.wrapping_mul(1u64.wrapping_add(base_pow));
+            base_sum = base_sum.wrapping_mul(1u32.wrapping_add(base_pow));
             base_pow = base_pow.wrapping_mul(base_pow);
             count >>= 1;
         }
-        let series = 1442695040888963407u64.wrapping_mul(accum_sum);
-        let chain = |c: u64| -> u64 {
-            let seed = 0x9e37_79b9_7f4a_7c15u64.wrapping_mul(c + 1);
-            seed.wrapping_mul(accum_pow).wrapping_add(series)
-        };
-        let mut independent = chain(0) ^ chain(1).rotate_left(17);
-        independent = independent.wrapping_add(chain(2).rotate_left(31));
-        independent ^= chain(3).rotate_left(47);
+        let series = 1_013_904_223u32.wrapping_mul(accum_sum);
+        let mut independent = 0u64;
+        for (i, seed) in lane_seeds(0).into_iter().enumerate() {
+            let value = seed.wrapping_mul(accum_pow).wrapping_add(series);
+            independent = independent.wrapping_mul(6364136223846793005).wrapping_add(u64::from(value) ^ (i as u64));
+        }
         assert_eq!(independent, CPU_EXPECTED);
         assert!(cpu_result_is_correct(calculation(0)));
         assert!(!cpu_result_is_correct(calculation(0) ^ 1));
