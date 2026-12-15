@@ -112,99 +112,53 @@ impl Default for OverviewOpen {
 
 /// Everything worth remembering between runs. Kept deliberately small and
 /// scalar so it can never hold a value that would be unsafe to restore.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(default)]
-pub struct Settings {
-    /// Language-independent page identifier. Unknown identifiers fall back to Overview.
-    pub page: String,
-    /// Language used for navigation and the main application controls.
-    pub locale: Locale,
-    /// Compact narrow window mode (~440px wide) vs Expanded Workspace.
-    pub compact_mode: bool,
-    /// Last non-fullscreen expanded window dimensions (logical points).
-    pub window_width: f32,
-    pub window_height: f32,
-    /// High-density telemetry mode vs calm default mode.
-    pub pro_density: bool,
-    /// Temperature display unit (`°C`, `°F`, or dual `°C (°F)`).
-    pub temp_unit: TempUnit,
-    /// Disable eased animations when enabled.
-    pub reduce_motion: bool,
-    /// Telemetry sampling interval in milliseconds.
-    pub poll_ms: u64,
-    pub libre_monitor_enabled: bool,
-    pub libre_monitor_port: u16,
-    pub hwinfo_gadget_enabled: bool,
-    /// Worker threads for the software checks.
-    pub workers: usize,
-    /// Default duration for a timed check, in seconds.
-    pub seconds: u64,
-    /// Stress run mode: "timed", "continuous", or "passes".
-    pub stress_mode: String,
-    /// Target pass count when `stress_mode == "passes"`.
-    pub stress_passes: u64,
-    /// Default memory working set, in MiB.
-    pub mib: usize,
-    /// Disk scratch-file write cap, in MiB.
-    pub disk_write_limit_mib: u64,
-    /// Scratch directory used by the file I/O check.
-    pub directory: String,
-    /// Advisory alert threshold in Celsius.
-    pub alert_celsius: f32,
-    /// An empty key watches the hottest available temperature.
-    pub alert_sensor_key: String,
-    /// Seconds a reading must stay above the threshold before it fires.
-    pub alert_hold_secs: u64,
-    /// Opt-in: stop the software check when fresh samples meet the heat limit for the hold time.
-    pub auto_stop_on_heat: bool,
-    /// Sensor keys pinned to the Floating Monitor HUD.
-    pub pinned_sensors: Vec<String>,
-    /// Default export paths.
-    pub history_path: String,
-    pub memory_preset: String,
-    pub log_path: String,
-    pub sensor_log_path: String,
-    pub report: String,
-    /// Expanded/collapsed state of the Overview cards.
-    pub overview: OverviewOpen,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-        Self {
-            page: "Overview".into(),
-            locale: Locale::default(),
-            compact_mode: true,
-            window_width: 1120.0,
-            window_height: 720.0,
-            pro_density: false,
-            temp_unit: TempUnit::default(),
-            reduce_motion: false,
-            poll_ms: 1000,
-            libre_monitor_enabled: false,
-            libre_monitor_port: 8085,
-            hwinfo_gadget_enabled: false,
-            workers: logical,
-            seconds: 1800,
-            stress_mode: "timed".into(),
-            stress_passes: 4,
-            mib: 256,
-            disk_write_limit_mib: 256,
-            directory: std::env::temp_dir().to_string_lossy().into_owned(),
-            alert_celsius: 85.0,
-            alert_sensor_key: String::new(),
-            alert_hold_secs: 5,
-            auto_stop_on_heat: false,
-            pinned_sensors: Vec::new(),
-            history_path: "monitor-hub-history.csv".into(),
-            memory_preset: String::new(),
-            log_path: "monitor-hub-session.csv".into(),
-            sensor_log_path: "monitor-hub-sensor.csv".into(),
-            report: "monitor-hub-report.txt".into(),
-            overview: OverviewOpen::default(),
+/// The field list (name, type, default) is written once; the struct and
+/// its Default impl are both generated from it.
+macro_rules! settings_fields {
+    ($($name:ident : $ty:ty = $default:expr),* $(,)?) => {
+        #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+        #[serde(default)]
+        pub struct Settings {
+            $(pub $name: $ty,)*
         }
-    }
+        impl Default for Settings {
+            fn default() -> Self {
+                Self { $($name: $default,)* }
+            }
+        }
+    };
+}
+settings_fields! {
+    page: String = "Overview".into(),
+    locale: Locale = Locale::default(),
+    compact_mode: bool = true,
+    window_width: f32 = 1120.0,
+    window_height: f32 = 720.0,
+    pro_density: bool = false,
+    temp_unit: TempUnit = TempUnit::default(),
+    reduce_motion: bool = false,
+    poll_ms: u64 = 1000,
+    libre_monitor_enabled: bool = false,
+    libre_monitor_port: u16 = 8085,
+    hwinfo_gadget_enabled: bool = false,
+    workers: usize = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
+    seconds: u64 = 1800,
+    stress_mode: String = "timed".into(),
+    stress_passes: u64 = 4,
+    mib: usize = 256,
+    disk_write_limit_mib: u64 = 256,
+    directory: String = std::env::temp_dir().to_string_lossy().into_owned(),
+    alert_celsius: f32 = 85.0,
+    alert_sensor_key: String = String::new(),
+    alert_hold_secs: u64 = 5,
+    auto_stop_on_heat: bool = false,
+    pinned_sensors: Vec<String> = Vec::new(),
+    history_path: String = "monitor-hub-history.csv".into(),
+    memory_preset: String = String::new(),
+    log_path: String = "monitor-hub-session.csv".into(),
+    sensor_log_path: String = "monitor-hub-sensor.csv".into(),
+    report: String = "monitor-hub-report.txt".into(),
+    overview: OverviewOpen = OverviewOpen::default(),
 }
 
 impl Settings {

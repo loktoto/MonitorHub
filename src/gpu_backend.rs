@@ -583,6 +583,19 @@ mod platform {
         }
     }
 
+    fn bind_compute(ctx: &ComPtr, cs: &ComPtr, cbuf: &ComPtr, uav: &ComPtr) {
+        unsafe {
+            let cs_set_shader: extern "system" fn(*mut c_void, *mut c_void, *const *mut c_void, u32) = std::mem::transmute(ctx.vtable_fn(69));
+            cs_set_shader(ctx.as_ptr(), cs.as_ptr(), std::ptr::null(), 0);
+            let cb_arr = [cbuf.as_ptr()];
+            let cs_set_cb: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void) = std::mem::transmute(ctx.vtable_fn(71));
+            cs_set_cb(ctx.as_ptr(), 0, 1, cb_arr.as_ptr());
+            let uav_arr = [uav.as_ptr()];
+            let cs_set_uav: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void, *const u32) = std::mem::transmute(ctx.vtable_fn(68));
+            cs_set_uav(ctx.as_ptr(), 0, 1, uav_arr.as_ptr(), std::ptr::null());
+        }
+    }
+
     fn create_shader(device: &ComPtr, vtable_idx: usize, source: &str, target: &[u8]) -> Result<ComPtr, ComputeError> {
         let bytecode = compile_hlsl(source, target).map_err(ComputeError::Failed)?;
         let mut ptr: *mut c_void = std::ptr::null_mut();
@@ -810,18 +823,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         let uav = ComPtr(uav_ptr);
 
         // Bind compute shader, constant buffer, and UAV once.
-        unsafe {
-            let cs_set_shader: extern "system" fn(*mut c_void, *mut c_void, *const *mut c_void, u32) = std::mem::transmute(ctx.vtable_fn(69));
-            cs_set_shader(ctx.as_ptr(), cs.as_ptr(), std::ptr::null(), 0);
-
-            let cb_arr = [const_buf.as_ptr()];
-            let cs_set_cb: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void) = std::mem::transmute(ctx.vtable_fn(71));
-            cs_set_cb(ctx.as_ptr(), 0, 1, cb_arr.as_ptr());
-
-            let uav_arr = [uav.as_ptr()];
-            let cs_set_uav: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void, *const u32) = std::mem::transmute(ctx.vtable_fn(68));
-            cs_set_uav(ctx.as_ptr(), 0, 1, uav_arr.as_ptr(), std::ptr::null());
-        }
+        bind_compute(&ctx, &cs, &const_buf, &uav);
 
         let dispatch_fn: extern "system" fn(*mut c_void, u32, u32, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(41)) };
         let copy_fn: extern "system" fn(*mut c_void, *mut c_void, *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(47)) };
@@ -980,12 +982,6 @@ void main(uint3 id : SV_DispatchThreadID) {
             buffers.push((output_buf, ComPtr(uav_ptr), const_buf));
         }
 
-        unsafe {
-            let cs_set_shader: extern "system" fn(*mut c_void, *mut c_void, *mut c_void, u32) = std::mem::transmute(ctx.vtable_fn(69));
-            cs_set_shader(ctx.as_ptr(), cs.as_ptr(), std::ptr::null_mut(), 0);
-        }
-        let cs_set_cb: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(71)) };
-        let cs_set_uav: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void, *mut *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(68)) };
         let dispatch_fn: extern "system" fn(*mut c_void, u32, u32, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(41)) };
         let copy_fn: extern "system" fn(*mut c_void, *mut c_void, *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(47)) };
         let flush_fn: extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(111)) };
@@ -1010,10 +1006,7 @@ void main(uint3 id : SV_DispatchThreadID) {
                 if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
                     return Ok(cancelled(on_progress, sweeps, error_count, first_mismatch));
                 }
-                let cb_arr = [const_buf.as_ptr()];
-                cs_set_cb(ctx.as_ptr(), 0, 1, cb_arr.as_ptr());
-                let uav_arr = [uav.as_ptr()];
-                cs_set_uav(ctx.as_ptr(), 0, 1, uav_arr.as_ptr(), std::ptr::null_mut());
+                bind_compute(&ctx, &cs, const_buf, uav);
                 dispatch_fn(ctx.as_ptr(), groups_x, 1, 1);
                 copy_fn(ctx.as_ptr(), staging_buf.as_ptr(), output_buf.as_ptr());
                 flush_fn(ctx.as_ptr());
