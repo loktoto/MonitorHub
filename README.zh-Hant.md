@@ -13,15 +13,15 @@ Monitor Hub 是免費開源的原生硬件監控及診斷工作台。即時監�
 
 ## 下載與使用
 
-**[v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1)** 已發佈 Windows、macOS、Linux 的 x64／ARM64 六個免安裝套件，壓縮檔約 2.8–4.1 MB。
+**[v1.1.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.1.0)** 已發佈 Windows、macOS、Linux 的 x64／ARM64 六個免安裝套件，壓縮檔約 2.8–4.1 MB。
 
 | 平台 | x64 | ARM64 |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-x64.zip) | [ARM64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-arm64.zip) |
-| macOS | [Intel tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-x64.tar.gz) | [Apple silicon tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-arm64.tar.gz) |
-| Linux | [x64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-x64.tar.gz) | [ARM64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-arm64.tar.gz) |
+| Windows | [x64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-windows-x64.zip) | [ARM64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-windows-arm64.zip) |
+| macOS | [Intel tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-macos-x64.tar.gz) | [Apple silicon tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-macos-arm64.tar.gz) |
+| Linux | [x64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-linux-x64.tar.gz) | [ARM64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-linux-arm64.tar.gz) |
 
-[SHA-256 驗證](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt) · [使用步驟](README.md#download)
+[SHA-256 驗證](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/SHA256SUMS.txt) · [使用步驟](README.md#download)
 
 ## 為甚麼選擇 Monitor Hub？
 

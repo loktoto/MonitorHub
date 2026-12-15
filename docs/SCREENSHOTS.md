@@ -20,7 +20,7 @@ Captured natively on Windows 11 (build 26300) from a release build of `main` (`a
 | --- | --- |
 | ![CPU page with Ryzen 7 3700X architecture, clocks, cache hierarchy and per-thread activity](images/monitor-hub/main/cpu.png) | ![GPU page with RTX 2080 Ti temperatures, clocks, power, VRAM and full adapter specifications](images/monitor-hub/main/gpu.png) |
 
-These `main` captures show features that land in the next release (full-VRAM sweep controls, 16 memory patterns, Combined+). The published v1.0.1 captures below were taken with the v1.0.1 release build on different hardware.
+These `main` captures show features included since v1.1.0 (full-VRAM sweep controls, 16 memory patterns, Combined+). The published v1.0.1 captures below were taken with the v1.0.1 release build on different hardware.
 
 ## v1.0.1 Windows x64 app captures
 

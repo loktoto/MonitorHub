@@ -97,7 +97,7 @@ Every workload verifies its output against expected values; failures report the 
 | **Scheduling** | Start now, after a delay (up to 24 h), at the next `HH:MM`, or on a specific `YYYY-MM-DD HH:MM` — validated, cancellable before start. |
 | **Multi-GPU** | Run the same verified GPU/VRAM workload on all hardware adapters at once (results merged); single-GPU machines fall back automatically. |
 
-> The advanced workloads above (full-VRAM sweep, 16 memory patterns, Combined+, PNG export, multi-GPU, scheduled starts) are on `main` and ship in the next release — [build from source](#build-from-source) to try them today. Feature-by-feature status versus a well-known stability tool is documented in [docs/OCCT_PARITY.md](docs/OCCT_PARITY.md).
+> All of the above is included in v1.1.0 — [download](#download) below or [build from source](#build-from-source). Feature-by-feature status versus a well-known stability tool is documented in [docs/OCCT_PARITY.md](docs/OCCT_PARITY.md).
 
 ## Performance
 
@@ -138,13 +138,13 @@ On Windows use `monitor-hub.exe`; on macOS/Linux run `./monitor-hub` from the ex
 
 ## Download
 
-**Latest release: [v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1)** · portable archives · [SHA-256 checksums](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt)
+**Latest release: [v1.1.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.1.0)** · portable archives · [SHA-256 checksums](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/SHA256SUMS.txt)
 
 | | x64 (Intel/AMD) | ARM64 |
 | --- | --- | --- |
-| **Windows** | [ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-x64.zip) | [ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-arm64.zip) |
-| **macOS** | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-x64.tar.gz) | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-arm64.tar.gz) |
-| **Linux** | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-x64.tar.gz) | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-arm64.tar.gz) |
+| **Windows** | [ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-windows-x64.zip) | [ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-windows-arm64.zip) |
+| **macOS** | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-macos-x64.tar.gz) | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-macos-arm64.tar.gz) |
+| **Linux** | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-linux-x64.tar.gz) | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-linux-arm64.tar.gz) |
 
 1. Download the archive for your OS and CPU architecture and [verify its checksum](docs/RELEASING.md#verify-a-downloaded-package).
 2. Extract and run `monitor-hub.exe` (Windows) or `./monitor-hub` (macOS/Linux). No installer, no account.

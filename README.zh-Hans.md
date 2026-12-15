@@ -29,15 +29,15 @@ Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模�
 
 ## 下载与使用
 
-**[v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1)** 已发布 Windows、macOS、Linux 的 x64／ARM64 六个便携包，压缩文件约 2.8–4.1 MB。
+**[v1.1.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.1.0)** 已发布 Windows、macOS、Linux 的 x64／ARM64 六个便携包，压缩文件约 2.8–4.1 MB。
 
 | 平台 | x64 | ARM64 |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-x64.zip) | [ARM64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-arm64.zip) |
-| macOS | [Intel tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-x64.tar.gz) | [Apple silicon tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-arm64.tar.gz) |
-| Linux | [x64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-x64.tar.gz) | [ARM64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-arm64.tar.gz) |
+| Windows | [x64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-windows-x64.zip) | [ARM64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-windows-arm64.zip) |
+| macOS | [Intel tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-macos-x64.tar.gz) | [Apple silicon tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-macos-arm64.tar.gz) |
+| Linux | [x64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-linux-x64.tar.gz) | [ARM64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/monitor-hub-linux-arm64.tar.gz) |
 
-[SHA-256 校验](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt) · [使用步骤](README.md#download)
+[SHA-256 校验](https://github.com/loktoto/MonitorHub/releases/download/v1.1.0/SHA256SUMS.txt) · [使用步骤](README.md#download)
 
 ## 为什么选择 Monitor Hub？
 
