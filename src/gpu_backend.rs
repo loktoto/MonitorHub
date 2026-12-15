@@ -90,6 +90,27 @@ fn vram_expected(global_index: u64) -> u32 {
     (global_index as u32).wrapping_mul(1664525).wrapping_add(1013904223)
 }
 
+/// Render-test frame size (square RGBA8 target verified pixel-for-pixel).
+pub(crate) const RENDER_W: u32 = 1024;
+pub(crate) const RENDER_H: u32 = 1024;
+
+/// Expected RGBA8 pixel (packed little-endian word) for the render test's
+/// integer hash at (`x`, `y`) after `steps` LCG iterations. The HLSL/WGSL
+/// pixel shaders implement the identical u32 arithmetic, so the CPU can
+/// verify every rendered pixel exactly.
+fn render_expected(x: u32, y: u32, steps: u32) -> u32 {
+    let mut h = x.wrapping_mul(374761393).wrapping_add(y.wrapping_mul(668265263));
+    for _ in 0..steps {
+        h = h.wrapping_mul(1664525).wrapping_add(1013904223);
+    }
+    h ^= h >> 16;
+    ((h >> 24) & 0xff) | (((h >> 16) & 0xff) << 8) | (((h >> 8) & 0xff) << 16) | (0xff << 24)
+}
+
+/// Adaptive pixel-loop counts cycled by the render test (rounds 0-29 low,
+/// then rising complexity and transient spikes).
+const RENDER_STEP_LEVELS: [u32; 4] = [8, 64, 256, 1024];
+
 /// Adaptive-load dispatch plan for one round: (workgroups, repeats). The
 /// load cycles full -> quarter -> half -> triple-dispatch transient.
 fn adaptive_plan(rounds: u64, full_groups: u32) -> (u32, u32) {
@@ -512,7 +533,57 @@ mod platform {
         format!("{p0}.{p1}.{p2}.{p3}")
     }
 
-    fn compile_hlsl_cs(source: &str) -> Result<Vec<u8>, String> {
+    enum MapWait {
+        Mapped(D3d11MappedSubresource),
+        Cancelled,
+    }
+
+    /// Spin-then-sleep wait for a DO_NOT_WAIT staging map: tiny dispatches
+    /// finish in tens of microseconds, far quicker than a sleep quantum.
+    fn wait_mapped(ctx: &ComPtr, staging: &ComPtr, cancel: &AtomicBool, deadline: Option<Instant>, context: &str) -> Result<MapWait, ComputeError> {
+        let map_fn: extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *mut D3d11MappedSubresource) -> i32 =
+            unsafe { std::mem::transmute(ctx.vtable_fn(14)) };
+        let mut mapped = D3d11MappedSubresource { data: std::ptr::null_mut(), row_pitch: 0, depth_pitch: 0 };
+        let started = Instant::now();
+        let mut spins = 0u32;
+        loop {
+            let hr = map_fn(ctx.as_ptr(), staging.as_ptr(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mut mapped);
+            if hr >= 0 {
+                return Ok(MapWait::Mapped(mapped));
+            }
+            if hr != DXGI_ERROR_WAS_STILL_DRAWING {
+                return Err(ComputeError::Failed(format!("GPU readback failed (HRESULT {hr:#010x}) {context}")));
+            }
+            if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
+                return Ok(MapWait::Cancelled);
+            }
+            if started.elapsed() >= READBACK_TIMEOUT {
+                return Err(ComputeError::Failed(format!("GPU readback timed out {context}")));
+            }
+            if spins < 2_000 {
+                std::hint::spin_loop();
+                spins += 1;
+            } else {
+                std::thread::sleep(Duration::from_micros(200));
+            }
+        }
+    }
+
+    fn create_buffer(device: &ComPtr, desc: &D3d11BufferDesc, init: Option<&D3d11SubresourceData>) -> Result<ComPtr, ComputeError> {
+        let mut buf_ptr: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe {
+            let create_fn: extern "system" fn(*mut c_void, *const D3d11BufferDesc, *const D3d11SubresourceData, *mut *mut c_void) -> i32 =
+                std::mem::transmute(device.vtable_fn(3));
+            create_fn(device.as_ptr(), desc, init.map_or(std::ptr::null(), |d| d as *const _), &mut buf_ptr)
+        };
+        if hr < 0 || buf_ptr.is_null() {
+            Err(ComputeError::Failed(format!("CreateBuffer failed (HRESULT {hr:#010x})")))
+        } else {
+            Ok(ComPtr(buf_ptr))
+        }
+    }
+
+    fn compile_hlsl(source: &str, target: &[u8]) -> Result<Vec<u8>, String> {
         let lib = LibHandle::load("d3dcompiler_47.dll")?;
         let sym = lib.sym(b"D3DCompile\0")?;
         let d3d_compile: FnD3dCompile = unsafe { std::mem::transmute(sym) };
@@ -526,7 +597,7 @@ mod platform {
                 std::ptr::null(),
                 std::ptr::null(),
                 c"main".as_ptr(),
-                c"cs_5_0".as_ptr(),
+                target.as_ptr() as *const c_char,
                 0,
                 0,
                 &mut code_ptr,
@@ -540,7 +611,7 @@ mod platform {
                 .map(|b| String::from_utf8_lossy(blob_bytes(b)).trim().to_owned())
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| format!("HRESULT {hr:#010x}"));
-            return Err(format!("HLSL compute shader compile failed: {msg}"));
+            return Err(format!("HLSL shader compile failed: {msg}"));
         }
         let code_blob = ComPtr(code_ptr);
         Ok(blob_bytes(&code_blob).to_vec())
@@ -661,7 +732,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     output[id.x] = x;
 }
 "#;
-        let bytecode = compile_hlsl_cs(HLSL).map_err(ComputeError::Failed)?;
+        let bytecode = compile_hlsl(HLSL, b"cs_5_0\0").map_err(ComputeError::Failed)?;
 
         // CreateComputeShader (vtable[18])
         let mut cs_ptr: *mut c_void = std::ptr::null_mut();
@@ -675,22 +746,9 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         let cs = ComPtr(cs_ptr);
 
-        let create_buffer = |desc: &D3d11BufferDesc, init: Option<&D3d11SubresourceData>| -> Result<ComPtr, ComputeError> {
-            let mut buf_ptr: *mut c_void = std::ptr::null_mut();
-            let hr = unsafe {
-                let create_fn: extern "system" fn(*mut c_void, *const D3d11BufferDesc, *const D3d11SubresourceData, *mut *mut c_void) -> i32 =
-                    std::mem::transmute(device.vtable_fn(3));
-                create_fn(device.as_ptr(), desc, init.map_or(std::ptr::null(), |d| d as *const _), &mut buf_ptr)
-            };
-            if hr < 0 || buf_ptr.is_null() {
-                Err(ComputeError::Failed(format!("CreateBuffer failed (HRESULT {hr:#010x})")))
-            } else {
-                Ok(ComPtr(buf_ptr))
-            }
-        };
-
         let byte_width = (words * 4) as u32;
         let output_buf = create_buffer(
+            &device,
             &D3d11BufferDesc {
                 byte_width,
                 usage: D3D11_USAGE_DEFAULT,
@@ -702,6 +760,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             None,
         )?;
         let staging_buf = create_buffer(
+            &device,
             &D3d11BufferDesc {
                 byte_width,
                 usage: D3D11_USAGE_STAGING,
@@ -715,6 +774,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         let params: [u32; 4] = [steps, 0, 0, 0];
         let cbuf_init = D3d11SubresourceData { sys_mem: params.as_ptr() as *const c_void, sys_mem_pitch: 0, sys_mem_slice_pitch: 0 };
         let const_buf = create_buffer(
+            &device,
             &D3d11BufferDesc {
                 byte_width: 16,
                 usage: D3D11_USAGE_IMMUTABLE,
@@ -762,8 +822,6 @@ void main(uint3 id : SV_DispatchThreadID) {
         let dispatch_fn: extern "system" fn(*mut c_void, u32, u32, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(41)) };
         let copy_fn: extern "system" fn(*mut c_void, *mut c_void, *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(47)) };
         let flush_fn: extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(111)) };
-        let map_fn: extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *mut D3d11MappedSubresource) -> i32 =
-            unsafe { std::mem::transmute(ctx.vtable_fn(14)) };
         let unmap_fn: extern "system" fn(*mut c_void, *mut c_void, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(15)) };
 
         let groups_x = (words / 64) as u32;
@@ -786,32 +844,10 @@ void main(uint3 id : SV_DispatchThreadID) {
             }
             copy_fn(ctx.as_ptr(), staging_buf.as_ptr(), output_buf.as_ptr());
             flush_fn(ctx.as_ptr());
-            let mut mapped = D3d11MappedSubresource { data: std::ptr::null_mut(), row_pitch: 0, depth_pitch: 0 };
-            let dispatch_started = Instant::now();
-            // Spin briefly before sleeping: tiny dispatches finish in tens of
-            // microseconds, far quicker than a 2 ms sleep quantum.
-            let mut spins = 0u32;
-            loop {
-                let hr = map_fn(ctx.as_ptr(), staging_buf.as_ptr(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mut mapped);
-                if hr >= 0 {
-                    break;
-                }
-                if hr != DXGI_ERROR_WAS_STILL_DRAWING {
-                    return Err(ComputeError::Failed(format!("GPU readback failed (HRESULT {hr:#010x}) after {rounds} verified dispatches")));
-                }
-                if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
-                    return Ok(RoundResult::Cancelled);
-                }
-                if dispatch_started.elapsed() >= READBACK_TIMEOUT {
-                    return Err(ComputeError::Failed(format!("GPU readback timed out after {rounds} verified dispatches")));
-                }
-                if spins < 2_000 {
-                    std::hint::spin_loop();
-                    spins += 1;
-                } else {
-                    std::thread::sleep(Duration::from_micros(200));
-                }
-            }
+            let mapped = match wait_mapped(&ctx, &staging_buf, cancel, deadline, &format!("after {rounds} verified dispatches"))? {
+                MapWait::Mapped(m) => m,
+                MapWait::Cancelled => return Ok(RoundResult::Cancelled),
+            };
             let mut mismatch = None;
             if !mapped.data.is_null() {
                 let actual = unsafe { std::slice::from_raw_parts(mapped.data as *const u32, words) };
@@ -878,7 +914,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     output[id.x] = x;
 }
 "#;
-        let bytecode = compile_hlsl_cs(HLSL).map_err(ComputeError::Failed)?;
+        let bytecode = compile_hlsl(HLSL, b"cs_5_0\0").map_err(ComputeError::Failed)?;
         let mut cs_ptr: *mut c_void = std::ptr::null_mut();
         let hr = unsafe {
             let create_cs: extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, *mut *mut c_void) -> i32 =
@@ -890,20 +926,6 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         let cs = ComPtr(cs_ptr);
 
-        let create_buffer = |desc: &D3d11BufferDesc, init: Option<&D3d11SubresourceData>| -> Result<ComPtr, ComputeError> {
-            let mut buf_ptr: *mut c_void = std::ptr::null_mut();
-            let hr = unsafe {
-                let create_fn: extern "system" fn(*mut c_void, *const D3d11BufferDesc, *const D3d11SubresourceData, *mut *mut c_void) -> i32 =
-                    std::mem::transmute(device.vtable_fn(3));
-                create_fn(device.as_ptr(), desc, init.map_or(std::ptr::null(), |d| d as *const _), &mut buf_ptr)
-            };
-            if hr < 0 || buf_ptr.is_null() {
-                Err(ComputeError::Failed(format!("VRAM sweep CreateBuffer failed (HRESULT {hr:#010x}); the sweep may exceed free dedicated VRAM")))
-            } else {
-                Ok(ComPtr(buf_ptr))
-            }
-        };
-
         // All pattern buffers stay alive together so the sweep genuinely
         // covers distinct GPU memory; one staging chunk is reused for
         // readback. The total is rounded up to whole chunks.
@@ -911,6 +933,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         let total_words = total_bytes.div_ceil(4);
         let chunks = total_words.div_ceil(u64::from(chunk_words)) as usize;
         let staging_buf = create_buffer(
+            &device,
             &D3d11BufferDesc {
                 byte_width: chunk_words * 4,
                 usage: D3D11_USAGE_STAGING,
@@ -924,6 +947,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         let mut buffers: Vec<(ComPtr, ComPtr, ComPtr)> = Vec::with_capacity(chunks);
         for idx in 0..chunks {
             let output_buf = create_buffer(
+                &device,
                 &D3d11BufferDesc {
                     byte_width: chunk_words * 4,
                     usage: D3D11_USAGE_DEFAULT,
@@ -938,6 +962,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             let params: [u32; 4] = [1, offset_words as u32, 0, 0];
             let cbuf_init = D3d11SubresourceData { sys_mem: params.as_ptr() as *const c_void, sys_mem_pitch: 0, sys_mem_slice_pitch: 0 };
             let const_buf = create_buffer(
+                &device,
                 &D3d11BufferDesc {
                     byte_width: 16,
                     usage: D3D11_USAGE_IMMUTABLE,
@@ -970,8 +995,6 @@ void main(uint3 id : SV_DispatchThreadID) {
         let dispatch_fn: extern "system" fn(*mut c_void, u32, u32, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(41)) };
         let copy_fn: extern "system" fn(*mut c_void, *mut c_void, *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(47)) };
         let flush_fn: extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(111)) };
-        let map_fn: extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *mut D3d11MappedSubresource) -> i32 =
-            unsafe { std::mem::transmute(ctx.vtable_fn(14)) };
         let unmap_fn: extern "system" fn(*mut c_void, *mut c_void, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(15)) };
 
         let groups_x = chunk_words / 64;
@@ -1000,30 +1023,10 @@ void main(uint3 id : SV_DispatchThreadID) {
                 dispatch_fn(ctx.as_ptr(), groups_x, 1, 1);
                 copy_fn(ctx.as_ptr(), staging_buf.as_ptr(), output_buf.as_ptr());
                 flush_fn(ctx.as_ptr());
-                let mut mapped = D3d11MappedSubresource { data: std::ptr::null_mut(), row_pitch: 0, depth_pitch: 0 };
-                let dispatch_started = Instant::now();
-                let mut spins = 0u32;
-                loop {
-                    let hr = map_fn(ctx.as_ptr(), staging_buf.as_ptr(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mut mapped);
-                    if hr >= 0 {
-                        break;
-                    }
-                    if hr != DXGI_ERROR_WAS_STILL_DRAWING {
-                        return Err(ComputeError::Failed(format!("GPU readback failed (HRESULT {hr:#010x}) after {sweeps} verified VRAM sweeps")));
-                    }
-                    if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
-                        return Ok(cancelled(on_progress, sweeps, error_count, first_mismatch));
-                    }
-                    if dispatch_started.elapsed() >= READBACK_TIMEOUT {
-                        return Err(ComputeError::Failed(format!("GPU readback timed out after {sweeps} verified VRAM sweeps")));
-                    }
-                    if spins < 2_000 {
-                        std::hint::spin_loop();
-                        spins += 1;
-                    } else {
-                        std::thread::sleep(Duration::from_micros(200));
-                    }
-                }
+                let mapped = match wait_mapped(&ctx, &staging_buf, cancel, deadline, &format!("after {sweeps} verified VRAM sweeps"))? {
+                    MapWait::Mapped(m) => m,
+                    MapWait::Cancelled => return Ok(cancelled(on_progress, sweeps, error_count, first_mismatch)),
+                };
                 let base = idx as u64 * u64::from(chunk_words);
                 let mut mismatch = None;
                 if !mapped.data.is_null() {
@@ -1066,6 +1069,253 @@ void main(uint3 id : SV_DispatchThreadID) {
                 format!("{sweeps} verified VRAM sweeps over {effective_mib} MiB on {} ({}); {error_count} mismatch(es) detected", info.name, info.backend)
             } else {
                 format!("{sweeps} verified VRAM sweeps over {effective_mib} MiB on {} ({}); no mismatches detected", info.name, info.backend)
+            },
+            mismatch: first_mismatch,
+            error_count,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_render_stress(
+        adapter: Option<&AdapterHandle>,
+        intensity_label: &'static str,
+        target_rounds: Option<u64>,
+        stop_on_error: bool,
+        cancel: &AtomicBool,
+        deadline: Option<Instant>,
+        on_progress: &mut dyn FnMut(u64, u64, &str),
+    ) -> Result<ComputeOutcome, ComputeError> {
+        let adapter = adapter.ok_or_else(|| ComputeError::Unavailable("No GPU adapter was selected or discovered".into()))?;
+        let info = adapter.info();
+        if info.software {
+            return Err(ComputeError::Unavailable("Only a software adapter was selected; 3D render test unavailable".into()));
+        }
+        let luid = info.native_id.ok_or_else(|| ComputeError::Unavailable("Selected GPU has no DXGI adapter LUID".into()))?;
+        let dxgi = DxgiLib::load().map_err(ComputeError::Unavailable)?;
+        let d3d11 = D3d11Lib::load().map_err(ComputeError::Unavailable)?;
+        let raw_adapter = dxgi.find_adapter_by_luid(luid).map_err(ComputeError::Unavailable)?;
+        let (device, ctx, _fl) = d3d11.create_device(&raw_adapter).map_err(|e| ComputeError::Unavailable(format!("GPU device request failed: {e}")))?;
+
+        const VS_HLSL: &str = r#"
+float4 main(uint id : SV_VertexID) : SV_POSITION {
+    float2 p = float2(id == 2u ? 3.0 : -1.0, id == 1u ? 3.0 : -1.0);
+    return float4(p, 0.0, 1.0);
+}
+"#;
+        const PS_HLSL: &str = r#"
+cbuffer Params : register(b0) {
+    uint steps;
+    uint width;
+    uint height;
+    uint pad;
+};
+float4 main(float4 pos : SV_POSITION) : SV_TARGET {
+    uint x = (uint)pos.x;
+    uint y = (uint)pos.y;
+    uint h = x * 374761393u + y * 668265263u;
+    [loop]
+    for (uint i = 0u; i < steps; i++) {
+        h = h * 1664525u + 1013904223u;
+    }
+    h ^= h >> 16;
+    return float4(float((h >> 24) & 255u) / 255.0, float((h >> 16) & 255u) / 255.0, float((h >> 8) & 255u) / 255.0, 1.0);
+}
+"#;
+        let create_shader = |vtable_idx: usize, source: &str, target: &[u8]| -> Result<ComPtr, ComputeError> {
+            let bytecode = compile_hlsl(source, target).map_err(ComputeError::Failed)?;
+            let mut ptr: *mut c_void = std::ptr::null_mut();
+            let hr = unsafe {
+                let create: extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, *mut *mut c_void) -> i32 =
+                    std::mem::transmute(device.vtable_fn(vtable_idx));
+                create(device.as_ptr(), bytecode.as_ptr() as *const c_void, bytecode.len(), std::ptr::null_mut(), &mut ptr)
+            };
+            if hr < 0 || ptr.is_null() {
+                return Err(ComputeError::Failed(format!("CreateShader failed (HRESULT {hr:#010x})")));
+            }
+            Ok(ComPtr(ptr))
+        };
+        let vs = create_shader(12, VS_HLSL, b"vs_5_0\0")?;
+        let ps = create_shader(15, PS_HLSL, b"ps_5_0\0")?;
+
+        #[repr(C)]
+        struct Texture2DDesc {
+            width: u32,
+            height: u32,
+            mip_levels: u32,
+            array_size: u32,
+            format: u32,
+            sample_count: u32,
+            sample_quality: u32,
+            usage: u32,
+            bind_flags: u32,
+            cpu_access_flags: u32,
+            misc_flags: u32,
+        }
+        let create_texture = |desc: &Texture2DDesc| -> Result<ComPtr, ComputeError> {
+            let mut ptr: *mut c_void = std::ptr::null_mut();
+            let hr = unsafe {
+                let create: extern "system" fn(*mut c_void, *const Texture2DDesc, *const c_void, *mut *mut c_void) -> i32 =
+                    std::mem::transmute(device.vtable_fn(5));
+                create(device.as_ptr(), desc, std::ptr::null(), &mut ptr)
+            };
+            if hr < 0 || ptr.is_null() {
+                return Err(ComputeError::Failed(format!("CreateTexture2D failed (HRESULT {hr:#010x})")));
+            }
+            Ok(ComPtr(ptr))
+        };
+        let base_desc = Texture2DDesc {
+            width: RENDER_W,
+            height: RENDER_H,
+            mip_levels: 1,
+            array_size: 1,
+            format: 28,
+            sample_count: 1,
+            sample_quality: 0,
+            usage: 0,
+            bind_flags: 0x20,
+            cpu_access_flags: 0,
+            misc_flags: 0,
+        };
+        let rt_texture = create_texture(&base_desc)?;
+        let staging_desc = Texture2DDesc { usage: D3D11_USAGE_STAGING, bind_flags: 0, cpu_access_flags: D3D11_CPU_ACCESS_READ, ..base_desc };
+        let staging_tex = create_texture(&staging_desc)?;
+        #[repr(C)]
+        struct RtvDesc {
+            format: u32,
+            view_dimension: u32,
+            mip_slice: u32,
+            first_array_slice: u32,
+        }
+        let mut rtv_ptr: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe {
+            let create_rtv: extern "system" fn(*mut c_void, *mut c_void, *const RtvDesc, *mut *mut c_void) -> i32 = std::mem::transmute(device.vtable_fn(9));
+            create_rtv(device.as_ptr(), rt_texture.as_ptr(), &RtvDesc { format: 28, view_dimension: 4, mip_slice: 0, first_array_slice: 0 }, &mut rtv_ptr)
+        };
+        if hr < 0 || rtv_ptr.is_null() {
+            return Err(ComputeError::Failed(format!("CreateRenderTargetView failed (HRESULT {hr:#010x})")));
+        }
+        let rtv = ComPtr(rtv_ptr);
+
+        let mut const_buffers = Vec::with_capacity(RENDER_STEP_LEVELS.len());
+        for &steps in &RENDER_STEP_LEVELS {
+            let params: [u32; 4] = [steps, RENDER_W, RENDER_H, 0];
+            let init = D3d11SubresourceData { sys_mem: params.as_ptr() as *const c_void, sys_mem_pitch: 0, sys_mem_slice_pitch: 0 };
+            const_buffers.push(create_buffer(
+                &device,
+                &D3d11BufferDesc {
+                    byte_width: 16,
+                    usage: D3D11_USAGE_IMMUTABLE,
+                    bind_flags: D3D11_BIND_CONSTANT_BUFFER,
+                    cpu_access_flags: 0,
+                    misc_flags: 0,
+                    structure_byte_stride: 0,
+                },
+                Some(&init),
+            )?);
+        }
+
+        let vs_set: extern "system" fn(*mut c_void, *mut c_void, *const *mut c_void, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(11)) };
+        let ps_set: extern "system" fn(*mut c_void, *mut c_void, *const *mut c_void, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(9)) };
+        let ps_set_cb: extern "system" fn(*mut c_void, u32, u32, *const *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(16)) };
+        let om_set: extern "system" fn(*mut c_void, u32, *const *mut c_void, *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(33)) };
+        let draw_fn: extern "system" fn(*mut c_void, u32, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(13)) };
+        let clear_rtv: extern "system" fn(*mut c_void, *mut c_void, *const f32) = unsafe { std::mem::transmute(ctx.vtable_fn(50)) };
+        let copy_fn: extern "system" fn(*mut c_void, *mut c_void, *mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(47)) };
+        let flush_fn: extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(ctx.vtable_fn(111)) };
+        let unmap_fn: extern "system" fn(*mut c_void, *mut c_void, u32) = unsafe { std::mem::transmute(ctx.vtable_fn(15)) };
+        vs_set(ctx.as_ptr(), vs.as_ptr(), std::ptr::null(), 0);
+        ps_set(ctx.as_ptr(), ps.as_ptr(), std::ptr::null(), 0);
+        let rtv_arr = [rtv.as_ptr()];
+        om_set(ctx.as_ptr(), 1, rtv_arr.as_ptr(), std::ptr::null_mut());
+        #[repr(C)]
+        struct Viewport {
+            x: f32,
+            y: f32,
+            width: f32,
+            height: f32,
+            min_depth: f32,
+            max_depth: f32,
+        }
+        let rs_set_viewports: extern "system" fn(*mut c_void, u32, *const Viewport) = unsafe { std::mem::transmute(ctx.vtable_fn(44)) };
+        rs_set_viewports(ctx.as_ptr(), 1, &Viewport { x: 0.0, y: 0.0, width: RENDER_W as f32, height: RENDER_H as f32, min_depth: 0.0, max_depth: 1.0 });
+
+        let cancelled = |on_progress: &mut dyn FnMut(u64, u64, &str), rounds: u64, errors: u64, first: Option<(usize, u32, u32)>| {
+            on_progress(rounds, errors, intensity_label);
+            ComputeOutcome {
+                verified: rounds,
+                detail: format!("{rounds} verified 3D render rounds on {}; pending round was not verified", info.name),
+                mismatch: first,
+                error_count: errors,
+            }
+        };
+        let mut rounds = 0u64;
+        let mut error_count = 0u64;
+        let mut first_mismatch: Option<(usize, u32, u32)> = None;
+        let mut last_publish = Instant::now();
+        while !reached_deadline(deadline) && !cancel.load(Ordering::Relaxed) && target_rounds.is_none_or(|t| rounds < t) {
+            let phase = ((rounds / 30) % RENDER_STEP_LEVELS.len() as u64) as usize;
+            let steps = RENDER_STEP_LEVELS[phase];
+            let cb_arr = [const_buffers[phase].as_ptr()];
+            ps_set_cb(ctx.as_ptr(), 0, 1, cb_arr.as_ptr());
+            let red = [1.0f32, 0.0, 0.0, 1.0];
+            clear_rtv(ctx.as_ptr(), rtv.as_ptr(), red.as_ptr());
+            draw_fn(ctx.as_ptr(), 3, 0);
+            copy_fn(ctx.as_ptr(), staging_tex.as_ptr(), rt_texture.as_ptr());
+            flush_fn(ctx.as_ptr());
+            let mapped = match wait_mapped(&ctx, &staging_tex, cancel, deadline, &format!("after {rounds} verified 3D render rounds"))? {
+                MapWait::Mapped(m) => m,
+                MapWait::Cancelled => return Ok(cancelled(on_progress, rounds, error_count, first_mismatch)),
+            };
+            let mut mismatch = None;
+            if !mapped.data.is_null() {
+                let pitch = mapped.row_pitch as usize;
+                'pixels: for y in 0..RENDER_H as usize {
+                    let row = unsafe { std::slice::from_raw_parts(mapped.data.add(y * pitch) as *const u8, (RENDER_W * 4) as usize) };
+                    for x in 0..RENDER_W as usize {
+                        let got = u32::from_le_bytes(row[x * 4..x * 4 + 4].try_into().unwrap());
+                        let want = render_expected(x as u32, y as u32, steps);
+                        if got != want {
+                            mismatch = Some((y * RENDER_W as usize + x, want, got));
+                            break 'pixels;
+                        }
+                    }
+                }
+            } else {
+                unmap_fn(ctx.as_ptr(), staging_tex.as_ptr(), 0);
+                return Err(ComputeError::Failed("GPU readback returned a null staging pointer".into()));
+            }
+            unmap_fn(ctx.as_ptr(), staging_tex.as_ptr(), 0);
+            if let Some(found) = mismatch {
+                error_count += 1;
+                if first_mismatch.is_none() {
+                    first_mismatch = Some(found);
+                }
+                if stop_on_error {
+                    on_progress(rounds, error_count, intensity_label);
+                    return Ok(ComputeOutcome {
+                        verified: rounds,
+                        detail: format!("GPU result mismatch at pixel {} after {rounds} verified 3D render rounds", found.0),
+                        mismatch: Some(found),
+                        error_count,
+                    });
+                }
+                rounds += 1;
+                on_progress(rounds, error_count, intensity_label);
+                continue;
+            }
+            rounds += 1;
+            if last_publish.elapsed() >= Duration::from_millis(200) {
+                last_publish = Instant::now();
+                on_progress(rounds, error_count, intensity_label);
+            }
+        }
+        on_progress(rounds, error_count, intensity_label);
+        Ok(ComputeOutcome {
+            verified: rounds,
+            detail: if error_count > 0 {
+                format!("{rounds} verified 3D render rounds at {RENDER_W}x{RENDER_H} on {} ({}); {error_count} mismatch(es) detected", info.name, info.backend)
+            } else {
+                format!("{rounds} verified 3D render rounds at {RENDER_W}x{RENDER_H} on {} ({}); no mismatches detected", info.name, info.backend)
             },
             mismatch: first_mismatch,
             error_count,
@@ -1166,6 +1416,57 @@ mod platform {
         .unwrap_or_default()
     }
 
+    fn take_gpu_error(errors: &Arc<Mutex<Option<String>>>) -> Result<(), ComputeError> {
+        match errors.lock() {
+            Ok(mut slot) => match slot.take() {
+                Some(e) => Err(ComputeError::Failed(format!("GPU error: {e}"))),
+                None => Ok(()),
+            },
+            Err(_) => Err(ComputeError::Failed("GPU error state unavailable".into())),
+        }
+    }
+
+    /// Polls a staging-map callback until ready; Ok(false) means cancelled.
+    fn wgpu_wait_mapped(
+        device: &wgpu::Device,
+        staging: &wgpu::Buffer,
+        errors: &Arc<Mutex<Option<String>>>,
+        cancel: &AtomicBool,
+        deadline: Option<Instant>,
+        context: &str,
+    ) -> Result<bool, ComputeError> {
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let started = Instant::now();
+        let mut spins = 0u32;
+        loop {
+            device.poll(wgpu::Maintain::Poll);
+            match rx.try_recv() {
+                Ok(result) => {
+                    result.map_err(|e| ComputeError::Failed(format!("GPU readback failed: {e}")))?;
+                    return Ok(true);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return Err(ComputeError::Failed("GPU readback callback disconnected".into())),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+            take_gpu_error(errors)?;
+            if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
+                return Ok(false);
+            }
+            if started.elapsed() >= READBACK_TIMEOUT {
+                return Err(ComputeError::Failed(format!("GPU readback timed out {context}")));
+            }
+            if spins < 500 {
+                spins += 1;
+            } else {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn run_compute_stress(
         adapter: Option<&AdapterHandle>,
@@ -1261,42 +1562,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
             }
             encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, bytes.len() as u64);
             queue.submit(Some(encoder.finish()));
-            let slice = staging.slice(..);
-            let (tx, rx) = std::sync::mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |r| {
-                let _ = tx.send(r);
-            });
-            let dispatch_started = Instant::now();
-            // Re-poll without sleeping first: tiny dispatches finish far
-            // quicker than a 10 ms sleep quantum.
-            let mut spins = 0u32;
-            loop {
-                device.poll(wgpu::Maintain::Poll);
-                match rx.try_recv() {
-                    Ok(result) => {
-                        result.map_err(|e| ComputeError::Failed(format!("GPU readback failed: {e}")))?;
-                        break;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        return Err(ComputeError::Failed("GPU readback callback disconnected".into()));
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                }
-                if let Some(e) = errors.lock().map_err(|_| ComputeError::Failed("GPU error state unavailable".into()))?.take() {
-                    return Err(ComputeError::Failed(format!("GPU error: {e}")));
-                }
-                if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
-                    return Ok(RoundResult::Cancelled);
-                }
-                if dispatch_started.elapsed() >= READBACK_TIMEOUT {
-                    return Err(ComputeError::Failed(format!("GPU readback timed out after {rounds} verified dispatches")));
-                }
-                if spins < 500 {
-                    spins += 1;
-                } else {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
+            if !wgpu_wait_mapped(&device, &staging, &errors, cancel, deadline, &format!("after {rounds} verified dispatches"))? {
+                return Ok(RoundResult::Cancelled);
             }
+            let slice = staging.slice(..);
             let mut mismatch: Option<(usize, u32, u32)> = None;
             {
                 let data = slice.get_mapped_range();
@@ -1418,15 +1687,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             return Err(ComputeError::Failed(format!("GPU setup failed: {e}")));
         }
 
-        let take_error = |errors: &Arc<Mutex<Option<String>>>| -> Result<(), ComputeError> {
-            match errors.lock() {
-                Ok(mut slot) => match slot.take() {
-                    Some(e) => Err(ComputeError::Failed(format!("GPU error: {e}"))),
-                    None => Ok(()),
-                },
-                Err(_) => Err(ComputeError::Failed("GPU error state unavailable".into())),
-            }
-        };
         let mut sweeps = 0u64;
         let mut error_count = 0u64;
         let mut first_mismatch: Option<(usize, u32, u32)> = None;
@@ -1451,38 +1711,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
                 encoder.copy_buffer_to_buffer(output, 0, &staging, 0, chunk_bytes);
                 queue.submit(Some(encoder.finish()));
-                let slice = staging.slice(..);
-                let (tx, rx) = std::sync::mpsc::channel();
-                slice.map_async(wgpu::MapMode::Read, move |r| {
-                    let _ = tx.send(r);
-                });
-                let dispatch_started = Instant::now();
-                let mut spins = 0u32;
-                loop {
-                    device.poll(wgpu::Maintain::Poll);
-                    match rx.try_recv() {
-                        Ok(result) => {
-                            result.map_err(|e| ComputeError::Failed(format!("GPU readback failed: {e}")))?;
-                            break;
-                        }
-                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                            return Err(ComputeError::Failed("GPU readback callback disconnected".into()));
-                        }
-                        Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                    }
-                    take_error(&errors)?;
-                    if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
-                        break 'sweeps;
-                    }
-                    if dispatch_started.elapsed() >= READBACK_TIMEOUT {
-                        return Err(ComputeError::Failed(format!("GPU readback timed out after {sweeps} verified VRAM sweeps")));
-                    }
-                    if spins < 500 {
-                        spins += 1;
-                    } else {
-                        std::thread::sleep(Duration::from_millis(1));
-                    }
+                if !wgpu_wait_mapped(&device, &staging, &errors, cancel, deadline, &format!("after {sweeps} verified VRAM sweeps"))? {
+                    break 'sweeps;
                 }
+                let slice = staging.slice(..);
                 let mut mismatch = None;
                 {
                     let data = slice.get_mapped_range();
@@ -1497,7 +1729,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                     }
                 }
                 staging.unmap();
-                take_error(&errors)?;
+                take_gpu_error(&errors)?;
                 if let Some(found) = mismatch {
                     error_count += 1;
                     if first_mismatch.is_none() {
@@ -1524,6 +1756,196 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 format!("{sweeps} verified VRAM sweeps over {effective_mib} MiB on {}; {error_count} mismatch(es) detected", info.name)
             } else {
                 format!("{sweeps} verified VRAM sweeps over {effective_mib} MiB on {}; no mismatches detected", info.name)
+            },
+            mismatch: first_mismatch,
+            error_count,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_render_stress(
+        adapter: Option<&AdapterHandle>,
+        intensity_label: &'static str,
+        target_rounds: Option<u64>,
+        stop_on_error: bool,
+        cancel: &AtomicBool,
+        deadline: Option<Instant>,
+        on_progress: &mut dyn FnMut(u64, u64, &str),
+    ) -> Result<ComputeOutcome, ComputeError> {
+        let adapter = adapter.ok_or_else(|| ComputeError::Unavailable("No GPU adapter was selected or discovered".into()))?.0.clone();
+        let info = adapter.get_info();
+        if info.device_type == wgpu::DeviceType::Cpu {
+            return Err(ComputeError::Unavailable("Only a software adapter was selected; 3D render test unavailable".into()));
+        }
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
+            .map_err(|e| ComputeError::Unavailable(format!("GPU device request failed: {e}")))?;
+        let errors = Arc::new(Mutex::new(None::<String>));
+        let error_out = errors.clone();
+        device.on_uncaptured_error(Box::new(move |e| {
+            if let Ok(mut value) = error_out.lock() {
+                *value = Some(e.to_string());
+            }
+        }));
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("3d render"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+struct Params { steps: u32, width: u32, height: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> params: Params;
+@vertex fn vs(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
+    let pts = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(-1.0, 3.0), vec2<f32>(3.0, -1.0));
+    return vec4<f32>(pts[id], 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let x = u32(pos.x);
+    let y = u32(pos.y);
+    var h: u32 = x * 374761393u + y * 668265263u;
+    for (var i = 0u; i < params.steps; i = i + 1u) { h = h * 1664525u + 1013904223u; }
+    h = h ^ (h >> 16u);
+    return vec4<f32>(f32((h >> 24u) & 255u) / 255.0, f32((h >> 16u) & 255u) / 255.0, f32((h >> 8u) & 255u) / 255.0, 1.0);
+}
+"#
+                .into(),
+            ),
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("3d render"),
+            layout: None,
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                compilation_options: Default::default(),
+            }),
+            multiview: None,
+            cache: None,
+        });
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("render target"),
+            size: wgpu::Extent3d { width: RENDER_W, height: RENDER_H, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bytes_per_row = RENDER_W * 4;
+        let staging = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("render readback"),
+            size: u64::from(bytes_per_row * RENDER_H),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("render params"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
+        });
+        if let Some(e) = pollster::block_on(device.pop_error_scope()) {
+            return Err(ComputeError::Failed(format!("GPU setup failed: {e}")));
+        }
+
+        let mut rounds = 0u64;
+        let mut error_count = 0u64;
+        let mut first_mismatch: Option<(usize, u32, u32)> = None;
+        let mut last_publish = Instant::now();
+        'rounds: while !reached_deadline(deadline) && !cancel.load(Ordering::Relaxed) && target_rounds.is_none_or(|t| rounds < t) {
+            let steps = RENDER_STEP_LEVELS[((rounds / 30) % RENDER_STEP_LEVELS.len() as u64) as usize];
+            let params: [u32; 4] = [steps, RENDER_W, RENDER_H, 0];
+            let mut param_bytes = [0u8; 16];
+            for (i, value) in params.iter().enumerate() {
+                param_bytes[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            queue.write_buffer(&uniform, 0, &param_bytes);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("3d render"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &staging,
+                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bytes_per_row), rows_per_image: Some(RENDER_H) },
+                },
+                wgpu::Extent3d { width: RENDER_W, height: RENDER_H, depth_or_array_layers: 1 },
+            );
+            queue.submit(Some(encoder.finish()));
+            if !wgpu_wait_mapped(&device, &staging, &errors, cancel, deadline, &format!("after {rounds} verified 3D render rounds"))? {
+                break 'rounds;
+            }
+            let slice = staging.slice(..);
+            let mut mismatch = None;
+            {
+                let data = slice.get_mapped_range();
+                let (words, _) = data.as_chunks::<4>();
+                for (index, word) in words.iter().enumerate() {
+                    let got = u32::from_le_bytes(*word);
+                    let want = render_expected((index as u32) % RENDER_W, (index as u32) / RENDER_W, steps);
+                    if got != want {
+                        mismatch = Some((index, want, got));
+                        break;
+                    }
+                }
+            }
+            staging.unmap();
+            take_gpu_error(&errors)?;
+            if let Some(found) = mismatch {
+                error_count += 1;
+                if first_mismatch.is_none() {
+                    first_mismatch = Some(found);
+                }
+                if stop_on_error {
+                    on_progress(rounds, error_count, intensity_label);
+                    return Ok(ComputeOutcome {
+                        verified: rounds,
+                        detail: format!("GPU result mismatch at pixel {} after {rounds} verified 3D render rounds", found.0),
+                        mismatch: Some(found),
+                        error_count,
+                    });
+                }
+                rounds += 1;
+                on_progress(rounds, error_count, intensity_label);
+                continue;
+            }
+            rounds += 1;
+            if last_publish.elapsed() >= Duration::from_millis(200) {
+                last_publish = Instant::now();
+                on_progress(rounds, error_count, intensity_label);
+            }
+        }
+        on_progress(rounds, error_count, intensity_label);
+        Ok(ComputeOutcome {
+            verified: rounds,
+            detail: if error_count > 0 {
+                format!("{rounds} verified 3D render rounds at {RENDER_W}x{RENDER_H} on {}; {error_count} mismatch(es) detected", info.name)
+            } else {
+                format!("{rounds} verified 3D render rounds at {RENDER_W}x{RENDER_H} on {}; no mismatches detected", info.name)
             },
             mismatch: first_mismatch,
             error_count,
@@ -1569,6 +1991,23 @@ pub(crate) fn run_vram_sweep(
     on_progress: &mut dyn FnMut(u64, u64, &str),
 ) -> Result<ComputeOutcome, ComputeError> {
     platform::run_vram_sweep(adapter, total_bytes, intensity_label, target_sweeps, stop_on_error, cancel, deadline, on_progress)
+}
+
+/// Adaptive 3D render test: a fullscreen-triangle pixel shader renders a
+/// deterministic per-pixel hash into an RGBA8 target whose complexity cycles
+/// through [`RENDER_STEP_LEVELS`]; every round reads the whole frame back and
+/// verifies each pixel exactly. `verified` counts completed rounds.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_render_stress(
+    adapter: Option<&AdapterHandle>,
+    intensity_label: &'static str,
+    target_rounds: Option<u64>,
+    stop_on_error: bool,
+    cancel: &AtomicBool,
+    deadline: Option<Instant>,
+    on_progress: &mut dyn FnMut(u64, u64, &str),
+) -> Result<ComputeOutcome, ComputeError> {
+    platform::run_render_stress(adapter, intensity_label, target_rounds, stop_on_error, cancel, deadline, on_progress)
 }
 
 #[cfg(test)]
@@ -1660,6 +2099,35 @@ mod tests {
                 assert!(!reason.is_empty());
             }
             Err(ComputeError::Failed(reason)) => panic!("VRAM sweep failed: {reason}"),
+        }
+    }
+
+    #[test]
+    fn hardware_adapter_renders_and_verifies_frames() {
+        let Some(adapter) = discover_adapters().into_iter().find(|a| !a.software) else {
+            return; // CI runners without a GPU: nothing to verify.
+        };
+        let mut progress = |_units: u64, _errors: u64, _phase: &str| {};
+        let outcome = run_render_stress(
+            Some(&adapter.handle),
+            "3D Render · adaptive",
+            Some(2),
+            true,
+            &AtomicBool::new(false),
+            Some(Instant::now() + Duration::from_secs(60)),
+            &mut progress,
+        );
+        match outcome {
+            Ok(outcome) => {
+                assert_eq!(outcome.verified, 2, "{} mismatch={:?}", outcome.detail, outcome.mismatch);
+                assert_eq!(outcome.error_count, 0, "{}", outcome.detail);
+                assert!(outcome.mismatch.is_none(), "{} mismatch={:?}", outcome.detail, outcome.mismatch);
+                assert!(outcome.detail.contains("3D render"), "{}", outcome.detail);
+            }
+            Err(ComputeError::Unavailable(reason)) => {
+                assert!(!reason.is_empty());
+            }
+            Err(ComputeError::Failed(reason)) => panic!("3D render failed: {reason}"),
         }
     }
 }

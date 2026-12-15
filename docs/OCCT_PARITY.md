@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | CPU:OCCT（可變工作量、資料集大小、執行緒揀選） | CPU 測試：Blend / Integer verify / FloatFMA / VectorFMA，`DatasetSize`（Small/Medium/Large），workers 可揀 1 / 半數 / 全部邏輯核心或滑桿 | ✓ |
 | CPU:Linpack（高熱量最大功耗、指令集揀選） | Linpack workload：FP64 矩陣乘法 + 每個輸出元素嘅 golden checksum 驗證；VectorFMA 喺支援 AVX-512 嘅 CPU 用 AVX-512 kernel（8×f64，runtime 偵測，Rust 1.89 stable intrinsics），其次 AVX2，否則 scalar | ✓ / ◐（矩陣尺寸 64/128/256，唔係 OCCT 嗰種 2–4 GB Intel Linpack 設定） |
-| GPU:3D（渲染壓力 + 錯誤偵測） | GPU verified compute：每 dispatch 逐字讀回驗證，另有 Adaptive 動態負載模式（dispatch 大細週期變化＋transient spike，全部讀回驗證）；Unreal 渲染路徑正式 descope（見下「正式決策」），唔係遊戲畫面 artefact 測試 | ◐ |
+| GPU:3D（渲染壓力 + 錯誤偵測） | 3D Render（GPU intensity 揀選）：D3D11（Windows）／wgpu pixel-shader fullscreen triangle render-to-texture 1024×1024，steps 週期 8→64→256→1024 adaptive 負載，每 round 逐像素讀回同 CPU 整數 hash 逐字驗證（比幀像素抽檢更嚴）；另有 Adaptive verified compute。Unreal 引擎本身正式 descope（見下），畫面 artefact 目視檢測唔聲稱覆蓋 | ◐（RTX 2080 Ti 實測 105 rounds/3s、0 mismatch，覆蓋全部 steps phases） |
 | GPU:Memtest / VRAM 測試 | VRAM sweep：pattern buffers 同時持有（64 MiB chunks），總量可手動揀 16 MiB–16 GiB，或開「Full VRAM sweep」用專用 VRAM 減 staging/預留後嘅大部份容量；每 sweep 逐塊寫 pattern 再逐字讀回，出錯報 global word index/expected/actual；會先檢查總量+staging 是否 fit dedicated VRAM | ✓（RTX 2080 Ti 22,528 MiB 實測：手動 512 MiB 0.46s 通過、全掃 21,120 MiB 6.9s 通過，0 mismatch；非 Windows 全掃視乎 adapter 有冇報 dedicated VRAM） |
 | RAM / Memory 測試 | Memory patterns ×16（Alternating、Checkerboard、WalkingZero、WalkingOne、Solid 00/FF、AddressWords、PseudoRandom、MarchingOnes、MarchingZeros、AlternatingBytes、RampBytes、DescendingRamp、AddressInverse、StrideWords、HashedWords、WalkingZero16），每款 fill/mismatch/byte 三路有自動一致性測試；可揀「Custom pattern sequence」自訂組合順序做 preset（存入 settings `memory_preset`，匯出報告亦包含序列）；按可用 RAM 安全百分比定大小，Timed/Continuous/Passes 三種模式 | ✓（16 blocks；OCCT 原生有 16 個模組化 blocks 嘅概念，我哋係 16 款原創演算法） |
 | Power Supply（CPU+GPU 同時最大功耗） | Power 檢查：CPU（可用 Linpack）+ GPU 同時跑，結果 merge，GPU 冇 adapter 就明確回 Unavailable | ✓（新加入；RTX 2080 Ti 實測 0 錯誤） |
@@ -60,6 +60,8 @@
 ## 正式決策（Descope 記錄，2026-12-16）
 
 ### Unreal 3D Adaptive 渲染測試 — Descope（唔實作）
+更新（2026-12-16 同日稍後）：已實作自製 D3D11／wgpu pixel-shader render-to-texture adaptive 測試（deterministic readback verification）；Unreal 引擎本身仍然 descope，理由不變。
+
 
 理由：Unreal Engine 屬 proprietary，有授權同再分發限制，唔可以亦唔應該打包入本 MIT 開源 repo；自製 pixel-shader 渲染路徑本質上係 compute 換皮，對錯誤偵測冇超越現有「逐字讀回驗證」（比幀像素抽檢更嚴）。我哋提供 Adaptive dynamic verified compute（動態 dispatch 大細＋transient spike＋每 dispatch 讀回驗證，RTX 2080 Ti 實測 16,447 dispatches/s、0 錯誤）。畫面 artefact 目視檢測唔聲稱覆蓋。重開條件：有可再分發嘅渲染引擎授權、且目標用戶明確需要畫面 artefact 檢測。
 

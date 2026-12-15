@@ -41,6 +41,7 @@ fn gpu_picker_label(locale: Locale, value: GpuIntensity) -> &'static str {
         GpuIntensity::Heavy => locale.text("Heavy", "高", "高"),
         GpuIntensity::Extreme => locale.text("Extreme", "極高", "极高"),
         GpuIntensity::Adaptive => locale.text("Adaptive (dynamic load)", "自適應（動態負載）", "自适应（动态负载）"),
+        GpuIntensity::Render3d => locale.text("3D render (adaptive)", "3D 渲染（自適應）", "3D 渲染（自适应）"),
     }
 }
 

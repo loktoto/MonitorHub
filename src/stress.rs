@@ -554,9 +554,12 @@ pub enum GpuIntensity {
     /// cycles (full → quarter → half → triple-dispatch transient spikes)
     /// while every dispatch is still read back and verified exactly.
     Adaptive,
+    /// Pixel-shader render-to-texture at 1024×1024 with adaptive complexity
+    /// phases; every pixel of every frame is read back and verified exactly.
+    Render3d,
 }
 impl GpuIntensity {
-    pub const ALL: [Self; 5] = [Self::Light, Self::Standard, Self::Heavy, Self::Extreme, Self::Adaptive];
+    pub const ALL: [Self; 6] = [Self::Light, Self::Standard, Self::Heavy, Self::Extreme, Self::Adaptive, Self::Render3d];
     pub fn label(self) -> &'static str {
         match self {
             Self::Light => "Light · 1K × 64",
@@ -564,6 +567,7 @@ impl GpuIntensity {
             Self::Heavy => "Heavy · 8K × 1024",
             Self::Extreme => "Extreme · 16K × 2048",
             Self::Adaptive => "Adaptive · dynamic load",
+            Self::Render3d => "3D Render · adaptive",
         }
     }
     pub fn params(self) -> (usize, u32) {
@@ -573,11 +577,17 @@ impl GpuIntensity {
             Self::Heavy => (8192, 1024),
             Self::Extreme => (16384, 2048),
             Self::Adaptive => (4096, 256),
+            Self::Render3d => (4096, 256),
         }
     }
     /// Whether the backend should vary the dispatch load over time.
     pub const fn is_adaptive(self) -> bool {
         matches!(self, Self::Adaptive)
+    }
+    /// Whether this intensity runs the render-to-texture path instead of
+    /// compute dispatches.
+    pub const fn is_render(self) -> bool {
+        matches!(self, Self::Render3d)
     }
 }
 
@@ -1962,6 +1972,8 @@ fn gpu_dispatch(
             deadline,
             on_progress,
         )
+    } else if intensity.is_render() {
+        crate::gpu_backend::run_render_stress(adapter, intensity.label(), target_dispatches, config.stop_on_error, cancel, deadline, on_progress)
     } else {
         let (words, steps) = intensity.params();
         crate::gpu_backend::run_compute_stress(
@@ -2547,6 +2559,7 @@ mod tests {
         assert!(ls < ss && ss < hs && hs < es);
         assert_eq!(GpuIntensity::Adaptive.params(), GpuIntensity::Standard.params());
         assert!(GpuIntensity::Adaptive.is_adaptive() && !GpuIntensity::Standard.is_adaptive());
+        assert!(GpuIntensity::Render3d.is_render() && !GpuIntensity::Adaptive.is_render());
     }
     #[test]
     fn pinned_cpu_workers_complete_and_serialize() {
