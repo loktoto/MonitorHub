@@ -2302,13 +2302,15 @@ mod tests {
     #[test]
     fn block_fill_and_mismatch_agree_for_every_pattern() {
         for pattern in MemPattern::ALL {
-            let mut block = vec![0u8; 1024 * 1024];
-            pattern.fill_block(1, &mut block);
-            assert_eq!(pattern.mismatch_block(1, &block), None, "{pattern:?} clean block flagged");
-            block[12345] ^= 0xFF;
-            let hit = pattern.mismatch_block(1, &block).expect("corruption missed");
-            assert_eq!(hit.0, 1024 * 1024 + 12345, "{pattern:?}");
-            assert_ne!(hit.1, hit.2);
+            for block_index in [0usize, 1, 3] {
+                let mut block = vec![0u8; 1024 * 1024];
+                pattern.fill_block(block_index, &mut block);
+                assert_eq!(pattern.mismatch_block(block_index, &block), None, "{pattern:?} clean block {block_index} flagged");
+                block[12345] ^= 0xFF;
+                let hit = pattern.mismatch_block(block_index, &block).expect("corruption missed");
+                assert_eq!(hit.0, block_index * 1024 * 1024 + 12345, "{pattern:?}");
+                assert_ne!(hit.1, hit.2);
+            }
         }
         assert!(DatasetSize::Small.linpack_n() < DatasetSize::Medium.linpack_n());
         assert!(DatasetSize::Medium.linpack_n() < DatasetSize::Large.linpack_n());
@@ -2576,6 +2578,30 @@ mod tests {
         assert_eq!(seconds_until_datetime("2026-12-17 01:00", (2026, 12, 16, 23, 0, 0)), Some(7200));
         assert_eq!(seconds_until_datetime("2026-12-16 22:00", (2026, 12, 16, 23, 0, 0)), None);
         assert_eq!(seconds_until_datetime("2027-01-01 00:00", (2026, 12, 16, 23, 0, 0)), None);
+    }
+    #[test]
+    fn small_fill_matches_byte_prefix_for_every_pattern() {
+        for pattern in MemPattern::ALL {
+            let mut dst = vec![0u8; 5];
+            pattern.fill_block(2, &mut dst);
+            for (j, byte) in dst.iter().enumerate() {
+                assert_eq!(*byte, pattern.byte(2 * 1024 * 1024 + j), "{pattern:?} byte {j}");
+            }
+        }
+    }
+    #[test]
+    fn custom_single_subsystem_is_rejected_before_launch() {
+        let mut cfg = test_config(Kind::Custom);
+        cfg.combined_cpu = true;
+        let state = Arc::new(Mutex::new(State::default()));
+        assert!(start(cfg, state.clone(), Arc::new(AtomicBool::new(false)), None, ReportContext::default()).is_err());
+        assert!(!state.lock().unwrap().running);
+    }
+    #[test]
+    fn pin_current_thread_tolerates_edge_arguments() {
+        pin_current_thread(0, 0);
+        pin_current_thread(999, 4);
+        pin_current_thread(usize::MAX, 64);
     }
     #[test]
     fn multi_gpu_outcomes_merge_units_and_keep_first_mismatch() {

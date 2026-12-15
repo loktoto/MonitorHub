@@ -431,6 +431,13 @@ mod tests {
     }
 
     #[test]
+    fn png_crc_and_adler_match_known_vectors() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32(b"IEND"), 0xAE42_6082);
+        assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
+        assert_eq!(adler32(b""), 1);
+    }
+    #[test]
     fn sensor_chart_png_has_valid_png_structure() {
         let now = Instant::now();
         let mut history = History::default();

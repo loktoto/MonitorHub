@@ -1611,12 +1611,34 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_plan_cycles_load_phases() {
+        assert_eq!(adaptive_plan(0, 400), (400, 1));
+        assert_eq!(adaptive_plan(599, 400), (400, 1));
+        assert_eq!(adaptive_plan(600, 400), (100, 1));
+        assert_eq!(adaptive_plan(1200, 400), (200, 1));
+        assert_eq!(adaptive_plan(1800, 400), (400, 3));
+        assert_eq!(adaptive_plan(600, 2), (1, 1));
+        assert_eq!(adaptive_plan(2400, 400), (400, 1));
+    }
+
+    #[test]
     fn hardware_adapter_sweeps_multiple_vram_chunks() {
         // 256 MiB held as simultaneous chunks (the sweep shape), one pass.
         let Some(adapter) = discover_adapters().into_iter().find(|a| !a.software) else {
             return; // CI runners without a GPU: nothing to verify.
         };
         let mut progress = |_units: u64, _errors: u64, _phase: &str| {};
+        let zero = run_vram_sweep(
+            Some(&adapter.handle),
+            0,
+            "VRAM sweep",
+            Some(1),
+            true,
+            &AtomicBool::new(false),
+            Some(Instant::now() + Duration::from_secs(5)),
+            &mut progress,
+        );
+        assert!(matches!(zero, Err(ComputeError::Failed(_))), "zero-size sweep must fail cleanly");
         let outcome = run_vram_sweep(
             Some(&adapter.handle),
             256 * 1024 * 1024,
