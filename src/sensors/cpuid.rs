@@ -79,50 +79,29 @@ pub fn probe() -> CpuIdInfo {
         let ecx = l1.ecx;
         let bit = |reg: u32, b: u32| (reg & (1u32 << b)) != 0;
 
-        if bit(edx, 23) {
-            info.instructions.push("MMX");
-        }
-        if bit(edx, 25) {
-            info.instructions.push("SSE");
-        }
-        if bit(edx, 26) {
-            info.instructions.push("SSE2");
-        }
-        if bit(ecx, 0) {
-            info.instructions.push("SSE3");
-        }
-        if bit(ecx, 9) {
-            info.instructions.push("SSSE3");
-        }
-        if bit(ecx, 19) {
-            info.instructions.push("SSE4.1");
-        }
-        if bit(ecx, 20) {
-            info.instructions.push("SSE4.2");
-        }
-        if bit(ecx, 1) {
-            info.instructions.push("CLMUL");
-        }
-        if bit(ecx, 25) {
-            info.instructions.push("AES-NI");
-        }
-        if bit(ecx, 28) {
-            info.instructions.push("AVX");
-        }
-        if bit(ecx, 12) {
-            info.instructions.push("FMA3");
-        }
-        if bit(ecx, 29) {
-            info.instructions.push("F16C");
-        }
-        if bit(ecx, 23) {
-            info.instructions.push("POPCNT");
-        }
-        if bit(ecx, 30) {
-            info.instructions.push("RDRAND");
+        let flags = [
+            (edx, 23, "MMX"),
+            (edx, 25, "SSE"),
+            (edx, 26, "SSE2"),
+            (ecx, 0, "SSE3"),
+            (ecx, 9, "SSSE3"),
+            (ecx, 19, "SSE4.1"),
+            (ecx, 20, "SSE4.2"),
+            (ecx, 1, "CLMUL"),
+            (ecx, 25, "AES-NI"),
+            (ecx, 28, "AVX"),
+            (ecx, 12, "FMA3"),
+            (ecx, 29, "F16C"),
+            (ecx, 23, "POPCNT"),
+            (ecx, 30, "RDRAND"),
+            (ecx, 5, "VT-x"),
+        ];
+        for (reg, bit_index, name) in flags {
+            if bit(reg, bit_index) {
+                info.instructions.push(name);
+            }
         }
         if bit(ecx, 5) {
-            info.instructions.push("VT-x");
             info.hw_virt = Some(true);
         }
         info.hypervisor = bit(ecx, 31);
@@ -134,41 +113,24 @@ pub fn probe() -> CpuIdInfo {
         let ebx = l7.ebx;
         let ecx = l7.ecx;
         let bit = |reg: u32, b: u32| (reg & (1u32 << b)) != 0;
-        if bit(ebx, 5) {
-            info.instructions.push("AVX2");
-        }
-        if bit(ebx, 16) {
-            info.instructions.push("AVX-512F");
-        }
-        if bit(ebx, 17) {
-            info.instructions.push("AVX-512DQ");
-        }
-        if bit(ebx, 30) {
-            info.instructions.push("AVX-512BW");
-        }
-        if bit(ebx, 31) {
-            info.instructions.push("AVX-512VL");
-        }
-        if bit(ecx, 1) {
-            info.instructions.push("AVX-512VBMI");
-        }
-        if bit(ebx, 3) {
-            info.instructions.push("BMI1");
-        }
-        if bit(ebx, 8) {
-            info.instructions.push("BMI2");
-        }
-        if bit(ebx, 19) {
-            info.instructions.push("ADX");
-        }
-        if bit(ebx, 29) {
-            info.instructions.push("SHA");
-        }
-        if bit(ebx, 18) {
-            info.instructions.push("RDSEED");
-        }
-        if bit(ecx, 9) {
-            info.instructions.push("VAES");
+        let flags = [
+            (ebx, 5, "AVX2"),
+            (ebx, 16, "AVX-512F"),
+            (ebx, 17, "AVX-512DQ"),
+            (ebx, 30, "AVX-512BW"),
+            (ebx, 31, "AVX-512VL"),
+            (ecx, 1, "AVX-512VBMI"),
+            (ebx, 3, "BMI1"),
+            (ebx, 8, "BMI2"),
+            (ebx, 19, "ADX"),
+            (ebx, 29, "SHA"),
+            (ebx, 18, "RDSEED"),
+            (ecx, 9, "VAES"),
+        ];
+        for (reg, bit_index, name) in flags {
+            if bit(reg, bit_index) {
+                info.instructions.push(name);
+            }
         }
     }
 
@@ -177,15 +139,13 @@ pub fn probe() -> CpuIdInfo {
         let e1 = unsafe { __cpuid(0x8000_0001) };
         let ecx = e1.ecx;
         let edx = e1.edx;
-        if (edx & (1 << 29)) != 0 {
-            info.instructions.push("x86-64");
+        for (reg, bit_index, name) in [(edx, 29, "x86-64"), (ecx, 2, "AMD-V"), (ecx, 6, "SSE4a")] {
+            if (reg & (1 << bit_index)) != 0 {
+                info.instructions.push(name);
+            }
         }
         if (ecx & (1 << 2)) != 0 {
-            info.instructions.push("AMD-V");
             info.hw_virt = Some(true);
-        }
-        if (ecx & (1 << 6)) != 0 {
-            info.instructions.push("SSE4a");
         }
     }
 

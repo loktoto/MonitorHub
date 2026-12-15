@@ -58,23 +58,20 @@ fn decode(bytes: &[u8]) -> Option<Vec<Sensor>> {
         if index.parse::<u32>().is_err() {
             continue;
         }
-        let unit = if path.ends_with("/temperature") && (node.sensor_type.is_empty() || node.sensor_type == "Temperature") {
-            Unit::Celsius
-        } else if path.ends_with("/fan") && (node.sensor_type.is_empty() || node.sensor_type == "Fan") {
-            Unit::Rpm
-        } else if path.ends_with("/voltage") && (node.sensor_type.is_empty() || node.sensor_type == "Voltage") {
-            Unit::Volts
-        } else if path.ends_with("/power") && (node.sensor_type.is_empty() || node.sensor_type == "Power") {
-            Unit::Watts
-        } else if path.ends_with("/clock") && (node.sensor_type.is_empty() || node.sensor_type == "Clock") {
-            Unit::Mhz
-        } else if (path.ends_with("/load") || path.ends_with("/control"))
-            && (node.sensor_type.is_empty() || node.sensor_type == "Load" || node.sensor_type == "Control")
-        {
-            Unit::Percent
-        } else {
-            continue;
-        };
+        let unit = [
+            ("/temperature", &["Temperature"][..], Unit::Celsius),
+            ("/fan", &["Fan"], Unit::Rpm),
+            ("/voltage", &["Voltage"], Unit::Volts),
+            ("/power", &["Power"], Unit::Watts),
+            ("/clock", &["Clock"], Unit::Mhz),
+            ("/load", &["Load", "Control"], Unit::Percent),
+            ("/control", &["Load", "Control"], Unit::Percent),
+        ]
+        .into_iter()
+        .find_map(|(suffix, kinds, unit)| {
+            let kind_ok = node.sensor_type.is_empty() || kinds.contains(&node.sensor_type.as_str());
+            (path.ends_with(suffix) && kind_ok).then_some(unit)
+        })?;
         if node.text.to_ascii_lowercase().contains("distance to tjmax") {
             continue;
         }
