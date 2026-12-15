@@ -4,6 +4,24 @@
 
 These examples show the interface, not a guarantee that every sensor is available on every device. The stability-check screens are idle unless explicitly labeled otherwise.
 
+## Current main build (December 2026)
+
+Captured natively on Windows 11 (build 26300) from a release build of `main` (`aea62ec`) on a desktop with an AMD Ryzen 7 3700X (Zen 2, 8C/16T) and an NVIDIA GeForce RTX 2080 Ti (22,528 MiB), on 2026-12-16. Each capture used an isolated settings profile and the app's own page-selection environment variable; no stability check was started, so Stress Lab is idle. The "Unlock Ring-0 Sensors (Admin)" banner is shown because the capture process was not elevated — motherboard voltage/fan channels require that opt-in elevation. CPU load is the system-wide reading, not Monitor Hub's process CPU usage.
+
+| System overview (full) | Compact overview |
+| --- | --- |
+| ![System overview with CPU load, GPU temperature, memory usage, sensor tree and per-core clocks](images/monitor-hub/main/overview-full.png) | ![Compact overview with CPU load, GPU temperature, memory, hottest sensor and temperature sensor list](images/monitor-hub/main/overview-compact.png) |
+
+| Thermals & Alerts | Stress Lab (idle) |
+| --- | --- |
+| ![Thermals page with peak and headroom chips, alert threshold and RTX 2080 Ti hot-spot history graph](images/monitor-hub/main/thermals.png) | ![Stress Lab configuration with worker controls, run mode, duration presets, thermal auto-stop and scheduled start](images/monitor-hub/main/stress-lab.png) |
+
+| Processor (CPU) dive page | Graphics (GPU) dive page |
+| --- | --- |
+| ![CPU page with Ryzen 7 3700X architecture, clocks, cache hierarchy and per-thread activity](images/monitor-hub/main/cpu.png) | ![GPU page with RTX 2080 Ti temperatures, clocks, power, VRAM and full adapter specifications](images/monitor-hub/main/gpu.png) |
+
+These `main` captures show features that land in the next release (full-VRAM sweep controls, 16 memory patterns, Combined+). The published v1.0.1 captures below were taken with the v1.0.1 release build on different hardware.
+
 ## v1.0.1 Windows x64 app captures
 
 Captured from the [published v1.0.1 portable build](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1) running natively on a Windows Ryzen 7 8745HS laptop. These are live readings on one machine, not a benchmark or a complete Windows UAT. No stability check was started. CPU load is the system-wide reading, not Monitor Hub's process CPU usage.

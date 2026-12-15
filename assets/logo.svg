@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Monitor Hub logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#123B36"/>
+      <stop offset="1" stop-color="#0A1B18"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#2EE6A8"/>
+      <stop offset="1" stop-color="#7CF5C9"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="none" stroke="#2EE6A8" stroke-opacity="0.35" stroke-width="3"/>
+  <g fill="url(#bar)">
+    <rect x="30" y="62" width="12" height="34" rx="4"/>
+    <rect x="50" y="38" width="12" height="58" rx="4"/>
+    <rect x="70" y="52" width="12" height="44" rx="4"/>
+    <rect x="90" y="30" width="12" height="66" rx="4" fill="#FFFFFF" fill-opacity="0.92"/>
+  </g>
+</svg>

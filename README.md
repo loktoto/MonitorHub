@@ -1,106 +1,160 @@
 <div align="center">
 
+<img src="assets/logo.svg" alt="Monitor Hub logo" width="96" height="96">
+
 # Monitor Hub
 
 **See what your hardware is doing. Find out why. Take action.**
 
-A free, open-source desktop hardware monitor, system inspector and stability test bench for Windows, macOS and Linux. Live sensors, detailed hardware specifications, thermal history, manual stress checks and privacy-aware reports — in one native app.
+A free, open-source desktop hardware monitor, system inspector and stability test bench for Windows, macOS and Linux — live sensors, deep hardware specifications, thermal history and *verified* stress tests in one native app. No account, no telemetry upload, no paid tier.
 
 [![Release](https://img.shields.io/github/v/release/loktoto/MonitorHub)](https://github.com/loktoto/MonitorHub/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/loktoto/MonitorHub/total)](https://github.com/loktoto/MonitorHub/releases)
 [![CI](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](Cargo.toml)
 
-[**Download**](#get-started) · [Why Monitor Hub?](#why-monitor-hub) · [Features](#features) · [Screenshots](#screenshots) · [Engineering](#how-its-built) · [Docs](docs/README.md)
+[Download](#download) · [Screenshots](#screenshots) · [Features](#features) · [Stress Lab](#stress-lab-verified-workloads) · [Performance](#performance) · [CLI](#headless-cli) · [Build from source](#build-from-source) · [Docs](docs/README.md)
 
 [繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [Español](docs/i18n/es.md) · [Français](docs/i18n/fr.md) · [Deutsch](docs/i18n/de.md) · [日本語](docs/i18n/ja.md) · [한국어](docs/i18n/ko.md) · [Português (Brasil)](docs/i18n/pt-BR.md)
 
-[![Monitor Hub v1.0.1 — Full Overview on Windows x64 (AMD Ryzen)](docs/images/monitor-hub/v1.0.1/windows-ryzen/full-overview.jpg)](docs/SCREENSHOTS.md#v101-windows-x64-app-captures)
+[![Monitor Hub — System overview with live CPU, GPU, memory and sensor readings](docs/images/monitor-hub/main/overview-full.png)](docs/SCREENSHOTS.md#current-main-build-december-2026)
 
-<sub>Actual v1.0.1 Windows capture on Ryzen 7 8745HS · system-wide readings, not app resource usage.</sub>
+<sub>Current <code>main</code> build on Windows · AMD Ryzen 7 3700X + NVIDIA RTX 2080 Ti · system-wide readings, not app resource usage. <a href="docs/SCREENSHOTS.md">All screenshots</a></sub>
 
 </div>
 
 ## Why Monitor Hub?
 
-| Advantage | What it means for you |
+| | |
 | --- | --- |
-| **One app, from monitoring to troubleshooting** | See live readings, inspect hardware specifications, compare thermal history, run a supervised stability check and export the results without switching tools. |
-| **Native on three operating systems** | Six portable builds cover Windows, macOS and Linux on x64 and ARM64, with a shared desktop workflow. |
-| **Small, portable downloads** | v1.0.1 archives range from 2.8 to 4.1 MB (decimal, rounded). Extract and run; no account or browser wrapper required. |
-| **Your hardware data stays local** | No telemetry upload. Generate Text or JSON reports with sensitive fields redacted by default in the CLI; existing files are protected from overwrite. |
-| **Free, scriptable and open source** | MIT-licensed application code, no paid feature tier. Automate a system report from the terminal without launching the interface. |
-| **Designed for trustworthy readings** | Hardware-specific collectors, background sampling, explicit unavailable readings and read-only monitoring rather than guessed values or clock/voltage tuning. |
+| **One app, from monitoring to troubleshooting** | Live readings, detailed specs, thermal history, supervised stability checks and exportable reports — without switching between five tools. |
+| **Verified, not vibes** | Stress workloads check every result against expected values and report exact mismatches (offset, expected vs actual), so a "pass" actually means something. |
+| **Fast native collectors** | Hardware inventory and drivers are collected natively (WMI/SetupAPI on Windows) — a full collect in under a second on our test machine, no PowerShell round-trips. |
+| **Native on three operating systems** | Six portable builds cover Windows, macOS and Linux on x64 and ARM64 with one shared desktop workflow (English, 繁體中文， 简体中文）. |
+| **Small and local** | Portable archives are a few MB. Everything runs locally: no telemetry upload, sensitive fields redacted by default in CLI reports, existing files protected from overwrite. |
+| **Read-only by design** | We never write clocks or voltages. Missing readings are shown as unavailable — never guessed, never faked as zero. |
 
-[More about our advantages](docs/CHOOSING_A_TOOL.md)
+[Compare with other tools](docs/CHOOSING_A_TOOL.md) · [Compatibility & sensor coverage](docs/COMPATIBILITY.md)
 
-## Get started
+## Screenshots
 
-**[v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1) · Portable packages · [SHA-256 checksums](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt)**
+Captured from the current `main` build (December 2026) on a Ryzen 7 3700X + RTX 2080 Ti desktop. Stress Lab is shown idle; system load in the captures is the machine's, not Monitor Hub's. [Full gallery, including the published v1.0.1 captures](docs/SCREENSHOTS.md).
 
-| Operating system | Intel / AMD (x64) | ARM64 |
-| --- | --- | --- |
-| Windows | [x64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-x64.zip) | [ARM64 ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-arm64.zip) |
-| macOS | [Intel tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-x64.tar.gz) | [Apple silicon tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-arm64.tar.gz) |
-| Linux | [x64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-x64.tar.gz) | [ARM64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-arm64.tar.gz) |
-
-1. Download the archive for your OS and CPU architecture. Verify its checksum using the [verification guide](docs/RELEASING.md#verify-a-downloaded-package).
-2. Extract the archive. Run `monitor-hub.exe` on Windows or `./monitor-hub` from the extracted directory on macOS/Linux.
-3. Open Overview. Switch to Full for detailed inspection or Compact for everyday monitoring.
-
-Packages are unsigned and unnotarized; do not bypass OS security for an untrusted binary. Sensor and runtime coverage depend on hardware, drivers, OS and permissions. [Compatibility](docs/COMPATIBILITY.md) · [All releases](https://github.com/loktoto/MonitorHub/releases) · [Source builds](#build-from-source).
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/monitor-hub/main/thermals.png" alt="Thermals page with peak temperature, headroom to the alert threshold and multi-sensor history graph" width="100%"><br>
+<sub><b>Thermals &amp; Alerts</b> — peak/headroom chips, advisory threshold, gap-aware history graph with CSV/PNG export.</sub>
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/monitor-hub/main/stress-lab.png" alt="Stress Lab configuration: worker threads, test selection, run mode, duration presets, thermal auto-stop and scheduled start" width="100%"><br>
+<sub><b>Stress Lab</b> — CPU/GPU/Memory/File I/O/CPU+RAM/VRAM/Power/Combined+ workloads, timed/continuous/pass modes, thermal auto-stop, delayed and scheduled starts.</sub>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/images/monitor-hub/main/cpu.png" alt="CPU dive page: architecture, clocks, cache hierarchy and per-logical-processor thread activity" width="100%"><br>
+<sub><b>CPU dive page</b> — CPUID architecture, live clocks, cache hierarchy and per-thread activity.</sub>
+</td>
+<td valign="top">
+<img src="docs/images/monitor-hub/main/gpu.png" alt="GPU dive page: RTX 2080 Ti temperatures, clocks, power and voltage, VRAM usage and full adapter specifications" width="100%"><br>
+<sub><b>GPU dive page</b> — die/hot-spot temps, clocks, power limits, VRAM, driver and adapter specs.</sub>
+</td>
+</tr>
+<tr>
+<td valign="top" colspan="2" align="center">
+<img src="docs/images/monitor-hub/main/overview-compact.png" alt="Compact overview with CPU load, GPU temperature, memory usage, hottest sensor and temperature sensor list" width="46%"><br>
+<sub><b>Compact mode</b> — a small, always-readable overview for everyday monitoring.</sub>
+</td>
+</tr>
+</table>
 
 ## Features
 
 | Workspace | What you can do |
 | --- | --- |
-| Overview & Compact | Monitor key CPU, GPU, memory, storage and system metrics; inspect live history and session statistics. |
-| Hardware inspection | Explore CPU architecture and caches, GPU clocks and VRAM, memory modules, storage health, motherboard, displays and network adapters. |
-| Thermals & Alerts | Compare up to four temperature sensors, configure advisory alerts and inspect recent trends. |
-| Stress Lab | Manually run bounded CPU, RAM, GPU, file I/O and combined checks, with cancellation and optional thermal auto-stop. |
-| Reports & Tools | Export Text/JSON system reports and results, record telemetry CSVs, compare runs and check network reachability. |
+| **Overview & Compact** | Key CPU, GPU, memory, storage and network metrics with live sparklines, a hardware-grouped sensor tree (temps, fans, voltages, clocks, power), session statistics and a copyable rig summary. |
+| **Hardware inspection** | Drill-down pages for CPU (architecture, caches, per-thread load), GPU (clocks, VRAM, throttle reasons, driver), memory DIMMs, storage & S.M.A.R.T., motherboard & displays, network adapters, Bluetooth and OS drivers. |
+| **Thermals & Alerts** | Compare up to four temperature sensors on one graph, configure advisory alerts with hold time, export history to CSV or PNG, and auto-stop stress tests on sustained heat. |
+| **Diagnostics** | Process list with filtering, frame-time analysis, and reports with side-by-side run comparison. |
+| **Reports & certificates** | Text/JSON system reports, text and HTML test certificates, telemetry CSV recording — sensitives redacted by default. |
 
-[Complete user guide](docs/USER_GUIDE.md) · [Sensor and driver coverage](docs/COMPATIBILITY.md)
+[User guide](docs/USER_GUIDE.md) · [CLI reference](docs/reference/README.md)
 
-## Screenshots
+## Stress Lab: verified workloads
 
-**Windows x64 · v1.0.1** — actual app captures on Ryzen 7 8745HS.
+Every workload verifies its output against expected values; failures report the first mismatches with offsets. All runs are bounded, cancellable (Esc), and can stop on first error or on sustained over-temperature.
 
-<table>
-<tr><th width="32%">Compact Overview</th><th>Thermals &amp; Alerts</th></tr>
-<tr><td align="center" valign="top"><a href="docs/SCREENSHOTS.md#v101-windows-x64-app-captures"><img src="docs/images/monitor-hub/v1.0.1/windows-ryzen/compact-overview.jpg" alt="Live CPU, GPU, memory, storage and temperature readings in the compact Windows workspace" width="300"></a></td><td align="center" valign="top"><a href="docs/SCREENSHOTS.md#v101-windows-x64-app-captures"><img src="docs/images/monitor-hub/v1.0.1/windows-ryzen/thermals.jpg" alt="Windows temperature history and advisory alerts" width="650"></a><br><strong>Stress Lab (idle)</strong><br><a href="docs/SCREENSHOTS.md#v101-windows-x64-app-captures"><img src="docs/images/monitor-hub/v1.0.1/windows-ryzen/stress-lab-idle.jpg" alt="Windows Stress Lab configuration before a manual check" width="650"></a></td></tr>
-</table>
+| Test | Workloads & verification |
+| --- | --- |
+| **CPU** | Blend (CPU+cache), integer verify, floating-point FMA, vector FMA (AVX-512 → AVX2 → scalar, runtime-detected), Linpack FP64 — with dataset size (S/M/L), thread count and optional per-core pinning. |
+| **Memory** | 16 structured patterns (walking bits, checkerboard, march, ramp, address-derived, hashed, …) plus your own custom pattern sequence saved as a preset. |
+| **GPU** | Verified compute dispatches and an adaptive 3D render test (D3D11/wgpu, per-round pixel readback), selectable intensity and adapter — hardware-adapter only. |
+| **VRAM** | Pattern sweeps from 16 MiB to a full-VRAM sweep (e.g. 21,120 MiB on a 22,528 MiB RTX 2080 Ti in ~7 s, 0 mismatches). |
+| **Power / Combined / Combined+** | CPU+GPU maximum power, CPU+RAM combined, and a custom mode running any CPU/RAM/GPU/VRAM combination in parallel. |
+| **File I/O** | Owned scratch-file write/readback verification with a configurable write limit. |
+| **Scheduling** | Start now, after a delay (up to 24 h), at the next `HH:MM`, or on a specific `YYYY-MM-DD HH:MM` — validated, cancellable before start. |
+| **Multi-GPU** | Run the same verified GPU/VRAM workload on all hardware adapters at once (results merged); single-GPU machines fall back automatically. |
 
-**macOS Intel · v1.0.0** — actual native capture from [source `5b2897e`](https://github.com/loktoto/MonitorHub/commit/5b2897ec6cf1b5a202cb5a7e5a58048a52b50086).
+> The advanced workloads above (full-VRAM sweep, 16 memory patterns, Combined+, PNG export, multi-GPU, scheduled starts) are on `main` and ship in the next release — [build from source](#build-from-source) to try them today. Feature-by-feature status versus a well-known stability tool is documented in [docs/OCCT_PARITY.md](docs/OCCT_PARITY.md).
 
-[![Native macOS Full Overview](docs/images/monitor-hub/v1.0.0/macos-intel/full-overview.png)](docs/SCREENSHOTS.md#v100-intel-macos-app-captures)
+## Performance
 
-[All screenshots, including additional macOS views and separately labeled sample-data renders](docs/SCREENSHOTS.md). System load shown in the captures is not Monitor Hub's process CPU usage; Stress Lab is idle, not a completed stress test. Sensor availability varies by device.
+Measured on the screenshot machine (Ryzen 7 3700X, RTX 2080 Ti, Windows 11, release build, December 2026):
 
-## Export a report without opening the app
+| Benchmark | Result |
+| --- | --- |
+| CPU Blend verify | **88,543 rounds/s** (177,086 verified rounds in 2.000 s, 0 errors) — 10.7× the 8,277 rounds/s measured from the previous implementation on the same PC |
+| CPU bench CLI | Integer verify 165,897 rounds/s · Float FMA 130,316 rounds/s · Linpack 230 rounds/s (2 s each, no mismatches) |
+| GPU compute | ~19,900 verified dispatches/s (40,029 in 2.016 s, 0 errors) |
+| Full VRAM sweep | 21,120 MiB verified in 7.8 s, 0 mismatches |
+| Hardware inventory (`specs::collect`) | 0.76–0.92 s for CPU/GPU/memory/storage/drivers/network — native collectors, no script round-trips |
+| Memory latency probe | 32 KiB–64 MiB pointer-chase latency and bandwidth (`--latency-bench`) |
+
+The release profile targets speed (`opt-level = 3`, fat LTO, one codegen unit) while distribution archives stay a few MB.
+
+## Headless CLI
+
+No GUI needed for audits and benchmarks:
 
 ```sh
-monitor-hub --export-system hardware-audit.json
+monitor-hub --export-system hardware-audit.json   # redacted by default, never overwrites
 monitor-hub --export-system hardware-audit.txt
+monitor-hub --cpu-bench                            # integer / FMA / Linpack rounds per second (--json too)
+monitor-hub --latency-bench                        # memory latency & bandwidth by working-set size
+monitor-hub --version
 ```
 
-Use `monitor-hub.exe` on Windows, or prefix with `./` when invoking the extracted executable on macOS/Linux. The CLI redacts supported sensitive fields by default and refuses to overwrite an existing file.
+```text
+$ monitor-hub --cpu-bench
+CPU benchmark (single worker, 2 s each, deterministic verified rounds):
+Integer verify (ALU)                       165897 rounds/s  (331812 in 2.00s, no mismatches)
+Floating-point FMA                         130316 rounds/s  (260645 in 2.00s, no mismatches)
+Linpack (FP64 matrix)                         230 rounds/s  (460 in 2.00s, no mismatches)
+```
 
-## How it's built
+On Windows use `monitor-hub.exe`; on macOS/Linux run `./monitor-hub` from the extracted folder. [All flags](docs/reference/README.md).
 
-| Engineering layer | Technology and design |
-| --- | --- |
-| Core | Rust 2021 (MSRV 1.89), modular collectors, background telemetry snapshots |
-| Native UI | egui, egui_glow, winit, glutin; OS-specific graphics contexts |
-| GPU diagnostics | Direct3D 11 on Windows; wgpu / Metal on macOS; wgpu Vulkan/GL paths on Linux |
-| Hardware integrations | sysinfo, CPUID, WMI/PDH, DXGI, NVAPI/NVML, AppleSMC/IOKit, Linux sysfs/hwmon; availability varies by platform |
-| Data and exports | Serde, serde_json, CSV; local reports, history and redaction |
-| Build and quality | Cargo.lock, size-optimized release profile with LTO, rustfmt, strict Clippy, locked tests, minimum-Rust check, six-target release packaging and SHA-256 verification |
+## Download
 
-[Source manifest](Cargo.toml) · [Architecture & source map](docs/architecture.md) · [CI workflow](.github/workflows/ci.yml) · [Release workflow](.github/workflows/release.yml) · [Testing evidence](docs/TESTING.md)
+**Latest release: [v1.0.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.0.1)** · portable archives · [SHA-256 checksums](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt)
 
-### Build from source
+| | x64 (Intel/AMD) | ARM64 |
+| --- | --- | --- |
+| **Windows** | [ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-x64.zip) | [ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-windows-arm64.zip) |
+| **macOS** | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-x64.tar.gz) | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-arm64.tar.gz) |
+| **Linux** | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-x64.tar.gz) | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-arm64.tar.gz) |
 
-Install Rust 1.89 or newer and the [platform prerequisites](docs/DEVELOPMENT.md).
+1. Download the archive for your OS and CPU architecture and [verify its checksum](docs/RELEASING.md#verify-a-downloaded-package).
+2. Extract and run `monitor-hub.exe` (Windows) or `./monitor-hub` (macOS/Linux). No installer, no account.
+3. Packages are unsigned/unnotarized — only run binaries you trust (verify the checksum, or build from source). Sensor coverage depends on hardware, drivers, OS and permissions.
+
+[Browse all releases](https://github.com/loktoto/MonitorHub/releases) · [Release process](docs/RELEASING.md)
+
+## Build from source
+
+Requires Rust **1.89 or newer** and the [platform prerequisites](docs/DEVELOPMENT.md) (OpenGL/Wayland/X11 dev libraries on Linux).
 
 ```sh
 git clone https://github.com/loktoto/MonitorHub.git
@@ -108,17 +162,51 @@ cd MonitorHub
 cargo run --release --locked
 ```
 
-## Documentation and contributions
+Development checks (the same gates CI runs):
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked --all-targets
+```
+
+## How it's built
+
+| Layer | Technology |
+| --- | --- |
+| Core | Rust 2021 (MSRV 1.89), modular collectors, background telemetry sampling |
+| UI | egui + egui_glow on winit/glutin — one codebase, native windows on Windows/macOS/Linux |
+| GPU diagnostics | Direct3D 11 on Windows; wgpu (Metal/Vulkan) elsewhere; isolated worker process so a driver fault can't take down the UI |
+| Hardware data | Zero-crate WMI COM reader, SetupAPI, PDH, DXGI, NVML/NVAPI, AMD ADL2, sysinfo/CPUID, PawnIO ring-0 sensors (opt-in elevation), AppleSMC/IOKit, Linux sysfs/hwmon |
+| Data & exports | Serde/JSON, CSV, built-in PNG encoder, local reports with redaction |
+| Quality | `Cargo.lock`, rustfmt + strict Clippy (`-D warnings`), locked test suite on Windows/Linux/ARM, MSRV check, six-target release packaging with SHA-256 |
+
+[Architecture & source map](docs/architecture.md) · [Testing evidence](docs/TESTING.md) · [CI](.github/workflows/ci.yml) · [Release workflow](.github/workflows/release.yml)
+
+## Documentation
 
 | I want to… | Start here |
 | --- | --- |
-| Install and use the app | [User documentation](docs/use/README.md) |
-| Check platform support or CLI commands | [Reference](docs/reference/README.md) |
-| Understand the code or contribute | [Developer documentation](docs/development/README.md) |
-| Review release quality or roadmap | [Project documentation](docs/project/README.md) |
-| Report a bug or request a feature | [GitHub Issues](https://github.com/loktoto/MonitorHub/issues/new/choose) · [Contributing](CONTRIBUTING.md) |
-| Report a security issue | [Security policy](SECURITY.md) |
+| Install and use the app | [User documentation](docs/use/README.md) · [User guide](docs/USER_GUIDE.md) |
+| Check support or CLI commands | [Reference](docs/reference/README.md) · [Compatibility](docs/COMPATIBILITY.md) |
+| Understand the code / contribute | [Developer docs](docs/development/README.md) · [CONTRIBUTING](CONTRIBUTING.md) |
+| Review releases, tests, roadmap | [Project docs](docs/project/README.md) · [Changelog](CHANGELOG.md) |
 
-Stress checks are opt-in; supervise them and stop on abnormal behavior. Review exported files before sharing. [Safety and usage](docs/USER_GUIDE.md).
+## Community
 
-[MIT License](LICENSE) · [Third-party module notices](assets/pawnio/README.md) · [Buy me a coffee (optional)](docs/support/README.md)
+- 🐛 [Report a bug](https://github.com/loktoto/MonitorHub/issues/new?template=bug_report.md) or 💡 [request a feature](https://github.com/loktoto/MonitorHub/issues/new?template=feature_request.md)
+- 🔒 [Security policy](SECURITY.md) — please report vulnerabilities privately
+- 📜 [Code of Conduct](CODE_OF_CONDUCT.md) · 🤝 [Contributing guide](CONTRIBUTING.md)
+- ☕ Support the project: [docs/support](docs/support/README.md)
+
+Stress tests are opt-in: supervise them, keep cooling in mind, and stop on abnormal behaviour. Review exported files before sharing them.
+
+---
+
+<div align="center">
+
+**Monitor Hub** — free, open-source, local-first hardware monitoring and verified stability testing.
+
+[MIT License](LICENSE) · [Third-party notices](assets/pawnio/README.md) · [github.com/loktoto/MonitorHub](https://github.com/loktoto/MonitorHub)
+
+</div>

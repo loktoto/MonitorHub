@@ -1,4 +1,11 @@
+<img src="assets/logo.svg" alt="Monitor Hub logo" width="72" height="72">
+
 # Monitor Hub｜全能硬件監控與診斷工作台
+
+[![Release](https://img.shields.io/github/v/release/loktoto/MonitorHub)](https://github.com/loktoto/MonitorHub/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/loktoto/MonitorHub/total)](https://github.com/loktoto/MonitorHub/releases)
+[![CI](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [English](README.md) · [简体中文](README.zh-Hans.md) · [文件索引](docs/README.md) · [使用情境與工具比較](docs/CHOOSING_A_TOOL.md)
 
@@ -14,13 +21,19 @@ Monitor Hub 是免費開源的原生硬件監控及診斷工作台。即時監�
 | macOS | [Intel tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-x64.tar.gz) | [Apple silicon tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-arm64.tar.gz) |
 | Linux | [x64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-x64.tar.gz) | [ARM64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-arm64.tar.gz) |
 
-[SHA-256 驗證](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt) · [使用步驟](README.md#get-started)
+[SHA-256 驗證](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt) · [使用步驟](README.md#download)
 
 ## 為甚麼選擇 Monitor Hub？
 
 跨平台一致操作、單一原生診斷工作流、無帳戶或付費門檻、本機資料處理、CLI 預設遮蔽敏感資料，以及明確標示未能取得的感應器讀數。
 
-以下是 Monitor Hub v1.0.1 在 Windows x64／AMD Ryzen 7 8745HS 上的實機畫面。
+以下是最新 `main` 版本在 Windows x64／Ryzen 7 3700X＋RTX 2080 Ti 上的實機畫面（2026 年 12 月）：
+
+[![Windows 完整監控](docs/images/monitor-hub/main/overview-full.png)](docs/SCREENSHOTS.md#current-main-build-december-2026)
+
+[溫度分析](docs/images/monitor-hub/main/thermals.png) · [Stress Lab（未啟動）](docs/images/monitor-hub/main/stress-lab.png) · [CPU 專頁](docs/images/monitor-hub/main/cpu.png) · [GPU 專頁](docs/images/monitor-hub/main/gpu.png) · [Compact 精簡介面](docs/images/monitor-hub/main/overview-compact.png)
+
+已發佈的 v1.0.1（Windows x64／AMD Ryzen 7 8745HS）畫面：
 
 [![Windows 完整監控](docs/images/monitor-hub/v1.0.1/windows-ryzen/full-overview.jpg)](docs/SCREENSHOTS.md#v101-windows-x64-app-captures)
 

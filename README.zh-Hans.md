@@ -1,4 +1,11 @@
+<img src="assets/logo.svg" alt="Monitor Hub logo" width="72" height="72">
+
 # Monitor Hub｜全能硬件监控与诊断工作台
+
+[![Release](https://img.shields.io/github/v/release/loktoto/MonitorHub)](https://github.com/loktoto/MonitorHub/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/loktoto/MonitorHub/total)](https://github.com/loktoto/MonitorHub/releases)
+[![CI](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [English](README.md) · [繁體中文](README.zh-Hant.md)
 
@@ -6,7 +13,13 @@ Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模�
 
 可在 Windows、macOS 与 Linux 构建。导航及常用界面支持 **简体中文 / 繁體中文 / English**，并提供无界面 CLI 硬件审计模式（`monitor-hub --export-system audit.json`），同时提供紧凑分栏与展开工作区模式。
 
-以下是 Monitor Hub v1.0.1 在 Windows x64／AMD Ryzen 7 8745HS 上的实机画面。
+以下是最新 `main` 版本在 Windows x64／Ryzen 7 3700X＋RTX 2080 Ti 上的实机画面（2026 年 12 月）：
+
+[![Windows 完整监控](docs/images/monitor-hub/main/overview-full.png)](docs/SCREENSHOTS.md#current-main-build-december-2026)
+
+[温度分析](docs/images/monitor-hub/main/thermals.png) · [Stress Lab（未启动）](docs/images/monitor-hub/main/stress-lab.png) · [CPU 专页](docs/images/monitor-hub/main/cpu.png) · [GPU 专页](docs/images/monitor-hub/main/gpu.png) · [Compact 紧凑界面](docs/images/monitor-hub/main/overview-compact.png)
+
+已发布的 v1.0.1（Windows x64／AMD Ryzen 7 8745HS）画面：
 
 [![Windows 完整监控](docs/images/monitor-hub/v1.0.1/windows-ryzen/full-overview.jpg)](docs/SCREENSHOTS.md#v101-windows-x64-app-captures)
 
@@ -24,7 +37,7 @@ Monitor Hub 是一款本地运行的轻量级 Rust 桌面应用，按硬件模�
 | macOS | [Intel tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-x64.tar.gz) | [Apple silicon tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-macos-arm64.tar.gz) |
 | Linux | [x64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-x64.tar.gz) | [ARM64 tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/monitor-hub-linux-arm64.tar.gz) |
 
-[SHA-256 校验](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt) · [使用步骤](README.md#get-started)
+[SHA-256 校验](https://github.com/loktoto/MonitorHub/releases/download/v1.0.1/SHA256SUMS.txt) · [使用步骤](README.md#download)
 
 ## 为什么选择 Monitor Hub？
 

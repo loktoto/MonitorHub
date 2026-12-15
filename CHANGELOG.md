@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Refresh the GitHub presentation: new README with current-build screenshots (Ryzen 7 3700X + RTX 2080 Ti, December 2026), a project logo and a social-preview image.
+- Extend Stress Lab with verified workloads: adaptive 3D render readback, full-VRAM sweeps, 16 memory patterns with custom sequences, arbitrary CPU/RAM/GPU/VRAM combinations, multi-GPU runs, scheduled starts, per-core pinning, PNG chart export and HTML certificates.
+- Speed up collectors and workloads (native WMI/SetupAPI inventory, AVX2/AVX-512 vector kernels, `opt-level = 3` release profile).
 - Document Monitor Hub’s no-paid-tier Windows CLI report workflow and its tradeoffs next to the alternatives.
 - Group navigation for usage, reference, development and release evidence without breaking existing links.
 - Include the new navigation pages, real macOS screenshots and separately labeled example renders in portable packages.
