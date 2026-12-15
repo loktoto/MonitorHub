@@ -8,6 +8,12 @@
 
 Use the [CI runs](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml) and [native package runs](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml) for the exact source revision under review. The tested V2 baseline below is historical.
 
+## Scheduled safe UAT scope
+
+Monitor Hub is a native Rust/egui desktop app. The [Scheduled Safe UI UAT workflow](../.github/workflows/scheduled-uat.yml) therefore runs only headless egui checks: it does not create or pretend to control a real desktop window, and it is not desktop E2E or mobile E2E. Compact and expanded layout states are rendered as egui contexts at representative sizes, but that is not phone coverage. Every five minutes at minutes 5 through 55, core selects one group from the finite six-group matrix in [`scripts/scheduled_safe_ui.py`](../scripts/scheduled_safe_ui.py). Each group contains different real page, layout or interaction test selectors; it is not a fixed five-selector run and does not merely vary fixture payloads. At the top of each hour, full selects two adjacent groups; three hourly slots cover all six groups, while the script verifies that the complete core cycle includes the original baseline safe checks. It is also available through `workflow_dispatch` with `core` and `full` choices. GitHub schedules run only from the default branch and may be delayed or dropped during high load, so this schedule starts only after merge; see [GitHub's schedule-event documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
+The rotation matrix intentionally contains only safe UI selectors and rejects names containing `stress`, `diskbench`, or `smart`; it is **not full test coverage**. It does not run real CPU/GPU/RAM stress, disk benchmarks, SMART checks, or physical GPU-adapter hardware tests. The egui checks are headless UI tests, not desktop or mobile end-to-end tests. This repository has no Android or iOS builds, so these workflows cannot claim real-phone Android/iOS E2E coverage. Workflow artifacts retain logs only and do not represent full-feature E2E validation.
+
 Baseline: [V2 commit 2e0561494d2a2db54f7778e580d30acca67b5a62](https://github.com/loktoto/MonitorHub/commit/2e0561494d2a2db54f7778e580d30acca67b5a62). The following historical GitHub Actions runs completed successfully:
 
 | Evidence | Status |
