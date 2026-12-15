@@ -150,7 +150,7 @@ impl App {
         let summary = format!("{} · {duration} · {protection}", localized_kind_label(self.kind, self.locale));
         ui.horizontal_wrapped(|ui| {
             self.stress_action(ui, s, running, false);
-            ui.label(RichText::new(summary).size(12.0).color(TEXT_DIM));
+            label_dim(ui, summary, 12.0, TEXT_DIM);
         });
     }
 
@@ -185,7 +185,7 @@ impl App {
                         self.mem_pattern_picker(ui, "mem-pattern-lab");
                     }
                     Kind::Disk => {
-                        ui.label(RichText::new("Creates & verifies an owned scratch file (causes SSD wear).").size(10.5).color(AMBER));
+                        label_dim(ui, "Creates & verifies an owned scratch file (causes SSD wear).", 10.5, AMBER);
                         ui.add_space(4.0);
                         text_field(ui, &mut self.directory, "Scratch directory", f32::INFINITY);
                         ui.add_space(4.0);
@@ -210,14 +210,15 @@ impl App {
                         ui.add_space(6.0);
                         self.mib = self.mib.clamp(16, MAX_VRAM_MIB);
                         ui.add(egui::Slider::new(&mut self.mib, 16..=MAX_VRAM_MIB).text("VRAM MiB"));
-                        ui.label(
-                            RichText::new(self.locale.text(
+                        label_dim(
+                            ui,
+                            self.locale.text(
                                 "Writes and verifies a pattern over this much GPU memory.",
                                 "喺呢個容量嘅 GPU 記憶體寫入圖樣再驗證。",
                                 "在此容量的 GPU 内存写入图样再验证。",
-                            ))
-                            .size(10.5)
-                            .color(MUTED),
+                            ),
+                            10.5,
+                            MUTED,
                         );
                     }
                     Kind::Power => {
@@ -249,7 +250,7 @@ impl App {
                 ui.add_space(8.0);
 
                 // Run Mode selector: Timed | Continuous | Pass Count
-                ui.label(RichText::new(self.locale.text("RUN MODE", "執行模式", "运行模式")).size(9.5).strong().color(MUTED));
+                label_strong(ui, self.locale.text("RUN MODE", "執行模式", "运行模式"), 9.5, MUTED);
                 ui.add_space(4.0);
                 segmented(
                     ui,
@@ -264,7 +265,7 @@ impl App {
 
                 match self.stress_mode {
                     RunMode::Timed => {
-                        ui.label(RichText::new(self.locale.text("DURATION", "持續時間", "持续时间")).size(9.5).strong().color(MUTED));
+                        label_strong(ui, self.locale.text("DURATION", "持續時間", "持续时间"), 9.5, MUTED);
                         ui.add_space(3.0);
                         stress_preset_buttons(
                             ui,
@@ -273,13 +274,13 @@ impl App {
                         );
                         ui.add_space(5.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Custom:").size(10.5).color(MUTED));
+                            label_dim(ui, "Custom:", 10.5, MUTED);
                             ui.add(egui::DragValue::new(&mut self.seconds).range(1..=MAX_TIMED_SECONDS).speed(30).suffix(" s"));
-                            ui.label(RichText::new(format!("({})", stress::format_duration(self.seconds))).monospace().size(10.5).color(CYAN));
+                            label_mono(ui, format!("({})", stress::format_duration(self.seconds)), 10.5, CYAN);
                         });
                     }
                     RunMode::Continuous => {
-                        ui.label(RichText::new("Runs continuously with live error verification until you click Stop or press Esc.").size(11.0).color(TEXT_DIM));
+                        label_dim(ui, "Runs continuously with live error verification until you click Stop or press Esc.", 11.0, TEXT_DIM);
                     }
                     RunMode::Passes => {
                         stress_preset_buttons(ui, &[(1, "1x"), (4, "4x"), (10, "10x"), (25, "25x"), (100, "100x")], &mut self.stress_passes);
@@ -419,7 +420,7 @@ impl App {
         self.workers = self.workers.clamp(1, logical_cores.max(1));
         let half = (logical_cores / 2).max(1);
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Threads:").size(11.0).color(MUTED));
+            label_dim(ui, "Threads:", 11.0, MUTED);
             for &(n, lbl) in &[(1usize, "1T"), (half, "Half"), (logical_cores, "All Logical")] {
                 if preset_button(ui, lbl, self.workers == n, false) {
                     self.workers = n;
@@ -434,7 +435,7 @@ impl App {
         self.mib = self.mib.clamp(1, safe_max.max(1));
         let avail_mib = (available_bytes / (1024 * 1024)) as usize;
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(self.locale.text("RAM to test", "測試用 RAM", "测试用 RAM")).size(11.0).color(MUTED));
+            label_dim(ui, self.locale.text("RAM to test", "測試用 RAM", "测试用 RAM"), 11.0, MUTED);
             let max_label = self.locale.text("100% of safe max", "100% 安全上限", "100% 安全上限");
             for (target, lbl) in [
                 ((avail_mib / 4).clamp(1, safe_max.max(1)), self.locale.text("25% available", "可用 RAM 的 25%", "可用 RAM 的 25%")),
@@ -452,14 +453,15 @@ impl App {
                 .logarithmic(safe_max > 512)
                 .text(format!("MiB ({} {safe_max})", self.locale.text("safe max", "安全上限", "安全上限"))),
         );
-        ui.label(
-            RichText::new(self.locale.text(
+        label_dim(
+            ui,
+            self.locale.text(
                 "The cap uses at most 75% of available RAM and keeps room for the system.",
                 "最多用可用 RAM 的 75%，留空間畀系統。",
                 "最多使用可用 RAM 的 75%，为系统留出空间。",
-            ))
-            .size(10.5)
-            .color(MUTED),
+            ),
+            10.5,
+            MUTED,
         );
     }
 
@@ -612,7 +614,7 @@ impl App {
                         ui.add_space(10.0);
                         ui.vertical(|ui| {
                             ui.add_space(10.0);
-                            ui.label(RichText::new(&live.phase).size(12.5).strong().color(TEXT));
+                            label_strong(ui, &live.phase, 12.5, TEXT);
                             ui.add_space(6.0);
                             render_badges(ui);
                         });
@@ -624,7 +626,7 @@ impl App {
                         draw_kpi_box(&mut kpis[2], "PEAK TEMP", &peak_val, &peak_sub, peak_col);
                     });
                 } else {
-                    ui.label(RichText::new(&live.phase).size(12.0).color(TEXT_DIM));
+                    label_dim(ui, &live.phase, 12.0, TEXT_DIM);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         circular_progress(ui, "stress-ring", ring_frac, &ring_main, &ring_sub, 96.0, if live.errors > 0 { RED } else { ACCENT });
@@ -674,12 +676,12 @@ impl App {
                         };
                         ui.horizontal_wrapped(|ui| {
                             chip(ui, verdict, status_color(&r.status));
-                            ui.label(RichText::new(localized_kind_label(r.kind, self.locale)).size(13.0).strong().color(TEXT));
-                            ui.label(RichText::new(format!("{:.1}s", r.elapsed)).monospace().size(11.5).color(MUTED));
+                            label_strong(ui, localized_kind_label(r.kind, self.locale), 13.0, TEXT);
+                            label_mono(ui, format!("{:.1}s", r.elapsed), 11.5, MUTED);
                         });
                         ui.add_space(6.0);
-                        ui.label(RichText::new(&r.detail).size(11.5).color(TEXT_DIM));
-                        ui.label(RichText::new(format!("{} · {}", timestamp_text(r.timestamp), config_summary(&r.config))).monospace().size(10.0).color(MUTED));
+                        label_dim(ui, &r.detail, 11.5, TEXT_DIM);
+                        label_mono(ui, format!("{} · {}", timestamp_text(r.timestamp), config_summary(&r.config)), 10.0, MUTED);
                         error_details(ui, &r.errors, r.error_count);
                         ui.add_space(8.0);
                         if ghost_button(ui, self.locale.text("Open results", "查看報告", "查看报告")).clicked() {
@@ -741,7 +743,7 @@ fn draw_kpi_box(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: C
     let f = egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(9)).inner_margin(egui::Margin::same(9));
     let inner = f.show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(label).size(8.5).strong().color(MUTED));
+        label_strong(ui, label, 8.5, MUTED);
         ui.add(egui::Label::new(RichText::new(value).family(display_font()).size(16.5).strong().color(color)).truncate());
         ui.add(egui::Label::new(RichText::new(sub).size(9.5).color(TEXT_DIM)).truncate());
     });
@@ -752,7 +754,7 @@ fn draw_kpi_box(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: C
 
 fn draw_worker_dots(ui: &mut egui::Ui, health: &[bool]) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("WORKERS ({})", health.len())).size(9.5).strong().color(MUTED));
+        label_strong(ui, format!("WORKERS ({})", health.len()), 9.5, MUTED);
         let shown = health.len().min(32);
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(shown as f32 * 11.5, 14.0), egui::Sense::hover());
         if ui.is_rect_visible(rect) {
@@ -766,7 +768,7 @@ fn draw_worker_dots(ui: &mut egui::Ui, health: &[bool]) {
             }
         }
         if health.len() > shown {
-            ui.label(RichText::new(format!("+{}", health.len() - shown)).monospace().size(9.5).color(MUTED));
+            label_mono(ui, format!("+{}", health.len() - shown), 9.5, MUTED);
         }
         resp.on_hover_text("Green = worker healthy · Red = computation mismatch detected");
     });

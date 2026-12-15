@@ -136,9 +136,7 @@ impl App {
             (!valid.is_empty()).then(|| valid.iter().sum::<u64>() / valid.len() as u64)
         };
         let mut cpu_meta = Vec::new();
-        if let Some(code) = specs.as_ref().map(|sp| sp.cpu.codename.as_str()).filter(|c| !c.is_empty()) {
-            cpu_meta.push(code.to_owned());
-        }
+        push_opt(&mut cpu_meta, specs.as_ref().map(|sp| sp.cpu.codename.as_str()).filter(|c| !c.is_empty()), |code| code.to_owned());
         if !s.cores.is_empty() {
             cpu_meta.push(format!("{}T", s.cores.len()));
             if let Some(mhz) = avg_mhz {
@@ -151,26 +149,14 @@ impl App {
         let ram_line = if s.memory_total > 0 {
             let mut extra = Vec::new();
             if let Some(sp) = specs.as_ref() {
-                if !sp.memory.channel_mode.is_empty() {
-                    extra.push(sp.memory.channel_mode.clone());
-                }
+                push_if(&mut extra, !sp.memory.channel_mode.is_empty(), || sp.memory.channel_mode.clone());
                 if let Some(m) = sp.memory.modules.first() {
                     let mut dimm = Vec::new();
-                    if !m.kind.is_empty() {
-                        dimm.push(m.kind.clone());
-                    }
-                    if let Some(spd) = m.configured_mhz.or(m.speed_mhz) {
-                        dimm.push(format!("{spd} MT/s"));
-                    }
-                    if !m.manufacturer.is_empty() {
-                        dimm.push(m.manufacturer.clone());
-                    }
-                    if !m.part_number.is_empty() {
-                        dimm.push(m.part_number.clone());
-                    }
-                    if !dimm.is_empty() {
-                        extra.push(dimm.join(" "));
-                    }
+                    push_if(&mut dimm, !m.kind.is_empty(), || m.kind.clone());
+                    push_opt(&mut dimm, m.configured_mhz.or(m.speed_mhz), |spd| format!("{spd} MT/s"));
+                    push_if(&mut dimm, !m.manufacturer.is_empty(), || m.manufacturer.clone());
+                    push_if(&mut dimm, !m.part_number.is_empty(), || m.part_number.clone());
+                    push_if(&mut extra, !dimm.is_empty(), || dimm.join(" "));
                 }
             }
             let base = format!("{:.1} / {:.1} GiB", gib(s.memory_used), gib(s.memory_total));
@@ -185,22 +171,10 @@ impl App {
 
         let gpu_line = if let Some(g) = s.gpu_telemetry.iter().find(|g| !g.software) {
             let mut parts = Vec::new();
-            if let Some(vram) = g.vram_total_bytes {
-                if !g.vram_type.is_empty() {
-                    parts.push(format!("{} {}", bytes(vram), g.vram_type));
-                } else {
-                    parts.push(bytes(vram));
-                }
-            }
-            if let Some(c) = g.temp_core_c {
-                parts.push(format!("{c:.0} °C"));
-            }
-            if let Some(hs) = g.temp_hotspot_c {
-                parts.push(format!("Hot Spot {hs:.0} °C"));
-            }
-            if !g.backend.is_empty() {
-                parts.push(g.backend.clone());
-            }
+            push_opt(&mut parts, g.vram_total_bytes, |vram| if g.vram_type.is_empty() { bytes(vram) } else { format!("{} {}", bytes(vram), g.vram_type) });
+            push_opt(&mut parts, g.temp_core_c, |c| format!("{c:.0} °C"));
+            push_opt(&mut parts, g.temp_hotspot_c, |hs| format!("Hot Spot {hs:.0} °C"));
+            push_if(&mut parts, !g.backend.is_empty(), || g.backend.clone());
             if parts.is_empty() {
                 g.name.clone()
             } else {
@@ -223,19 +197,11 @@ impl App {
                     .iter()
                     .map(|d| {
                         let mut meta = Vec::new();
-                        if !d.protocol.is_empty() {
-                            meta.push(d.protocol.clone());
-                        }
-                        if !d.nand_type.is_empty() {
-                            meta.push(d.nand_type.clone());
-                        }
+                        push_if(&mut meta, !d.protocol.is_empty(), || d.protocol.clone());
+                        push_if(&mut meta, !d.nand_type.is_empty(), || d.nand_type.clone());
                         if let Some(h) = s.drive_health.iter().find(|h| d.device_index == Some(h.device_index)).or(d.health.as_ref()) {
-                            if let Some(c) = h.temperature_c {
-                                meta.push(format!("{c:.0} °C"));
-                            }
-                            if let Some(pct) = h.health_percent() {
-                                meta.push(format!("{pct}% health"));
-                            }
+                            push_opt(&mut meta, h.temperature_c, |c| format!("{c:.0} °C"));
+                            push_opt(&mut meta, h.health_percent(), |pct| format!("{pct}% health"));
                         }
                         let title = if !d.brand.is_empty() && !d.model.to_ascii_lowercase().starts_with(&d.brand.to_ascii_lowercase()) {
                             format!("{} {}", d.brand, d.model)
@@ -441,12 +407,7 @@ impl App {
                         let backend = if s.gpu_backend.is_empty() { monitor_hub::gpu_backend::preferred_backend_label() } else { s.gpu_backend.as_str() };
                         ui.horizontal(|ui| {
                             mono_badge(ui, backend, CYAN);
-                            ui.label(
-                                RichText::new(format!("{} {}", s.adapters.len(), locale.text("GPU(s)", "張 GPU", "张 GPU")))
-                                    .monospace()
-                                    .size(10.0)
-                                    .color(MUTED),
-                            );
+                            label_mono(ui, format!("{} {}", s.adapters.len(), locale.text("GPU(s)", "張 GPU", "张 GPU")), 10.0, MUTED);
                         });
                     });
             }
@@ -456,7 +417,7 @@ impl App {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.add_space(5.0);
-                        ui.label(RichText::new(ws.localized_label(locale).to_uppercase()).monospace().size(TYPE_OVERLINE).strong().color(MUTED));
+                        label_mono_strong(ui, ws.localized_label(locale).to_uppercase(), TYPE_OVERLINE, MUTED);
                     });
                     ui.add_space(3.0);
                     for &page in ws.pages() {
@@ -547,11 +508,11 @@ impl App {
                 if running && self.page != Page::Tests {
                     self.stress_action(ui, s, true, false);
                 } else if !compact {
-                    ui.label(RichText::new(std::env::consts::OS.to_uppercase()).monospace().size(10.5).color(MUTED));
+                    label_mono(ui, std::env::consts::OS.to_uppercase(), 10.5, MUTED);
                     if s.ready {
                         let cpu = if s.cpu_usage.is_finite() && !s.cores.is_empty() { format!("{:.0}%", s.cpu_usage) } else { "—".into() };
                         let ram = if s.memory_total > 0 { format!("{:.0}%", s.memory_used as f64 * 100.0 / s.memory_total as f64) } else { "—".into() };
-                        ui.label(RichText::new(format!("CPU {cpu}    RAM {ram}")).monospace().size(11.0).color(TEXT_DIM));
+                        label_mono(ui, format!("CPU {cpu}    RAM {ram}"), 11.0, TEXT_DIM);
                     }
                 }
                 if self.alert.active_since().is_some() {
@@ -740,14 +701,11 @@ impl App {
                 }
             });
             ui.add_space(6.0);
-            ui.label(
-                RichText::new(locale.text(
-                    "Up/Down to select · Enter to open · Esc to close",
-                    "↑/↓ 選擇 · Enter 開啟 · Esc 關閉",
-                    "↑/↓ 选择 · Enter 打开 · Esc 关闭",
-                ))
-                .size(10.0)
-                .color(MUTED),
+            label_dim(
+                ui,
+                locale.text("Up/Down to select · Enter to open · Esc to close", "↑/↓ 選擇 · Enter 開啟 · Esc 關閉", "↑/↓ 选择 · Enter 打开 · Esc 关闭"),
+                10.0,
+                MUTED,
             );
         });
         if modal.should_close() {
@@ -766,7 +724,7 @@ impl App {
         let modal = egui::Modal::new(egui::Id::new("help-modal")).backdrop_color(Color32::from_black_alpha(150)).frame(frame).show(ctx, |ui| {
             ui.set_width((ctx.screen_rect().width() - 72.0).clamp(220.0, 450.0));
             ui.horizontal(|ui| {
-                ui.label(RichText::new(locale.text("Keyboard Shortcuts", "鍵盤快捷鍵", "键盘快捷键")).size(14.5).strong().color(TEXT));
+                label_strong(ui, locale.text("Keyboard Shortcuts", "鍵盤快捷鍵", "键盘快捷键"), 14.5, TEXT);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ghost_button(ui, locale.text("Close", "關閉", "关闭")).clicked() {
                         self.show_help = false;
@@ -801,7 +759,7 @@ impl App {
                 egui::Grid::new("help_grid").max_col_width((ui.available_width() - 145.0).max(100.0)).num_columns(2).spacing([14.0, 9.0]).show(ui, |ui| {
                     for (k, desc) in rows {
                         keycap(ui, k);
-                        ui.label(RichText::new(desc).size(11.5).color(TEXT_DIM));
+                        label_dim(ui, desc, 11.5, TEXT_DIM);
                         ui.end_row();
                     }
                 });
@@ -856,7 +814,7 @@ fn channel_item(ui: &mut egui::Ui, active: bool, page: Page, locale: Locale) -> 
 /// mini-sparklines and any user-pinned sensors.
 pub fn floating_hud(ui: &mut egui::Ui, s: &Snapshot, history: &History, gap: Duration, pinned: &[String], stale_after: Duration) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("MONITOR HUB · HUD").monospace().size(9.5).strong().color(MUTED));
+        label_mono_strong(ui, "MONITOR HUB · HUD", 9.5, MUTED);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match s.updated_at {
             Some(at) if at.elapsed() >= stale_after => chip(ui, "STALE", AMBER),
             Some(_) if s.ready => pill(ui, "LIVE", GREEN),
@@ -872,7 +830,7 @@ pub fn floating_hud(ui: &mut egui::Ui, s: &Snapshot, history: &History, gap: Dur
                     egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::same(7));
                 f.show(col, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new(title).size(8.5).strong().color(MUTED));
+                    label_strong(ui, title, 8.5, MUTED);
                     ui.label(RichText::new(val).family(display_font()).size(16.5).strong().color(color));
                     let (spark_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(24.0), 18.0), egui::Sense::hover());
                     if ui.is_rect_visible(spark_rect) {
@@ -897,18 +855,18 @@ pub fn floating_hud(ui: &mut egui::Ui, s: &Snapshot, history: &History, gap: Dur
         for key in pinned {
             if let Some(t) = s.temperatures.iter().find(|t| &t.key == key) {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(truncate(&t.label, 20)).size(10.5).color(TEXT_DIM));
+                    label_dim(ui, truncate(&t.label, 20), 10.5, TEXT_DIM);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let val = t.celsius.map(|v| format!("{v:.0} °C")).unwrap_or_else(|| "—".into());
-                        ui.label(RichText::new(val).monospace().size(11.0).strong().color(t.celsius.map(temperature_color).unwrap_or(MUTED)));
+                        label_mono_strong(ui, val, 11.0, t.celsius.map(temperature_color).unwrap_or(MUTED));
                     });
                 });
             } else if let Some(f) = s.fans.iter().find(|f| &f.key == key) {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(truncate(&f.label, 20)).size(10.5).color(TEXT_DIM));
+                    label_dim(ui, truncate(&f.label, 20), 10.5, TEXT_DIM);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let val = f.rpm.map(|v| format!("{v:.0} RPM")).unwrap_or_else(|| "—".into());
-                        ui.label(RichText::new(val).monospace().size(11.0).color(TEXT));
+                        label_mono(ui, val, 11.0, TEXT);
                     });
                 });
             }

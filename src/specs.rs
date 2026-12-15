@@ -8,6 +8,8 @@
 //! Each field is optional on purpose: a missing value is reported as unavailable
 //! instead of being guessed, because the sources differ per platform.
 
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
 use crate::storage_db;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -1729,7 +1731,6 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
 // These parsers are platform independent so they can be unit tested against
 // captured command output.
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn run_section(text: &str) -> Vec<(usize, String, String)> {
     let mut lines = Vec::new();
     for line in text.lines() {
@@ -1746,7 +1747,6 @@ fn run_section(text: &str) -> Vec<(usize, String, String)> {
     lines
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn profile_value(text: &str, key: &str) -> Option<String> {
     run_section(text).into_iter().find(|(_, k, v)| k == key && !v.is_empty()).map(|(_, _, v)| v)
 }
@@ -1754,7 +1754,6 @@ fn profile_value(text: &str, key: &str) -> Option<String> {
 /// Decimal units are used by `system_profiler`; exact byte counts win when present.
 /// `system_profiler` localises its values; accept the common English and
 /// Chinese spellings instead of treating "Enabled"/"Yes" as the only truth.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn profile_flag(value: &str) -> Option<bool> {
     match value.trim().to_ascii_lowercase().as_str() {
         "yes" | "true" | "enabled" | "on" | "是" | "开启" | "啟用" => Some(true),
@@ -1763,7 +1762,6 @@ fn profile_flag(value: &str) -> Option<bool> {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_explicit_bytes(value: &str) -> Option<u64> {
     let start = value.find('(')?;
     let inside = &value[start + 1..];
@@ -1772,55 +1770,46 @@ fn parse_explicit_bytes(value: &str) -> Option<u64> {
     digits.parse::<u64>().ok()
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn parse_capacity(value: &str) -> Option<u64> {
+fn parse_scaled_capacity(value: &str, binary: bool) -> Option<u64> {
     if let Some(bytes) = parse_explicit_bytes(value) {
         return Some(bytes);
     }
     let mut parts = value.split_whitespace();
     let number: f64 = parts.next()?.replace(',', ".").parse().ok()?;
-    let unit = parts.next()?.to_lowercase();
-    let multiplier = match unit.as_str() {
-        "tb" => 1e12,
-        "gb" => 1e9,
-        "mb" => 1e6,
-        "kb" => 1e3,
-        _ => return None,
-    };
-    Some((number * multiplier) as u64)
-}
-
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn parse_memory_capacity(value: &str) -> Option<u64> {
-    if let Some(bytes) = parse_explicit_bytes(value) {
-        return Some(bytes);
-    }
-    let mut parts = value.split_whitespace();
-    let number: f64 = parts.next()?.replace(',', ".").parse().ok()?;
-    if !number.is_finite() || number < 0.0 {
+    if binary && (!number.is_finite() || number < 0.0) {
         return None;
     }
     let unit = parts.next()?.to_ascii_lowercase();
-    let multiplier = match unit.as_str() {
-        "tb" | "tib" => 1024_f64.powi(4),
-        "gb" | "gib" => 1024_f64.powi(3),
-        "mb" | "mib" => 1024_f64.powi(2),
-        "kb" | "kib" => 1024_f64,
+    let multiplier = match (binary, unit.as_str()) {
+        (true, "tb" | "tib") => 1024_f64.powi(4),
+        (true, "gb" | "gib") => 1024_f64.powi(3),
+        (true, "mb" | "mib") => 1024_f64.powi(2),
+        (true, "kb" | "kib") => 1024_f64,
+        (false, "tb") => 1e12,
+        (false, "gb") => 1e9,
+        (false, "mb") => 1e6,
+        (false, "kb") => 1e3,
         _ => return None,
     };
-    let bytes = (number * multiplier).round();
-    if !bytes.is_finite() || bytes > u64::MAX as f64 {
+    let bytes = if binary { (number * multiplier).round() } else { number * multiplier };
+    if binary && (!bytes.is_finite() || bytes > u64::MAX as f64) {
         return None;
     }
     Some(bytes as u64)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_capacity(value: &str) -> Option<u64> {
+    parse_scaled_capacity(value, false)
+}
+
+fn parse_memory_capacity(value: &str) -> Option<u64> {
+    parse_scaled_capacity(value, true)
+}
+
 fn parse_mhz(value: &str) -> Option<u64> {
     value.split_whitespace().find_map(|part| part.parse::<u64>().ok()).filter(|v| *v > 0)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_memory_profile(text: &str) -> MemoryProfile {
     let mut profile = MemoryProfile::default();
     let mut current: Option<MemoryModule> = None;
@@ -1828,31 +1817,6 @@ fn parse_memory_profile(text: &str) -> MemoryProfile {
         match key.as_str() {
             "ECC" => profile.ecc = profile_flag(&value),
             "Upgradeable Memory" => profile.upgradeable = profile_flag(&value),
-            "Size" if current.is_some() => {
-                if let Some(module) = current.as_mut() {
-                    module.size_bytes = parse_memory_capacity(&value);
-                }
-            }
-            "Type" if current.is_some() => {
-                if let Some(module) = current.as_mut() {
-                    module.kind = value;
-                }
-            }
-            "Speed" if current.is_some() => {
-                if let Some(module) = current.as_mut() {
-                    module.speed_mhz = parse_mhz(&value);
-                }
-            }
-            "Manufacturer" if current.is_some() => {
-                if let Some(module) = current.as_mut() {
-                    module.manufacturer = value;
-                }
-            }
-            "Part Number" if current.is_some() => {
-                if let Some(module) = current.as_mut() {
-                    module.part_number = value;
-                }
-            }
             _ => {
                 let looks_like_slot = value.is_empty() && (key.contains("BANK") || key.contains("DIMM") || key.starts_with("Slot"));
                 if looks_like_slot && indent > 0 {
@@ -1860,6 +1824,15 @@ fn parse_memory_profile(text: &str) -> MemoryProfile {
                         profile.modules.push(module);
                     }
                     current = Some(MemoryModule { slot: key, ..Default::default() });
+                } else if let Some(module) = current.as_mut() {
+                    match key.as_str() {
+                        "Size" => module.size_bytes = parse_memory_capacity(&value),
+                        "Type" => module.kind = value,
+                        "Speed" => module.speed_mhz = parse_mhz(&value),
+                        "Manufacturer" => module.manufacturer = value,
+                        "Part Number" => module.part_number = value,
+                        _ => {}
+                    }
                 }
             }
         }
@@ -1870,7 +1843,6 @@ fn parse_memory_profile(text: &str) -> MemoryProfile {
     profile
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_graphics_profile(text: &str) -> Vec<GraphicsSpec> {
     let mut found: Vec<GraphicsSpec> = Vec::new();
     for (indent, key, value) in run_section(text) {
@@ -1903,7 +1875,6 @@ fn parse_graphics_profile(text: &str) -> Vec<GraphicsSpec> {
     found
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_storage_profile(text: &str) -> Vec<DriveSpec> {
     let mut found: Vec<DriveSpec> = Vec::new();
     for (indent, key, value) in run_section(text) {
@@ -1924,13 +1895,7 @@ fn parse_storage_profile(text: &str) -> Vec<DriveSpec> {
             "TRIM Support" => drive.trim = Some(value == "Yes"),
             "S.M.A.R.T. status" | "S.M.A.R.T. Status" => drive.smart = value,
             "Link Width" => drive.link = value,
-            "Link Speed" => {
-                if drive.link.is_empty() {
-                    drive.link = value;
-                } else {
-                    drive.link = format!("{} · {}", drive.link, value);
-                }
-            }
+            "Link Speed" => drive.link = if drive.link.is_empty() { value } else { format!("{} · {}", drive.link, value) },
             "Protocol" => drive.protocol = value,
             _ => {}
         }
@@ -1938,7 +1903,6 @@ fn parse_storage_profile(text: &str) -> Vec<DriveSpec> {
     found
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_diskutil_info(text: &str) -> Option<VolumeHealth> {
     let mut health = VolumeHealth::default();
     for (_, key, value) in run_section(text) {
@@ -1956,7 +1920,6 @@ fn parse_diskutil_info(text: &str) -> Option<VolumeHealth> {
     Some(health)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_board_id(text: &str) -> Option<String> {
     let line = text.lines().find(|line| line.trim_start().starts_with("\"board-id\" = "))?;
     let raw = line.split_once("= ")?.1.trim();
@@ -1968,19 +1931,15 @@ fn parse_board_id(text: &str) -> Option<String> {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_wifi_interface(text: &str) -> Option<String> {
     let mut wifi = false;
     for line in text.lines() {
         let line = line.trim();
         if let Some(port) = line.strip_prefix("Hardware Port: ") {
-            wifi = port.trim().eq_ignore_ascii_case("wi-fi") || port.trim().eq_ignore_ascii_case("wifi") || port.trim().eq_ignore_ascii_case("wireless");
+            wifi = matches!(port.trim().to_ascii_lowercase().as_str(), "wi-fi" | "wifi" | "wireless");
         } else if wifi {
-            if let Some(device) = line.strip_prefix("Device: ") {
-                let device = device.trim();
-                if !device.is_empty() {
-                    return Some(device.to_owned());
-                }
+            if let Some(device) = line.strip_prefix("Device: ").map(str::trim).filter(|d| !d.is_empty()) {
+                return Some(device.to_owned());
             }
         }
     }
@@ -1989,12 +1948,10 @@ fn parse_wifi_interface(text: &str) -> Option<String> {
 
 /// `system_profiler -json` has shipped both a top-level `SPBluetoothDataType`
 /// array and a nested `Bluetooth` object across macOS versions.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn bluetooth_root(value: &serde_json::Value) -> Option<&serde_json::Value> {
     value.get("SPBluetoothDataType").or_else(|| value.get("Bluetooth")?.get("SPBluetoothDataType"))
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn first_profile_entry(value: &serde_json::Value) -> Option<&serde_json::Value> {
     match value {
         serde_json::Value::Array(items) => items.first(),
@@ -2003,7 +1960,6 @@ fn first_profile_entry(value: &serde_json::Value) -> Option<&serde_json::Value> 
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_bluetooth(text: &str) -> Option<BluetoothSpec> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let root = bluetooth_root(&value)?;
@@ -2026,7 +1982,6 @@ fn parse_bluetooth(text: &str) -> Option<BluetoothSpec> {
     Some(BluetoothSpec { state, transport, chipset, connected_devices: devices })
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_battery(text: &str) -> Option<String> {
     let mut power = None;
     let mut charge = None;
@@ -2199,12 +2154,11 @@ NVMExpress:
 
     #[test]
     fn profile_flags_accept_common_localised_values() {
-        assert_eq!(profile_flag("Enabled"), Some(true));
-        assert_eq!(profile_flag("yes"), Some(true));
-        assert_eq!(profile_flag("是"), Some(true));
-        assert_eq!(profile_flag("Disabled"), Some(false));
-        assert_eq!(profile_flag("关闭"), Some(false));
-        assert_eq!(profile_flag("unknown"), None);
+        for (value, expected) in
+            [("Enabled", Some(true)), ("yes", Some(true)), ("是", Some(true)), ("Disabled", Some(false)), ("关闭", Some(false)), ("unknown", None)]
+        {
+            assert_eq!(profile_flag(value), expected, "{value:?}");
+        }
     }
 
     #[test]
@@ -2262,12 +2216,12 @@ NVMExpress:
 
     #[test]
     fn smbios_and_battery_codes_are_labelled_not_invented() {
-        assert_eq!(smbios_memory_kind(26), "DDR4");
-        assert_eq!(smbios_memory_kind(34), "DDR5");
-        assert_eq!(smbios_memory_kind(99), "SMBIOS type 99");
-        assert_eq!(battery_state(1), "discharging");
-        assert_eq!(battery_state(2), "on AC");
-        assert_eq!(battery_state(0), "state not reported");
+        for (code, expected) in [(26, "DDR4"), (34, "DDR5"), (99, "SMBIOS type 99")] {
+            assert_eq!(smbios_memory_kind(code), expected);
+        }
+        for (code, expected) in [(1, "discharging"), (2, "on AC"), (0, "state not reported")] {
+            assert_eq!(battery_state(code), expected);
+        }
         assert_eq!(cim_date("20190612000000.000000+000"), "2019-06-12");
         assert_eq!(cim_date(""), "");
     }
@@ -2449,38 +2403,50 @@ NVMExpress:
 
     #[test]
     fn linux_sysfs_parsers_handle_caches_and_flags() {
-        assert_eq!(parse_sysfs_cache_size("32K\n"), Some(32 * 1024));
-        assert_eq!(parse_sysfs_cache_size("16M"), Some(16 * 1024 * 1024));
-        assert_eq!(parse_sysfs_cache_size(""), None);
+        for (raw, expected) in [("32K\n", Some(32 * 1024)), ("16M", Some(16 * 1024 * 1024)), ("", None)] {
+            assert_eq!(parse_sysfs_cache_size(raw), expected);
+        }
         let flags = parse_linux_cpu_flags("processor\t: 0\nflags\t\t: fpu sse4_2 avx avx2 aes fma vmx\n");
-        assert!(flags.contains("AVX2"));
-        assert!(flags.contains("AES-NI"));
-        assert!(flags.contains("VT-x"));
+        for flag in ["AVX2", "AES-NI", "VT-x"] {
+            assert!(flags.contains(flag));
+        }
         assert!(linux_has_virtualization("processor\t: 0\nflags\t\t: fpu svm avx2\n"));
         assert!(!linux_has_virtualization("flags\t: fpu avx2\n"));
-        assert_eq!(smbios_chassis_kind(10), "Notebook");
-        assert_eq!(smbios_chassis_kind(3), "Desktop");
-        assert_eq!(smbios_chassis_kind(999), "");
-        assert_eq!(parse_linux_pci_ids(Some("0x10de"), Some("0x2684")), Some(("NVIDIA", "10DE:2684".into())));
-        assert_eq!(parse_linux_pci_ids(Some("0x1002"), Some("0x1900")), Some(("AMD", "1002:1900".into())));
-        assert_eq!(parse_linux_pci_ids(Some("bad"), Some("0x1900")), None);
+        for (code, expected) in [(10, "Notebook"), (3, "Desktop"), (999, "")] {
+            assert_eq!(smbios_chassis_kind(code), expected);
+        }
+        for (vendor, device, expected) in [
+            (Some("0x10de"), Some("0x2684"), Some(("NVIDIA", "10DE:2684"))),
+            (Some("0x1002"), Some("0x1900"), Some(("AMD", "1002:1900"))),
+            (Some("bad"), Some("0x1900"), None),
+        ] {
+            assert_eq!(parse_linux_pci_ids(vendor, device), expected.map(|(name, id)| (name, id.to_owned())));
+        }
     }
 
     #[test]
     fn capacities_use_exact_bytes_when_available() {
-        assert_eq!(parse_capacity("512.11 GB (512,110,190,592 bytes)"), Some(512_110_190_592));
-        assert_eq!(parse_capacity("256.0 GB"), Some(256_000_000_000));
-        assert_eq!(parse_capacity("256,0 GB"), Some(256_000_000_000));
-        assert_eq!(parse_capacity("1536 MB"), Some(1_536_000_000));
-        assert_eq!(parse_capacity("unknown"), None);
+        for (raw, expected) in [
+            ("512.11 GB (512,110,190,592 bytes)", Some(512_110_190_592)),
+            ("256.0 GB", Some(256_000_000_000)),
+            ("256,0 GB", Some(256_000_000_000)),
+            ("1536 MB", Some(1_536_000_000)),
+            ("unknown", None),
+        ] {
+            assert_eq!(parse_capacity(raw), expected, "{raw:?}");
+        }
     }
 
     #[test]
     fn memory_capacities_use_binary_units_and_prefer_explicit_bytes() {
-        assert_eq!(parse_memory_capacity("8 GB"), Some(8 * 1024 * 1024 * 1024));
-        assert_eq!(parse_memory_capacity("512 MB"), Some(512 * 1024 * 1024));
-        assert_eq!(parse_memory_capacity("8 GB (8,589,934,592 bytes)"), Some(8_589_934_592));
-        assert_eq!(parse_memory_capacity("Empty"), None);
-        assert_eq!(parse_memory_capacity("-8 GB"), None);
+        for (raw, expected) in [
+            ("8 GB", Some(8 * 1024 * 1024 * 1024)),
+            ("512 MB", Some(512 * 1024 * 1024)),
+            ("8 GB (8,589,934,592 bytes)", Some(8_589_934_592)),
+            ("Empty", None),
+            ("-8 GB", None),
+        ] {
+            assert_eq!(parse_memory_capacity(raw), expected, "{raw:?}");
+        }
     }
 }

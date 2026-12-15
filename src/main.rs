@@ -1660,7 +1660,6 @@ mod tests {
         app.seconds = 1;
         app.workers = 1;
         app.auto_stop_on_heat = false;
-        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some(), "Start control missing");
         assert!(app.state.lock().unwrap().running, "clicking Start did not launch a check");
         qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(15), |app| {
@@ -1779,7 +1778,6 @@ mod tests {
         let (width, height) = (1120.0, 900.0);
         app.page = Page::Network;
         app.network_target = format!("127.0.0.1:{port}");
-        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Start check").is_some(), "TCP start control missing");
 
         qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(8), |app| {
@@ -1795,7 +1793,6 @@ mod tests {
         for target in ["localhost:80", "127.0.0.1:0"] {
             app.network_target = target.into();
             app.network_message.clear();
-            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
             assert!(qa_click_label(&ctx, &mut app, width, height, "Start check").is_some(), "TCP start control missing for {target}");
             assert!(!app.network_message.is_empty(), "invalid target {target} produced no error message");
             assert!(!app.network_check.lock().unwrap().running, "invalid target {target} started a background check");
@@ -2032,7 +2029,6 @@ mod tests {
         app.stress_mode = RunMode::Continuous;
         app.workers = 1;
         app.auto_stop_on_heat = false;
-        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some());
         qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(5), |app| app.state.lock().unwrap().running);
         assert!(app.state.lock().unwrap().running, "continuous check did not start");
@@ -2064,11 +2060,9 @@ mod tests {
         assert_eq!(status, Some(Status::Stopped), "run did not stop cleanly");
 
         app.page = Page::Tests;
-        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Start stability check").is_some(), "restart control missing after a stop");
         qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(5), |app| app.state.lock().unwrap().running);
         assert!(app.state.lock().unwrap().running, "a check could not restart after stopping");
-        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
         assert!(qa_click_label(&ctx, &mut app, width, height, "Stop Check (Esc)").is_some(), "Stop control is missing while a check runs");
         qa_wait_frames(&ctx, &mut app, width, height, Duration::from_secs(15), |app| !app.state.lock().unwrap().running);
         assert!(!app.state.lock().unwrap().running, "the restarted check did not stop");

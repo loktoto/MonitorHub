@@ -155,7 +155,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, current: &mut T, option
 
 pub fn picker<T: PartialEq + Copy>(ui: &mut egui::Ui, id: &str, label: &str, current: &mut T, choices: &[(T, &'static str)]) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(11.0).color(MUTED));
+        label_dim(ui, label, 11.0, MUTED);
         egui::ComboBox::from_id_salt(id)
             .selected_text(RichText::new(choices.iter().find(|(v, _)| *v == *current).map(|(_, s)| *s).unwrap_or("—")).size(11.0))
             .show_ui(ui, |ui| {
@@ -269,6 +269,13 @@ pub fn collapsible_header(ui: &mut egui::Ui, title: &str, hint: Option<&str>, op
     toggled
 }
 
+pub fn collapsible(ui: &mut egui::Ui, title: &str, hint: Option<&str>, open: &mut bool, right: impl FnOnce(&mut egui::Ui)) -> bool {
+    if collapsible_header(ui, title, hint, *open, right) {
+        *open = !*open;
+    }
+    *open
+}
+
 pub fn section_title(ui: &mut egui::Ui, title: &str, hint: Option<&str>) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(title).heading().size(14.5).color(TEXT));
@@ -281,6 +288,22 @@ pub fn section_title(ui: &mut egui::Ui, title: &str, hint: Option<&str>) {
 
 pub fn empty_note(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(11.0).color(MUTED).italics());
+}
+
+pub fn label_dim(ui: &mut egui::Ui, text: impl Into<String>, size: f32, color: Color32) {
+    ui.label(RichText::new(text).size(size).color(color));
+}
+
+pub fn label_strong(ui: &mut egui::Ui, text: impl Into<String>, size: f32, color: Color32) {
+    ui.label(RichText::new(text).size(size).strong().color(color));
+}
+
+pub fn label_mono(ui: &mut egui::Ui, text: impl Into<String>, size: f32, color: Color32) {
+    ui.label(RichText::new(text).monospace().size(size).color(color));
+}
+
+pub fn label_mono_strong(ui: &mut egui::Ui, text: impl Into<String>, size: f32, color: Color32) {
+    ui.label(RichText::new(text).monospace().size(size).strong().color(color));
 }
 
 pub fn badge_if(ui: &mut egui::Ui, show: bool, text: &str, color: Color32) {
@@ -304,7 +327,7 @@ pub fn chip_if(ui: &mut egui::Ui, show: bool, text: &str, color: Color32) {
 pub fn loading_row(ui: &mut egui::Ui, text: &str) {
     ui.horizontal(|ui| {
         ui.spinner();
-        ui.label(RichText::new(text).size(11.0).color(MUTED));
+        label_dim(ui, text, 11.0, MUTED);
     });
 }
 
@@ -324,11 +347,11 @@ pub fn kpi_pod(ui: &mut egui::Ui, label: &str, value: &str, sub: &str, color: Co
     let f = egui::Frame::NONE.fill(INPUT).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(9, 7));
     f.show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(label).size(9.0).strong().color(MUTED));
+        label_strong(ui, label, 9.0, MUTED);
         ui.add_space(1.0);
-        ui.label(RichText::new(value).monospace().size(14.5).strong().color(color));
+        label_mono_strong(ui, value, 14.5, color);
         if !sub.is_empty() {
-            ui.label(RichText::new(sub).size(9.5).color(TEXT_DIM));
+            label_dim(ui, sub, 9.5, TEXT_DIM);
         }
     });
 }
@@ -514,7 +537,7 @@ pub fn liquid_core_grid(ui: &mut egui::Ui, id_prefix: &str, snapshot: &Snapshot,
     } else {
         "Load by logical processor. Per-core temperatures are unavailable from this provider."
     };
-    ui.label(RichText::new(description).size(10.5).color(TEXT_DIM));
+    label_dim(ui, description, 10.5, TEXT_DIM);
     ui.add_space(6.0);
     let count = cores.len();
     let width = ui.available_width().max(180.0);
@@ -525,7 +548,7 @@ pub fn liquid_core_grid(ui: &mut egui::Ui, id_prefix: &str, snapshot: &Snapshot,
         let mut ranked: Vec<(usize, f32)> = cores.iter().copied().enumerate().filter(|(_, load)| load.is_finite()).collect();
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("BUSIEST THREADS").size(9.5).strong().color(MUTED));
+            label_strong(ui, "BUSIEST THREADS", 9.5, MUTED);
             for &(idx, pct) in ranked.iter().take(4) {
                 let tone = load_color(pct / 100.0);
                 mono_badge(ui, &format!("LP {idx} {}", thread_load_text(pct)), tone);
@@ -689,7 +712,7 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 chip(ui, "UNIFIED / SOLDERED", VIOLET);
-                ui.label(RichText::new("No removable DIMM records exposed by the OS.").size(11.5).color(TEXT_DIM));
+                label_dim(ui, "No removable DIMM records exposed by the OS.", 11.5, TEXT_DIM);
             });
         });
         return;
@@ -721,19 +744,19 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
                     let speed = m.configured_mhz.or(m.speed_mhz).map(|s| format!("{s} MT/s")).unwrap_or_else(|| "—".into());
                     ui.horizontal_wrapped(|ui| {
                         mono_badge(ui, &truncate(&slot, 22), VIOLET);
-                        ui.label(RichText::new(cap).monospace().strong().size(11.5).color(TEXT));
+                        label_mono_strong(ui, cap, 11.5, TEXT);
                         if !m.kind.is_empty() {
-                            ui.label(RichText::new(&m.kind).size(11.0).color(TEXT_DIM));
+                            label_dim(ui, &m.kind, 11.0, TEXT_DIM);
                         }
-                        ui.label(RichText::new(speed).monospace().size(11.0).color(CYAN));
+                        label_mono(ui, speed, 11.0, CYAN);
                         if let Some(rank) = m.rank {
                             mono_badge(ui, &format!("{rank}R"), MUTED);
                         }
                         if !m.manufacturer.is_empty() {
-                            ui.label(RichText::new(truncate(&m.manufacturer, 16)).size(10.5).color(TEXT_DIM));
+                            label_dim(ui, truncate(&m.manufacturer, 16), 10.5, TEXT_DIM);
                         }
                         if !m.part_number.is_empty() {
-                            ui.label(RichText::new(truncate(&m.part_number, 24)).monospace().size(10.0).color(MUTED));
+                            label_mono(ui, truncate(&m.part_number, 24), 10.0, MUTED);
                         }
                     });
                     if idx + 1 < memory.modules.len() {
@@ -743,7 +766,7 @@ pub fn memory_slots_view(ui: &mut egui::Ui, memory: &MemoryProfile, compact: boo
                 let empty_count = total_slots.saturating_sub(memory.modules.len());
                 if empty_count > 0 {
                     ui.add_space(4.0);
-                    ui.label(RichText::new(format!("+ {empty_count} empty slot(s) available")).size(10.5).color(MUTED));
+                    label_dim(ui, format!("+ {empty_count} empty slot(s) available"), 10.5, MUTED);
                 }
             });
         });
@@ -777,30 +800,22 @@ fn draw_dimm_card(ui: &mut egui::Ui, m: &monitor_hub::specs::MemoryModule, index
         let slot = truncate(&m.display_slot(index), 24);
         let cap = m.size_bytes.map(ram_size_text).unwrap_or_else(|| "—".into());
         ui.horizontal(|ui| {
-            ui.label(RichText::new(slot).size(11.0).strong().color(TEXT));
+            label_strong(ui, slot, 11.0, TEXT);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(cap).monospace().strong().size(11.5).color(VIOLET));
+                label_mono_strong(ui, cap, 11.5, VIOLET);
             });
         });
         let mut line = Vec::new();
-        if !m.kind.is_empty() {
-            line.push(m.kind.clone());
-        }
-        if let Some(spd) = m.configured_mhz.or(m.speed_mhz) {
-            line.push(format!("{spd} MT/s"));
-        }
-        if let Some(rank) = m.rank {
-            line.push(format!("{rank}R"));
-        }
-        if !m.manufacturer.is_empty() {
-            line.push(truncate(&m.manufacturer, 16));
-        }
-        ui.label(RichText::new(if line.is_empty() { "Installed".into() } else { line.join(" · ") }).size(10.0).color(TEXT_DIM));
+        push_if(&mut line, !m.kind.is_empty(), || m.kind.clone());
+        push_opt(&mut line, m.configured_mhz.or(m.speed_mhz), |spd| format!("{spd} MT/s"));
+        push_opt(&mut line, m.rank, |rank| format!("{rank}R"));
+        push_if(&mut line, !m.manufacturer.is_empty(), || truncate(&m.manufacturer, 16));
+        label_dim(ui, if line.is_empty() { "Installed".into() } else { line.join(" · ") }, 10.0, TEXT_DIM);
         if !m.part_number.is_empty() {
-            ui.label(RichText::new(format!("Model: {}", truncate(&m.part_number, 24))).monospace().size(9.5).color(CYAN));
+            label_mono(ui, format!("Model: {}", truncate(&m.part_number, 24)), 9.5, CYAN);
         }
         if let Some(mv) = m.configured_voltage_mv {
-            ui.label(RichText::new(format!("{:.3} V", mv as f64 / 1000.0)).monospace().size(9.5).color(MUTED));
+            label_mono(ui, format!("{:.3} V", mv as f64 / 1000.0), 9.5, MUTED);
         }
     });
 }
@@ -818,7 +833,7 @@ fn draw_empty_dimm_card(ui: &mut egui::Ui, index: usize) {
             ui.painter().rect_stroke(pcb, CornerRadius::same(4), Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
         }
         ui.add_space(6.0);
-        ui.label(RichText::new(format!("Slot {}", index + 1)).size(11.0).color(MUTED));
+        label_dim(ui, format!("Slot {}", index + 1), 11.0, MUTED);
         ui.label(RichText::new("Empty slot").size(10.0).italics().color(MUTED));
         ui.add_space(12.0);
     });
@@ -932,7 +947,7 @@ pub fn sensor_table(
     let mut outcome = SensorTableOutcome { clicked_key: None, toggled_pin: None };
     let temp_unit = get_temp_unit(ui.ctx());
     if !heading.is_empty() {
-        ui.label(RichText::new(heading).size(10.5).strong().color(TEXT_DIM));
+        label_strong(ui, heading, 10.5, TEXT_DIM);
         ui.add_space(3.0);
     }
     ui.push_id(id, |ui| {
@@ -1130,9 +1145,6 @@ pub fn sensor_table(
 
 fn draw_thermal_range_bar(painter: &egui::Painter, rect: Rect, current: Option<f32>, min: Option<f32>, max: Option<f32>, unit: &str) {
     painter.rect_filled(rect, CornerRadius::same(3), TRACK);
-    let is_temp = unit == "°C";
-    let is_pct = unit == "%";
-    let is_flag = unit == "flag";
     let (scale_lo, scale_hi) = match unit {
         "°C" => (20.0_f32, 105.0_f32),
         "%" => (0.0_f32, 100.0_f32),
@@ -1149,32 +1161,19 @@ fn draw_thermal_range_bar(painter: &egui::Painter, rect: Rect, current: Option<f
         let x0 = rect.left() + rect.width() * norm(lo);
         let x1 = (rect.left() + rect.width() * norm(hi)).max(x0 + 4.0);
         let span = Rect::from_min_max(Pos2::new(x0, rect.top()), Pos2::new(x1, rect.bottom()));
-        let c_lo = if is_temp {
-            temperature_color(lo)
-        } else if is_pct {
-            load_color(lo / 100.0)
-        } else if is_flag {
-            if lo >= 0.5 {
-                AMBER
-            } else {
-                GREEN
+        let edge = |v: f32, normal: Color32| match unit {
+            "°C" => temperature_color(v),
+            "%" => load_color(v / 100.0),
+            "flag" => {
+                if v >= 0.5 {
+                    AMBER
+                } else {
+                    GREEN
+                }
             }
-        } else {
-            ACCENT
+            _ => normal,
         };
-        let c_hi = if is_temp {
-            temperature_color(hi)
-        } else if is_pct {
-            load_color(hi / 100.0)
-        } else if is_flag {
-            if hi >= 0.5 {
-                AMBER
-            } else {
-                GREEN
-            }
-        } else {
-            CYAN
-        };
+        let (c_lo, c_hi) = (edge(lo, ACCENT), edge(hi, CYAN));
         let mut mesh = egui::Mesh::default();
         mesh.colored_vertex(span.left_top(), c_lo);
         mesh.colored_vertex(span.left_bottom(), c_lo);
@@ -1198,6 +1197,13 @@ pub fn spec_row(rows: &mut Vec<(String, String)>, label: impl Into<String>, valu
         rows.push((label.into(), value));
     }
 }
+
+macro_rules! spec_rows {
+    ($rows:expr, $($label:expr => $value:expr),* $(,)?) => {
+        $( spec_row(&mut $rows, $label, $value); )*
+    };
+}
+pub(crate) use spec_rows;
 
 /// `spec_row` for an optional value: the one-line form of the common
 /// `if let Some(v) = ... { spec_row(...) }` wrapper.
@@ -1702,12 +1708,12 @@ pub fn error_details(ui: &mut egui::Ui, errors: &[ErrorDetail], total: u64) {
         return;
     }
     ui.add_space(6.0);
-    ui.label(RichText::new(format!("MISMATCHES ({total} total)")).size(9.5).strong().color(RED));
+    label_strong(ui, format!("MISMATCHES ({total} total)"), 9.5, RED);
     ui.add_space(3.0);
     for error in errors {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(&error.location).monospace().size(10.0).color(TEXT_DIM));
-            ui.label(RichText::new(format!("exp {} / got {}", error.expected, error.actual)).monospace().size(10.0).color(MUTED));
+            label_mono(ui, &error.location, 10.0, TEXT_DIM);
+            label_mono(ui, format!("exp {} / got {}", error.expected, error.actual), 10.0, MUTED);
         });
     }
     if total > errors.len() as u64 {
@@ -1717,13 +1723,13 @@ pub fn error_details(ui: &mut egui::Ui, errors: &[ErrorDetail], total: u64) {
 
 pub fn comparison_row(ui: &mut egui::Ui, label: &str, a: &str, b: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(10.5).color(MUTED));
+        label_dim(ui, label, 10.5, MUTED);
         ui.add_space(4.0);
-        ui.label(RichText::new(a).monospace().size(11.0).strong().color(TEXT));
+        label_mono_strong(ui, a, 11.0, TEXT);
         ui.add_space(8.0);
-        ui.label(RichText::new("vs").size(9.5).color(MUTED));
+        label_dim(ui, "vs", 9.5, MUTED);
         ui.add_space(8.0);
-        ui.label(RichText::new(b).monospace().size(11.0).strong().color(TEXT));
+        label_mono_strong(ui, b, 11.0, TEXT);
     });
 }
 

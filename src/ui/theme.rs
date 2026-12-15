@@ -109,76 +109,60 @@ fn cached_font(
     .clone()
 }
 
-fn system_ui_font() -> Option<std::sync::Arc<egui::FontData>> {
-    static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
-    // Segoe UI reports a taller Windows OS/2 line box (~1.33em) than Inter (~1.21em).
-    cached_font(
-        &FONT,
-        16 * 1024 * 1024,
-        0.90,
-        &["segoeui.ttf", "SegUIVar.ttf", "arial.ttf", "tahoma.ttf"],
-        &["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Helvetica.ttc", "/Library/Fonts/Arial.ttf"],
-        &[
-            "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans.ttf",
-            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-        ],
-    )
+const UI_FONT_FILES: (&[&str], &[&str], &[&str]) = (
+    &["segoeui.ttf", "SegUIVar.ttf", "arial.ttf", "tahoma.ttf"],
+    &["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Helvetica.ttc", "/Library/Fonts/Arial.ttf"],
+    &[
+        "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+    ],
+);
+const DISPLAY_FONT_FILES: (&[&str], &[&str], &[&str]) = (
+    &["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf"],
+    &["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Helvetica.ttc"],
+    &[
+        "/usr/share/fonts/truetype/inter/Inter-SemiBold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/noto/NotoSans-SemiBold.ttf",
+    ],
+);
+const CJK_FONT_FILES: (&[&str], &[&str], &[&str]) = (
+    &["msjh.ttc", "msyh.ttc", "meiryo.ttc", "malgun.ttf"],
+    &["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"],
+    &[
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+    ],
+);
+const MONO_FONT_FILES: (&[&str], &[&str], &[&str]) = (
+    &["consola.ttf", "CascadiaMono.ttf", "lucon.ttf"],
+    &["/System/Library/Fonts/Menlo.ttc", "/System/Library/Fonts/SFNSMono.ttf", "/System/Library/Fonts/Monaco.ttf"],
+    &[
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+    ],
+);
+macro_rules! font_loader {
+    ($name:ident, $cell:ident, $max:expr, $scale:expr, $files:expr) => {
+        fn $name() -> Option<std::sync::Arc<egui::FontData>> {
+            static $cell: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
+            cached_font(&$cell, $max, $scale, $files.0, $files.1, $files.2)
+        }
+    };
 }
-
-fn system_display_font() -> Option<std::sync::Arc<egui::FontData>> {
-    static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
-    cached_font(
-        &FONT,
-        16 * 1024 * 1024,
-        0.90,
-        &["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf"],
-        &["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Helvetica.ttc"],
-        &[
-            "/usr/share/fonts/truetype/inter/Inter-SemiBold.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/noto/NotoSans-SemiBold.ttf",
-        ],
-    )
-}
-
-fn system_cjk_font() -> Option<std::sync::Arc<egui::FontData>> {
-    static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
-    cached_font(
-        &FONT,
-        40 * 1024 * 1024,
-        1.0,
-        &["msjh.ttc", "msyh.ttc", "meiryo.ttc", "malgun.ttf"],
-        &["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"],
-        &[
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
-        ],
-    )
-}
-
-fn system_mono_font() -> Option<std::sync::Arc<egui::FontData>> {
-    static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
-    cached_font(
-        &FONT,
-        16 * 1024 * 1024,
-        1.0,
-        &["consola.ttf", "CascadiaMono.ttf", "lucon.ttf"],
-        &["/System/Library/Fonts/Menlo.ttc", "/System/Library/Fonts/SFNSMono.ttf", "/System/Library/Fonts/Monaco.ttf"],
-        &[
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-            "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
-        ],
-    )
-}
+font_loader!(system_ui_font, SYSTEM_UI_FONT, 16 * 1024 * 1024, 0.90, UI_FONT_FILES);
+font_loader!(system_display_font, SYSTEM_DISPLAY_FONT, 16 * 1024 * 1024, 0.90, DISPLAY_FONT_FILES);
+font_loader!(system_cjk_font, SYSTEM_CJK_FONT, 40 * 1024 * 1024, 1.0, CJK_FONT_FILES);
+font_loader!(system_mono_font, SYSTEM_MONO_FONT, 16 * 1024 * 1024, 1.0, MONO_FONT_FILES);
 
 pub fn install_theme(ctx: &egui::Context) {
     // Load crisp native OS UI, display, monospace, and CJK fonts directly from

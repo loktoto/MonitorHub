@@ -669,29 +669,11 @@ fn spawn_inner(
                             let temp_shutdown_c = device.temperature_threshold(nvl::TEMP_THRESHOLD_SHUTDOWN);
 
                             let short_name = short_gpu_sensor_prefix(&name);
-                            push_gpu_opt(
-                                &mut extra_temps,
-                                format!("nvml:gpu{i}:core"),
-                                format!("{short_name} · Core"),
-                                if nvapi_match.and_then(|n| n.temp_core_c).is_some() { "NVAPI" } else { "NVML" },
-                                &name,
-                                temp_core_c,
-                                Unit::Celsius,
-                            );
-                            if let Some(hs) = temp_hotspot_c {
-                                extra_temps.push(
-                                    Sensor::new(
-                                        format!("nvapi:gpu{i}:hotspot"),
-                                        format!("{short_name} · Hot Spot"),
-                                        "NVAPI",
-                                        HardwareDomain::Gpu,
-                                        name.clone(),
-                                        Some(hs),
-                                        Unit::Celsius,
-                                    )
-                                    .with_hot_spot(true),
-                                );
-                            }
+                            let key = format!("nvml:gpu{i}:core");
+                            let label = format!("{short_name} · Core");
+                            let source = if nvapi_match.and_then(|n| n.temp_core_c).is_some() { "NVAPI" } else { "NVML" };
+                            push_gpu_opt(&mut extra_temps, key, label, source, &name, temp_core_c, Unit::Celsius);
+                            push_hotspot(&mut extra_temps, format!("nvapi:gpu{i}:hotspot"), format!("{short_name} · Hot Spot"), "NVAPI", &name, temp_hotspot_c);
 
                             let mem_info = device.memory_info();
                             let clk_gr = device.clock_info(nvl::CLOCK_GRAPHICS);
@@ -705,12 +687,7 @@ fn spawn_inner(
                             let power_default_limit_w = device.power_management_limit_default().map(|mw| mw as f32 / 1000.0);
                             let voltage_mv = nvapi_match.and_then(|n| n.voltage_mv);
 
-                            let vid = match (enc_util, dec_util) {
-                                (Some(e), Some(d)) => Some(e.max(d)),
-                                (Some(e), None) => Some(e),
-                                (None, Some(d)) => Some(d),
-                                (None, None) => None,
-                            };
+                            let vid = enc_util.max(dec_util);
                             for (key, label, source, value, unit) in [
                                 (format!("nvml:gpu{i}:power"), "Power", "NVML", power_draw_w, Unit::Watts),
                                 (format!("nvapi:gpu{i}:voltage"), "Core Voltage", "NVAPI", voltage_mv.map(|mv| mv / 1000.0), Unit::Volts),
@@ -743,15 +720,9 @@ fn spawn_inner(
                                 for (fi, f) in nv.fans.iter().enumerate() {
                                     let duty = f.duty_pct.or_else(|| device.fan_speed(fi as u32));
                                     gpu_fans.push(GpuFanTelemetry { index: fi as u32, rpm: f.rpm, duty_pct: duty });
-                                    push_gpu_opt(
-                                        &mut extra_fans,
-                                        format!("nvapi:gpu{i}:fan{fi}"),
-                                        format!("{short_name} · Fan {}", fi + 1),
-                                        "NVAPI",
-                                        &name,
-                                        f.rpm.map(|rpm| rpm as f32),
-                                        Unit::Rpm,
-                                    );
+                                    let key = format!("nvapi:gpu{i}:fan{fi}");
+                                    let label = format!("{short_name} · Fan {}", fi + 1);
+                                    push_gpu_opt(&mut extra_fans, key, label, "NVAPI", &name, f.rpm.map(|rpm| rpm as f32), Unit::Rpm);
                                 }
                             }
                             if gpu_fans.is_empty() {
@@ -764,10 +735,12 @@ fn spawn_inner(
                             }
 
                             for f in &gpu_fans {
+                                let key = format!("nvml:gpu{i}:fan_pwm_{}", f.index);
+                                let label = format!("{short_name} · Fan {} PWM", f.index + 1);
                                 push_gpu_opt(
                                     &mut extra_metrics,
-                                    format!("nvml:gpu{i}:fan_pwm_{}", f.index),
-                                    format!("{short_name} · Fan {} PWM", f.index + 1),
+                                    key,
+                                    label,
                                     "NVML",
                                     &name,
                                     f.duty_pct.map(|duty| (duty as f32).clamp(0.0, 100.0)),
@@ -799,15 +772,9 @@ fn spawn_inner(
                                     (3, "Utilization Limit", (mask & 0x01) != 0),
                                     (4, "Sync Boost Limit", (mask & 0x10) != 0),
                                 ] {
-                                    extra_metrics.push(Sensor::new(
-                                        format!("nvml:gpu{i}:limit_{idx}"),
-                                        format!("{short_name} · {label}"),
-                                        "NVML",
-                                        HardwareDomain::Gpu,
-                                        name.clone(),
-                                        Some(if active { 1.0 } else { 0.0 }),
-                                        Unit::Flag,
-                                    ));
+                                    let key = format!("nvml:gpu{i}:limit_{idx}");
+                                    let label = format!("{short_name} · {label}");
+                                    push_gpu_opt(&mut extra_metrics, key, label, "NVML", &name, Some(if active { 1.0 } else { 0.0 }), Unit::Flag);
                                 }
                             }
                             let vbios_version = device.vbios_version().unwrap_or_default();
@@ -994,13 +961,9 @@ fn spawn_inner(
                     if util_gpu_pct.is_none() {
                         util_gpu_pct = amd.util_gpu_pct;
                     }
-                    for (suffix, label, value, hot_spot) in [
-                        ("core", "Core", amd.temp_edge_c, false),
-                        ("hotspot", "Hot Spot", amd.temp_hotspot_c, true),
-                        ("mem_temp", "Memory Temp", amd.temp_memory_c, false),
-                    ] {
+                    let mut push_adl = |suffix: &str, label: &str, value: Option<f32>, hot_spot: bool| {
                         if let Some(v) = value {
-                            let mut sensor = Sensor::new(
+                            let sensor = Sensor::new(
                                 format!("adl:gpu{_index}:{suffix}"),
                                 format!("{short_name} · {label}"),
                                 "ADL",
@@ -1008,23 +971,24 @@ fn spawn_inner(
                                 adapter.name.clone(),
                                 Some(v),
                                 Unit::Celsius,
-                            );
-                            sensor.hot_spot = hot_spot;
+                            )
+                            .with_hot_spot(hot_spot);
                             extra_temps.push(sensor);
                         }
+                    };
+                    for (suffix, label, value, hot_spot) in [
+                        ("core", "Core", amd.temp_edge_c, false),
+                        ("hotspot", "Hot Spot", amd.temp_hotspot_c, true),
+                        ("mem_temp", "Memory Temp", amd.temp_memory_c, false),
+                    ] {
+                        push_adl(suffix, label, value, hot_spot);
                     }
                     if amd.fan_rpm.is_some() || amd.fan_duty_pct.is_some() {
                         amd_fans.push(GpuFanTelemetry { index: 0, rpm: amd.fan_rpm, duty_pct: amd.fan_duty_pct });
                     }
-                    push_gpu_opt(
-                        &mut extra_fans,
-                        format!("adl:gpu{_index}:fan0"),
-                        format!("{short_name} · Fan 1"),
-                        "ADL",
-                        &adapter.name,
-                        amd.fan_rpm.map(|rpm| rpm as f32),
-                        Unit::Rpm,
-                    );
+                    let key = format!("adl:gpu{_index}:fan0");
+                    let label = format!("{short_name} · Fan 1");
+                    push_gpu_opt(&mut extra_fans, key, label, "ADL", &adapter.name, amd.fan_rpm.map(|rpm| rpm as f32), Unit::Rpm);
                     for (key, label, value, unit) in [
                         (format!("adl:gpu{_index}:fan_pwm_0"), "Fan 1 PWM", amd.fan_duty_pct.map(|duty| duty as f32), Unit::Percent),
                         (format!("adl:gpu{_index}:power"), "Power", amd.power_w, Unit::Watts),
@@ -1043,12 +1007,7 @@ fn spawn_inner(
                         (Some(used), Some(total)) => Some(((used as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as f32),
                         _ => None,
                     };
-                    let vid = match (util_encoder_pct, util_decoder_pct) {
-                        (Some(e), Some(d)) => Some(e.max(d)),
-                        (Some(e), None) => Some(e),
-                        (None, Some(d)) => Some(d),
-                        (None, None) => None,
-                    };
+                    let vid = util_encoder_pct.max(util_decoder_pct);
                     for (key, label, value) in [
                         (format!("pdh:gpu{_index}:util_0_gpu"), "GPU Load", util_gpu_pct.map(|u| (u as f32).clamp(0.0, 100.0))),
                         (format!("pdh:gpu{_index}:util_1_vram"), "Memory Used", vram_pct),
@@ -1094,15 +1053,10 @@ fn spawn_inner(
                     let label_mount = if mount.is_empty() { d.mount_point().to_string_lossy().into_owned() } else { mount };
                     let used = total.saturating_sub(d.available_space());
                     let pct = ((used as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as f32;
-                    extra_metrics.push(Sensor::new(
-                        format!("storage:space:{di:02}:{label_mount}"),
-                        format!("Space ({label_mount})"),
-                        "OS",
-                        HardwareDomain::Storage,
-                        d.name().to_string_lossy().into_owned(),
-                        Some(pct),
-                        Unit::Percent,
-                    ));
+                    let key = format!("storage:space:{di:02}:{label_mount}");
+                    let label = format!("Space ({label_mount})");
+                    let device = d.name().to_string_lossy().into_owned();
+                    extra_metrics.push(Sensor::new(key, label, "OS", HardwareDomain::Storage, device, Some(pct), Unit::Percent));
                 }
             }
 
@@ -1110,26 +1064,14 @@ fn spawn_inner(
             for drive in &drive_health_cache {
                 let dname = if drive.model.is_empty() { format!("PhysicalDrive{}", drive.device_index) } else { drive.model.clone() };
                 if let Some(c) = drive.temperature_c {
-                    extra_temps.push(Sensor::new(
-                        format!("storage:disk{}:temp", drive.device_index),
-                        format!("{dname} · Temperature"),
-                        "Windows Storage",
-                        HardwareDomain::Storage,
-                        dname.clone(),
-                        Some(c),
-                        Unit::Celsius,
-                    ));
+                    let key = format!("storage:disk{}:temp", drive.device_index);
+                    let label = format!("{dname} · Temperature");
+                    extra_temps.push(Sensor::new(key, label, "Windows Storage", HardwareDomain::Storage, dname.clone(), Some(c), Unit::Celsius));
                 }
                 for (si, (sname, c)) in drive.extra_temps_c.iter().enumerate() {
-                    extra_temps.push(Sensor::new(
-                        format!("storage:disk{}:sensor{si}", drive.device_index),
-                        format!("{dname} · {sname}"),
-                        "Windows Storage",
-                        HardwareDomain::Storage,
-                        dname.clone(),
-                        Some(*c),
-                        Unit::Celsius,
-                    ));
+                    let key = format!("storage:disk{}:sensor{si}", drive.device_index);
+                    let label = format!("{dname} · {sname}");
+                    extra_temps.push(Sensor::new(key, label, "Windows Storage", HardwareDomain::Storage, dname.clone(), Some(*c), Unit::Celsius));
                 }
             }
 
@@ -1162,30 +1104,17 @@ fn spawn_inner(
 
             // Emit per-physical-core live clocks (MHz) and utilizations (%) into the CPU sensor tree.
             let (phys_mhz, phys_load) = group_physical_core_metrics(&core_mhz, &cores, physical_cores);
+            let mut push_cpu = |key: String, label: String, source: &'static str, value: f32, unit: Unit| {
+                extra_metrics.push(Sensor::new(key, label, source, HardwareDomain::Cpu, cpu_brand_str.clone(), Some(value), unit));
+            };
             for (ci, &mhz) in phys_mhz.iter().enumerate() {
                 if mhz > 0 {
-                    extra_metrics.push(Sensor::new(
-                        format!("cpu:clk:core{ci:03}"),
-                        format!("Core #{ci}"),
-                        clock_source,
-                        HardwareDomain::Cpu,
-                        cpu_brand_str.clone(),
-                        Some(mhz as f32),
-                        Unit::Mhz,
-                    ));
+                    push_cpu(format!("cpu:clk:core{ci:03}"), format!("Core #{ci}"), clock_source, mhz as f32, Unit::Mhz);
                 }
             }
             for (ci, &load) in phys_load.iter().enumerate() {
                 if load.is_finite() {
-                    extra_metrics.push(Sensor::new(
-                        format!("cpu:util:core{ci:03}"),
-                        format!("Core #{ci} Load"),
-                        "OS",
-                        HardwareDomain::Cpu,
-                        cpu_brand_str.clone(),
-                        Some(load.clamp(0.0, 100.0)),
-                        Unit::Percent,
-                    ));
+                    push_cpu(format!("cpu:util:core{ci:03}"), format!("Core #{ci} Load"), "OS", load.clamp(0.0, 100.0), Unit::Percent);
                 }
             }
 
@@ -1275,13 +1204,7 @@ fn spawn_inner(
             let external_thermals = {
                 let port = control.as_ref().map_or(0, |c| c.lhm_port.load(Ordering::Relaxed));
                 let (status, readings) = external_feed.sample(port);
-                for sensor in readings {
-                    match sensor.unit {
-                        Unit::Celsius => temperatures.push(track_temperature(&mut temp_stats, sensor)),
-                        Unit::Rpm => fans.push(track_fan(&mut fan_bounds, sensor)),
-                        _ => metrics.push(track_metric(&mut metric_bounds, sensor)),
-                    }
-                }
+                absorb_readings(readings, &mut temperatures, &mut fans, &mut metrics, &mut temp_stats, &mut fan_bounds, &mut metric_bounds);
                 status
             };
             #[cfg(not(target_os = "windows"))]
@@ -1291,13 +1214,7 @@ fn spawn_inner(
             let hwinfo_thermals = {
                 let enabled = control.as_ref().is_some_and(|c| c.hwinfo_gadget_enabled.load(Ordering::Relaxed));
                 let (status, readings) = crate::sensors::hwinfo::sample(enabled);
-                for sensor in readings {
-                    match sensor.unit {
-                        Unit::Celsius => temperatures.push(track_temperature(&mut temp_stats, sensor)),
-                        Unit::Rpm => fans.push(track_fan(&mut fan_bounds, sensor)),
-                        _ => metrics.push(track_metric(&mut metric_bounds, sensor)),
-                    }
-                }
+                absorb_readings(readings, &mut temperatures, &mut fans, &mut metrics, &mut temp_stats, &mut fan_bounds, &mut metric_bounds);
                 status
             };
             #[cfg(not(target_os = "windows"))]
@@ -1451,6 +1368,12 @@ fn push_gpu_opt(out: &mut Vec<Sensor>, key: String, label: String, source: &'sta
     }
 }
 
+fn push_hotspot(out: &mut Vec<Sensor>, key: String, label: String, source: &'static str, device: &str, value: Option<f32>) {
+    if let Some(v) = value {
+        out.push(Sensor::new(key, label, source, HardwareDomain::Gpu, device.to_owned(), Some(v), Unit::Celsius).with_hot_spot(true));
+    }
+}
+
 fn track_metric(bounds: &mut HashMap<String, (f32, f32)>, sensor: Sensor) -> MetricReading {
     let (min, max) = note(bounds, &sensor.key, sensor.value);
     MetricReading {
@@ -1463,6 +1386,24 @@ fn track_metric(bounds: &mut HashMap<String, (f32, f32)>, sensor: Sensor) -> Met
         min,
         max,
         unit: sensor.unit.suffix(),
+    }
+}
+
+fn absorb_readings(
+    readings: Vec<Sensor>,
+    temperatures: &mut Vec<Temperature>,
+    fans: &mut Vec<Fan>,
+    metrics: &mut Vec<MetricReading>,
+    temp_stats: &mut HashMap<String, TemperatureStats>,
+    fan_bounds: &mut HashMap<String, (f32, f32)>,
+    metric_bounds: &mut HashMap<String, (f32, f32)>,
+) {
+    for sensor in readings {
+        match sensor.unit {
+            Unit::Celsius => temperatures.push(track_temperature(temp_stats, sensor)),
+            Unit::Rpm => fans.push(track_fan(fan_bounds, sensor)),
+            _ => metrics.push(track_metric(metric_bounds, sensor)),
+        }
     }
 }
 

@@ -151,6 +151,12 @@ struct HostState<A: DesktopApp, F: FnOnce(&egui::Context) -> A> {
 }
 
 impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> HostState<A, F> {
+    fn request_redraw(&self) {
+        if let Some(surface) = self.surface.as_ref() {
+            surface.window.request_redraw();
+        }
+    }
+
     fn render_frame(&mut self, event_loop: &ActiveEventLoop) {
         let (Some(surface), Some(gl), Some(ctx), Some(ew), Some(painter), Some(app)) =
             (self.surface.as_ref(), self.gl.as_ref(), self.egui_ctx.as_ref(), self.egui_winit.as_mut(), self.painter.as_mut(), self.app.as_mut())
@@ -230,9 +236,7 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> HostState<A, F> {
 
     fn schedule_control_flow(&self, event_loop: &ActiveEventLoop) {
         if self.repaint_delay.is_zero() {
-            if let Some(surface) = self.surface.as_ref() {
-                surface.window.request_redraw();
-            }
+            self.request_redraw();
             event_loop.set_control_flow(ControlFlow::Poll);
         } else if let Some(at) = Instant::now().checked_add(self.repaint_delay) {
             event_loop.set_control_flow(ControlFlow::WaitUntil(at));
@@ -294,9 +298,7 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> ApplicationHandler<UserEvent
         match &event {
             WindowEvent::CloseRequested => {
                 self.pending_close = true;
-                if let Some(surface) = self.surface.as_ref() {
-                    surface.window.request_redraw();
-                }
+                self.request_redraw();
                 return;
             }
             WindowEvent::Destroyed => {
@@ -321,9 +323,7 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> ApplicationHandler<UserEvent
                         if paste_mod {
                             if let Some(text) = clipboard::get_text() {
                                 self.pending_paste = Some(text);
-                                if let Some(surface) = self.surface.as_ref() {
-                                    surface.window.request_redraw();
-                                }
+                                self.request_redraw();
                                 return;
                             }
                         }
@@ -346,9 +346,7 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> ApplicationHandler<UserEvent
             UserEvent::Repaint(delay) => {
                 self.repaint_delay = self.repaint_delay.min(delay);
                 if delay.is_zero() {
-                    if let Some(surface) = self.surface.as_ref() {
-                        surface.window.request_redraw();
-                    }
+                    self.request_redraw();
                 }
                 self.schedule_control_flow(event_loop);
             }
@@ -357,18 +355,14 @@ impl<A: DesktopApp, F: FnOnce(&egui::Context) -> A> ApplicationHandler<UserEvent
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if self.repaint_delay.is_zero() {
-            if let Some(surface) = self.surface.as_ref() {
-                surface.window.request_redraw();
-            }
+            self.request_redraw();
         }
         self.schedule_control_flow(event_loop);
     }
 
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
         if let StartCause::ResumeTimeReached { .. } = cause {
-            if let Some(surface) = self.surface.as_ref() {
-                surface.window.request_redraw();
-            }
+            self.request_redraw();
         }
     }
 

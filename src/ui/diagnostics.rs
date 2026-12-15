@@ -48,9 +48,7 @@ impl App {
             } else {
                 processes.sort_by(|a, b| b.cpu_usage.total_cmp(&a.cpu_usage).then_with(|| a.pid.cmp(&b.pid)));
             }
-            ui.label(
-                RichText::new(format!("{} matching process(es) · CPU % is relative to one logical core", processes.len())).monospace().size(10.0).color(MUTED),
-            );
+            label_mono(ui, format!("{} matching process(es) · CPU % is relative to one logical core", processes.len()), 10.0, MUTED);
             ui.add_space(6.0);
             if processes.is_empty() {
                 empty_note(ui, if s.ready { "No matching processes reported." } else { "Collecting process list…" });
@@ -69,14 +67,15 @@ impl App {
                 Some(self.locale.text("Frame-time CSV", "幀時間 CSV", "帧时间 CSV")),
             );
             ui.add_space(6.0);
-            ui.label(
-                RichText::new(self.locale.text(
+            label_dim(
+                ui,
+                self.locale.text(
                     "Choose a saved capture with one process and one swap chain.",
                     "選擇包含單一處理程序與單一交換鏈的擷取記錄檔。",
                     "选择包含单个进程与单个交换链的捕获记录文件。",
-                ))
-                .size(11.0)
-                .color(MUTED),
+                ),
+                11.0,
+                MUTED,
             );
             ui.add_space(8.0);
             text_field(ui, &mut self.frame_path, self.locale.text("Path to frame-time CSV", "幀時間 CSV 檔案路徑", "帧时间 CSV 文件路径"), f32::INFINITY);
@@ -103,8 +102,8 @@ impl App {
             }
             if let Some(r) = &self.frame_summary {
                 ui.add_space(12.0);
-                ui.label(RichText::new(format!("{} · PID {} · swap chain {}", r.application, r.process_id, r.swap_chain)).size(12.5).strong().color(TEXT));
-                ui.label(RichText::new(format!("{} valid intervals · {} skipped · {}", r.valid, r.skipped, r.column)).monospace().size(10.0).color(MUTED));
+                label_strong(ui, format!("{} · PID {} · swap chain {}", r.application, r.process_id, r.swap_chain), 12.5, TEXT);
+                label_mono(ui, format!("{} valid intervals · {} skipped · {}", r.valid, r.skipped, r.column), 10.0, MUTED);
                 ui.add_space(8.0);
                 let mut rows = vec![
                     ("Average displayed FPS".into(), format!("{:.1} FPS", r.average_fps)),
@@ -163,20 +162,21 @@ impl App {
             glass_card(ui, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(14.0);
-                    ui.label(
-                        RichText::new(self.locale.text("No stress checks recorded this session", "本次工作階段尚未執行壓力測試", "本次会话尚未执行压力测试"))
-                            .size(13.0)
-                            .strong()
-                            .color(TEXT_DIM),
+                    label_strong(
+                        ui,
+                        self.locale.text("No stress checks recorded this session", "本次工作階段尚未執行壓力測試", "本次会话尚未执行压力测试"),
+                        13.0,
+                        TEXT_DIM,
                     );
-                    ui.label(
-                        RichText::new(self.locale.text(
+                    label_dim(
+                        ui,
+                        self.locale.text(
                             "Run any check in Stress Lab to export or compare results here.",
                             "在壓力測試中執行任意項目後，即可在此匯出或比較結果。",
                             "在压力测试中运行任意项目后，即可在此导出或对比结果。",
-                        ))
-                        .size(11.0)
-                        .color(MUTED),
+                        ),
+                        11.0,
+                        MUTED,
                     );
                     if ghost_button(ui, self.locale.text("Open Stress Lab", "開啟壓力測試", "打开压力测试")).clicked() {
                         self.page = Page::Tests;
@@ -285,11 +285,11 @@ impl App {
                 ui.label(RichText::new(kind_label(r.kind)).family(display_font()).size(14.0).strong().color(TEXT));
                 show_opt(ui, r.verified_units, |ui, units| mono_badge(ui, &format!("{units} {}", r.verified_unit), ACCENT));
                 show_opt(ui, peak, |ui, p| mono_badge(ui, &format!("Peak {p:.0} °C"), temperature_color(p)));
-                ui.label(RichText::new(format!("{:.1}s · {}", r.elapsed, timestamp_text(r.timestamp))).monospace().size(10.5).color(MUTED));
+                label_mono(ui, format!("{:.1}s · {}", r.elapsed, timestamp_text(r.timestamp)), 10.5, MUTED);
             });
             ui.add_space(5.0);
-            ui.label(RichText::new(&r.detail).size(11.5).color(TEXT_DIM));
-            ui.label(RichText::new(config_summary(&r.config)).monospace().size(10.0).color(MUTED));
+            label_dim(ui, &r.detail, 11.5, TEXT_DIM);
+            label_mono(ui, config_summary(&r.config), 10.0, MUTED);
             error_details(ui, &r.errors, r.error_count);
             ui.add_space(6.0);
             ui.push_id(format!("cert-{idx}"), |ui| {
@@ -451,7 +451,7 @@ fn frame_timeline(ui: &mut egui::Ui, capture: &frames::FrameSummary) {
     } else {
         "Each point is a valid displayed frame. Dashes mark P99.".into()
     };
-    ui.label(RichText::new(caption).size(10.0).color(MUTED));
+    label_dim(ui, caption, 10.0, MUTED);
 }
 
 #[cfg(test)]

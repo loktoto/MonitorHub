@@ -197,7 +197,7 @@ impl App {
         compact_glass_card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let name = specs.map(|sp| sp.cpu.name.as_str()).filter(|s| !s.is_empty()).unwrap_or(&snapshot.cpu_name);
-                ui.label(RichText::new(name).size(14.5).strong().color(TEXT));
+                label_strong(ui, name, 14.5, TEXT);
                 if let Some(sp) = specs {
                     badge_if(ui, !sp.cpu.architecture.is_empty(), &sp.cpu.architecture, CYAN);
                     badge_if(ui, !sp.cpu.codename.is_empty(), &sp.cpu.codename, ACCENT);
@@ -275,12 +275,9 @@ impl App {
                     Some(sp) => {
                         let cpu = &sp.cpu;
                         let mut rows = Vec::new();
-                        spec_row(&mut rows, "Vendor", vendor_text(&cpu.vendor));
-                        spec_row(&mut rows, "Codename", cpu.codename.as_str());
-                        spec_row(&mut rows, "Lithography", cpu.lithography.as_str());
-                        spec_row(&mut rows, "Socket", cpu.socket.as_str());
-                        spec_row(&mut rows, "Family / Model", cpu.description.as_str());
-                        spec_row(&mut rows, "Stepping", cpu.stepping.as_str());
+                        spec_rows!(rows, "Vendor" => vendor_text(&cpu.vendor), "Codename" => cpu.codename.as_str());
+                        spec_rows!(rows, "Lithography" => cpu.lithography.as_str(), "Socket" => cpu.socket.as_str());
+                        spec_rows!(rows, "Family / Model" => cpu.description.as_str(), "Stepping" => cpu.stepping.as_str());
                         match (cpu.physical_cores, cpu.logical_cores) {
                             (Some(p), Some(l)) => spec_row(&mut rows, "Cores / Threads", format!("{p}P · {l}T")),
                             (None, Some(l)) => spec_row(&mut rows, "Threads", l.to_string()),
@@ -313,7 +310,7 @@ impl App {
                         if !caches.is_empty() {
                             ui.add_space(10.0);
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new("CACHE HIERARCHY").size(9.5).strong().color(MUTED));
+                                label_strong(ui, "CACHE HIERARCHY", 9.5, MUTED);
                                 show_opt(ui, cpu.cache_line_bytes, |ui, line| mono_badge(ui, &format!("{line} B line"), MUTED));
                             });
                             ui.add_space(4.0);
@@ -322,10 +319,10 @@ impl App {
                                     let f = inset_frame(7, egui::Margin::same(8));
                                     f.show(&mut cols[i], |ui| {
                                         ui.set_width(ui.available_width());
-                                        ui.label(RichText::new(*label).size(9.5).strong().color(MUTED));
-                                        ui.label(RichText::new(bytes(*sz)).monospace().size(13.0).strong().color(TEXT));
+                                        label_strong(ui, *label, 9.5, MUTED);
+                                        label_mono_strong(ui, bytes(*sz), 13.0, TEXT);
                                         if let Some(w) = ways {
-                                            ui.label(RichText::new(format!("{w}-way")).monospace().size(9.0).color(MUTED));
+                                            label_mono(ui, format!("{w}-way"), 9.0, MUTED);
                                         }
                                     });
                                 }
@@ -333,7 +330,7 @@ impl App {
                         }
                         if !cpu.instructions.is_empty() {
                             ui.add_space(10.0);
-                            ui.label(RichText::new("INSTRUCTION SETS").size(9.5).strong().color(MUTED));
+                            label_strong(ui, "INSTRUCTION SETS", 9.5, MUTED);
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
                                 for flag in cpu.instructions.split([',', ' ']).filter(|s| !s.is_empty()) {
@@ -406,7 +403,7 @@ impl App {
                 glass_card(ui, |ui| {
                     // Header row
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&gpu.name).size(14.5).strong().color(TEXT));
+                        label_strong(ui, &gpu.name, 14.5, TEXT);
                         if gpu.software {
                             chip(ui, "SOFTWARE", AMBER);
                         } else {
@@ -483,17 +480,11 @@ impl App {
                         let used = gpu.vram_used_bytes.unwrap_or(0);
                         let frac = (used as f32 / total as f32).clamp(0.0, 1.0);
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("VRAM").size(9.5).strong().color(MUTED));
+                            label_strong(ui, "VRAM", 9.5, MUTED);
                             if let Some(u) = gpu.vram_used_bytes {
-                                ui.label(
-                                    RichText::new(format!("{:.2} / {:.2} GiB ({:.0}%)", gib(u), gib(total), frac * 100.0))
-                                        .monospace()
-                                        .size(12.0)
-                                        .strong()
-                                        .color(TEXT),
-                                );
+                                label_mono_strong(ui, format!("{:.2} / {:.2} GiB ({:.0}%)", gib(u), gib(total), frac * 100.0), 12.0, TEXT);
                             } else {
-                                ui.label(RichText::new(format!("{:.2} GiB Dedicated", gib(total))).monospace().size(12.0).strong().color(TEXT));
+                                label_mono_strong(ui, format!("{:.2} GiB Dedicated", gib(total)), 12.0, TEXT);
                             }
                             badge_if(ui, !gpu.vram_type.is_empty(), &gpu.vram_type, CYAN);
                             show_opt(ui, gpu.vram_bus_width, |ui, bw| mono_badge(ui, &format!("{bw}-bit"), VIOLET));
@@ -644,14 +635,14 @@ impl App {
                         f.show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(&gpu.name).size(12.5).strong().color(TEXT));
+                                label_strong(ui, &gpu.name, 12.5, TEXT);
                                 if gpu.detail.contains("software") {
                                     chip(ui, "SOFTWARE", AMBER);
                                 } else {
                                     chip(ui, "HARDWARE", GREEN);
                                 }
                             });
-                            ui.label(RichText::new(&gpu.detail).monospace().size(10.5).color(MUTED));
+                            label_mono(ui, &gpu.detail, 10.5, MUTED);
                         });
                         ui.add_space(6.0);
                     }
@@ -661,18 +652,12 @@ impl App {
                         ui.add_space(8.0);
                         section_title(ui, &format!("Adapter {} · {}", index + 1, gpu.name), Some("OS driver & BIOS"));
                         let mut rows = Vec::new();
-                        spec_row(&mut rows, "Vendor", gpu.vendor.as_str());
-                        spec_row(&mut rows, "Chipset", gpu.chipset.as_str());
-                        spec_row(&mut rows, "PCI vendor:device", gpu.device_id.as_str());
-                        spec_row(&mut rows, "Bus location", gpu.bus.as_str());
-                        spec_row_opt(&mut rows, "Dedicated memory", gpu.vram_bytes.map(decimal_bytes));
-                        spec_row(&mut rows, "Driver", gpu.driver.as_str());
-                        spec_row(&mut rows, "Driver date", gpu.driver_date.as_str());
-                        spec_row(&mut rows, "Video BIOS", gpu.bios.as_str());
-                        spec_row(&mut rows, "BIOS date", gpu.bios_date.as_str());
-                        spec_row(&mut rows, "Display mode", gpu.current_mode.as_str());
-                        spec_row(&mut rows, "Refresh rate", gpu.refresh.as_str());
-                        spec_row(&mut rows, "Status", gpu.status.as_str());
+                        spec_rows!(rows, "Vendor" => gpu.vendor.as_str(), "Chipset" => gpu.chipset.as_str());
+                        spec_rows!(rows, "PCI vendor:device" => gpu.device_id.as_str(), "Bus location" => gpu.bus.as_str());
+                        spec_rows!(rows, "Dedicated memory" => (gpu.vram_bytes.map(decimal_bytes)).unwrap_or_default(), "Driver" => gpu.driver.as_str());
+                        spec_rows!(rows, "Driver date" => gpu.driver_date.as_str(), "Video BIOS" => gpu.bios.as_str());
+                        spec_rows!(rows, "BIOS date" => gpu.bios_date.as_str(), "Display mode" => gpu.current_mode.as_str());
+                        spec_rows!(rows, "Refresh rate" => gpu.refresh.as_str(), "Status" => gpu.status.as_str());
                         spec_grid(ui, &format!("gpu-spec-{index}"), &rows);
                     }
                 }
@@ -768,15 +753,14 @@ impl App {
             } else {
                 let frac = snapshot.memory_used as f32 / snapshot.memory_total as f32;
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("{:.1} / {:.1} GiB used ({:.0}%)", gib(snapshot.memory_used), gib(snapshot.memory_total), frac * 100.0))
-                            .monospace()
-                            .size(14.0)
-                            .strong()
-                            .color(TEXT),
+                    label_mono_strong(
+                        ui,
+                        format!("{:.1} / {:.1} GiB used ({:.0}%)", gib(snapshot.memory_used), gib(snapshot.memory_total), frac * 100.0),
+                        14.0,
+                        TEXT,
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(format!("{:.1} GiB available", gib(snapshot.memory_available))).monospace().size(11.5).color(MUTED));
+                        label_mono(ui, format!("{:.1} GiB available", gib(snapshot.memory_available)), 11.5, MUTED);
                     });
                 });
                 ui.add_space(4.0);
@@ -786,16 +770,11 @@ impl App {
                     let sfrac = (snapshot.swap_used as f32 / snapshot.swap_total as f32).clamp(0.0, 1.0);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "Swap / Pagefile: {:.1} / {:.1} GiB ({:.0}%)",
-                                gib(snapshot.swap_used),
-                                gib(snapshot.swap_total),
-                                sfrac * 100.0
-                            ))
-                            .monospace()
-                            .size(11.0)
-                            .color(TEXT_DIM),
+                        label_mono(
+                            ui,
+                            format!("Swap / Pagefile: {:.1} / {:.1} GiB ({:.0}%)", gib(snapshot.swap_used), gib(snapshot.swap_total), sfrac * 100.0),
+                            11.0,
+                            TEXT_DIM,
                         );
                     });
                     bar(ui, "mem-swap", sfrac, CYAN, 4.5);
@@ -832,10 +811,8 @@ impl App {
                                     section_title(ui, &heading, (!size.is_empty()).then_some(size.as_str()));
                                     let mut rows = Vec::new();
                                     spec_row(&mut rows, "Brand / Manufacturer", module.manufacturer.as_str());
-                                    spec_row(&mut rows, "Model / Part number", module.part_number.as_str());
-                                    spec_row(&mut rows, "Memory type", module.kind.as_str());
-                                    spec_row(&mut rows, "Form factor", module.form_factor.as_str());
-                                    spec_row(&mut rows, "Channel / Bank", module.bank.as_str());
+                                    spec_rows!(rows, "Model / Part number" => module.part_number.as_str(), "Memory type" => module.kind.as_str());
+                                    spec_rows!(rows, "Form factor" => module.form_factor.as_str(), "Channel / Bank" => module.bank.as_str());
                                     spec_row(&mut rows, "Slot locator", module.slot.as_str());
                                     if let Some(rank) = module.rank {
                                         let label = match rank {
@@ -930,7 +907,7 @@ impl App {
                 });
             });
             if !self.disk_bench_direct {
-                ui.label(RichText::new("Buffered I/O. Cached reads can exceed device speed.").size(10.5).color(MUTED));
+                label_dim(ui, "Buffered I/O. Cached reads can exceed device speed.", 10.5, MUTED);
             }
             let target = if self.disk_bench_mount.is_empty() { temp_volume } else { mounts.iter().find(|d| d.mount == self.disk_bench_mount) };
             let has_space = target.is_some_and(|d| d.available >= (self.disk_bench_mib as u64 + 64) * 1024 * 1024);
@@ -996,7 +973,7 @@ impl App {
                         // Header row: Brand + Model + Protocol + Media + Capacity + Mapped Volumes + Temp + Health
                         ui.horizontal_wrapped(|ui| {
                             chip_if(ui, !drive.brand.is_empty(), &drive.brand.to_uppercase(), CYAN);
-                            ui.label(RichText::new(&drive.model).size(13.0).strong().color(TEXT));
+                            label_strong(ui, &drive.model, 13.0, TEXT);
                             badge_if(ui, !drive.protocol.is_empty(), &drive.protocol, ACCENT);
                             badge_if(ui, !drive.media_type.is_empty(), &drive.media_type, VIOLET);
                             show_opt(ui, drive.capacity_bytes, |ui, cap| mono_badge(ui, &format!("{} ({:.0} GiB)", decimal_bytes(cap), gib(cap)), TEXT_DIM));
@@ -1046,8 +1023,7 @@ impl App {
                             "TRIM",
                             drive.trim.or_else(|| live.and_then(|h| h.trim_enabled)).map(|trim| if trim { "Enabled" } else { "Disabled" }),
                         );
-                        spec_row(&mut spec_rows, "Firmware", drive.firmware.as_str());
-                        spec_row(&mut spec_rows, "Serial number", drive.serial.as_str());
+                        spec_rows!(spec_rows, "Firmware" => drive.firmware.as_str(), "Serial number" => drive.serial.as_str());
                         spec_row(&mut spec_rows, "Location", drive.location.as_str());
 
                         // Live SMART / NVMe Health rows
@@ -1143,20 +1119,20 @@ impl App {
                 let frac = if d.total > 0 { used as f32 / d.total as f32 } else { 0.0 };
                 let health = specs.and_then(|s| s.volume_health(&d.mount));
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(&d.mount).monospace().strong().size(12.0).color(TEXT));
+                    label_mono_strong(ui, &d.mount, 12.0, TEXT);
                     mono_badge(ui, &d.kind.to_uppercase(), MUTED);
                     if let Some(h) = health {
                         badge_if(ui, !h.drive_brand.is_empty(), &h.drive_brand, CYAN);
                         if !h.drive_model.is_empty() {
-                            ui.label(RichText::new(&h.drive_model).size(10.5).color(TEXT_DIM));
+                            label_dim(ui, &h.drive_model, 10.5, TEXT_DIM);
                         }
                         chip_if(ui, !h.smart.is_empty(), &h.smart.to_uppercase(), smart_color(&h.smart));
                     }
-                    ui.label(
-                        RichText::new(format!("{:.1} / {:.1} GiB free · R {} · W {}", gib(d.available), gib(d.total), bytes(d.read), bytes(d.written)))
-                            .monospace()
-                            .size(10.5)
-                            .color(TEXT_DIM),
+                    label_mono(
+                        ui,
+                        format!("{:.1} / {:.1} GiB free · R {} · W {}", gib(d.available), gib(d.total), bytes(d.read), bytes(d.written)),
+                        10.5,
+                        TEXT_DIM,
                     );
                 });
                 bar(ui, &format!("sto-{}", d.mount), frac, if frac > 0.9 { AMBER } else { ACCENT }, 5.0);
@@ -1191,16 +1167,11 @@ impl App {
             match specs {
                 Some(specs) => {
                     let mut board_rows = Vec::new();
-                    spec_row(&mut board_rows, "System", specs.model_name.as_str());
-                    spec_row(&mut board_rows, "Model ID", specs.model_id.as_str());
-                    spec_row(&mut board_rows, "Chassis", specs.chassis.as_str());
-                    spec_row(&mut board_rows, "Board vendor", specs.board_vendor.as_str());
-                    spec_row(&mut board_rows, "Board model", specs.board_model.as_str());
-                    spec_row(&mut board_rows, "Chipset", specs.board_chipset.as_str());
-                    spec_row(&mut board_rows, "Board revision", specs.board_version.as_str());
-                    spec_row(&mut board_rows, "Board ID", specs.board_id.as_deref().unwrap_or(""));
-                    spec_row(&mut board_rows, "BIOS / UEFI", specs.firmware.as_str());
-                    spec_row(&mut board_rows, "TPM", specs.tpm_version.as_str());
+                    spec_rows!(board_rows, "System" => specs.model_name.as_str(), "Model ID" => specs.model_id.as_str());
+                    spec_rows!(board_rows, "Chassis" => specs.chassis.as_str(), "Board vendor" => specs.board_vendor.as_str());
+                    spec_rows!(board_rows, "Board model" => specs.board_model.as_str(), "Chipset" => specs.board_chipset.as_str());
+                    spec_rows!(board_rows, "Board revision" => specs.board_version.as_str(), "Board ID" => specs.board_id.as_deref().unwrap_or(""));
+                    spec_rows!(board_rows, "BIOS / UEFI" => specs.firmware.as_str(), "TPM" => specs.tpm_version.as_str());
                     spec_row_opt(&mut board_rows, "Battery", specs.battery.as_deref());
                     spec_grid(ui, "mb-board", &board_rows);
 
@@ -1211,8 +1182,7 @@ impl App {
                     } else {
                         for (idx, m) in specs.monitors.iter().enumerate() {
                             let mut rows = Vec::new();
-                            spec_row(&mut rows, "Brand / Manufacturer", m.manufacturer.as_str());
-                            spec_row(&mut rows, "Model", m.model.as_str());
+                            spec_rows!(rows, "Brand / Manufacturer" => m.manufacturer.as_str(), "Model" => m.model.as_str());
                             if let Some(diag) = m.diagonal_inches {
                                 let dims = match (m.width_cm, m.height_cm) {
                                     (Some(w), Some(h)) => format!("{diag:.1}\" ({w} × {h} cm)"),
@@ -1239,7 +1209,7 @@ impl App {
                         empty_note(ui, "No audio devices reported.");
                     } else {
                         for audio in &specs.audio_devices {
-                            ui.label(RichText::new(format!("· {audio}")).size(11.5).color(TEXT_DIM));
+                            label_dim(ui, format!("· {audio}"), 11.5, TEXT_DIM);
                         }
                     }
                 }
@@ -1308,12 +1278,7 @@ impl App {
                         })
                         .collect();
                     ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(format!("{} of {} drivers · {} classes", filtered.len(), sp.drivers.len(), classes.len()))
-                            .monospace()
-                            .size(10.5)
-                            .color(MUTED),
-                    );
+                    label_mono(ui, format!("{} of {} drivers · {} classes", filtered.len(), sp.drivers.len(), classes.len()), 10.5, MUTED);
                     ui.add_space(6.0);
                     if filtered.is_empty() {
                         empty_note(ui, "No driver matches the current filter.");
@@ -1342,7 +1307,7 @@ impl App {
                     }
                     for a in &sp.network_adapters {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(&a.name).strong().size(11.5).color(TEXT));
+                            label_strong(ui, &a.name, 11.5, TEXT);
                             if a.status.eq_ignore_ascii_case("up") {
                                 chip(ui, "UP", GREEN);
                             } else if !a.status.is_empty() {
@@ -1351,7 +1316,7 @@ impl App {
                             badge_if(ui, !a.speed.is_empty(), &a.speed, CYAN);
                             badge_if(ui, !a.mac.is_empty(), &a.mac, MUTED);
                             if !a.description.is_empty() {
-                                ui.label(RichText::new(&a.description).size(10.5).color(TEXT_DIM));
+                                label_dim(ui, &a.description, 10.5, TEXT_DIM);
                             }
                         });
                     }
@@ -1376,8 +1341,8 @@ impl App {
                     _ => "—".into(),
                 };
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(&n.name).strong().size(11.5).color(TEXT));
-                    ui.label(RichText::new(format!("↓ {}   ↑ {}", rate(n.received), rate(n.transmitted))).monospace().size(11.0).color(TEXT_DIM));
+                    label_strong(ui, &n.name, 11.5, TEXT);
+                    label_mono(ui, format!("↓ {}   ↑ {}", rate(n.received), rate(n.transmitted)), 11.0, TEXT_DIM);
                 });
             }
         });
@@ -1460,14 +1425,13 @@ impl App {
                         None => "Unavailable".into(),
                     },
                 ));
-                spec_row(&mut rows, "Transport", info.transport.as_str());
-                spec_row(&mut rows, "Chipset", info.chipset.as_str());
+                spec_rows!(rows, "Transport" => info.transport.as_str(), "Chipset" => info.chipset.as_str());
                 spec_grid(ui, "bt-grid", &rows);
                 if let Some(devices) = &info.connected_devices {
                     if !devices.is_empty() {
                         ui.add_space(6.0);
                         for dev in devices {
-                            ui.label(RichText::new(format!("· {dev}")).size(11.5).color(TEXT_DIM));
+                            label_dim(ui, format!("· {dev}"), 11.5, TEXT_DIM);
                         }
                     }
                 }
@@ -1520,14 +1484,10 @@ impl App {
 
         let narrow = self.compact_mode || ui.available_width() < 740.0;
         let mut sys_rows = Vec::new();
-        spec_row(&mut sys_rows, "System", specs.model_name.as_str());
-        spec_row(&mut sys_rows, "Model ID", specs.model_id.as_str());
+        spec_rows!(sys_rows, "System" => specs.model_name.as_str(), "Model ID" => specs.model_id.as_str());
         let board = [specs.board_vendor.as_str(), specs.board_model.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
-        spec_row(&mut sys_rows, "Mainboard", board);
-        spec_row(&mut sys_rows, "Chipset", specs.board_chipset.as_str());
-        spec_row(&mut sys_rows, "OS", format!("{} {}", specs.os_name, specs.os_version));
-        spec_row(&mut sys_rows, "Kernel", specs.kernel.as_str());
-        spec_row(&mut sys_rows, "BIOS / UEFI", specs.firmware.as_str());
+        spec_rows!(sys_rows, "Mainboard" => board, "Chipset" => specs.board_chipset.as_str(), "OS" => format!("{} {}", specs.os_name, specs.os_version));
+        spec_rows!(sys_rows, "Kernel" => specs.kernel.as_str(), "BIOS / UEFI" => specs.firmware.as_str());
         spec_row(&mut sys_rows, "Uptime", uptime_text(sysinfo::System::uptime()));
         if let Some(total) = specs.memory.total_bytes {
             let mem =
@@ -1537,15 +1497,13 @@ impl App {
         spec_row_opt(&mut sys_rows, "Battery", specs.battery.as_deref());
 
         let mut cpu_rows = Vec::new();
-        spec_row(&mut cpu_rows, "Processor", specs.cpu.name.as_str());
-        spec_row(&mut cpu_rows, "Vendor", vendor_text(&specs.cpu.vendor));
+        spec_rows!(cpu_rows, "Processor" => specs.cpu.name.as_str(), "Vendor" => vendor_text(&specs.cpu.vendor));
         if !specs.cpu.codename.is_empty() {
             let arch =
                 if specs.cpu.lithography.is_empty() { specs.cpu.codename.clone() } else { format!("{} · {}", specs.cpu.codename, specs.cpu.lithography) };
             spec_row(&mut cpu_rows, "Microarchitecture", arch);
         }
-        spec_row(&mut cpu_rows, "Architecture", specs.cpu.architecture.as_str());
-        spec_row(&mut cpu_rows, "Socket", specs.cpu.socket.as_str());
+        spec_rows!(cpu_rows, "Architecture" => specs.cpu.architecture.as_str(), "Socket" => specs.cpu.socket.as_str());
         match (specs.cpu.physical_cores, specs.cpu.logical_cores) {
             (Some(p), Some(l)) => spec_row(&mut cpu_rows, "Cores", format!("{p} physical · {l} logical")),
             (None, Some(l)) => spec_row(&mut cpu_rows, "Threads", l.to_string()),
@@ -1682,13 +1640,13 @@ impl App {
             glass_card(ui, |ui| {
                 egui::CollapsingHeader::new(format!("Platform Limits ({} notes)", specs.unavailable.len())).show(ui, |ui| {
                     for note in &specs.unavailable {
-                        ui.label(RichText::new(format!("• {note}")).size(10.5).color(MUTED));
+                        label_dim(ui, format!("• {note}"), 10.5, MUTED);
                     }
                 });
             });
         }
         ui.add_space(6.0);
-        ui.label(RichText::new(format!("Sources: {}", specs.sources)).size(10.0).color(MUTED));
+        label_dim(ui, format!("Sources: {}", specs.sources), 10.0, MUTED);
     }
 
     pub fn smart_report_ui(&mut self, ui: &mut egui::Ui) {
@@ -1877,7 +1835,7 @@ impl App {
             for r in records {
                 ui.horizontal_wrapped(|ui| {
                     chip(ui, &r.status.to_string().to_uppercase(), status_color(&r.status));
-                    ui.label(RichText::new(format!("{:.1}s · {}", r.elapsed, r.detail)).size(11.0).color(TEXT_DIM));
+                    label_dim(ui, format!("{:.1}s · {}", r.elapsed, r.detail), 11.0, TEXT_DIM);
                 });
             }
         });

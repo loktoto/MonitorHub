@@ -1565,6 +1565,12 @@ mod tests {
     fn test_config(kind: Kind) -> Config {
         Config { kind, seconds: 2, target_passes: 1, workers: 1, mib: 1, disk_write_limit_mib: 1, ..Config::default() }
     }
+    fn wait_until(mut done: impl FnMut() -> bool, timeout: Duration) {
+        let until = Instant::now() + timeout;
+        while !done() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
     #[test]
     fn disk_writes_verifies_and_cleans_up_without_touching_existing_files() {
         let dir =
@@ -1611,14 +1617,13 @@ mod tests {
     }
     #[test]
     fn vram_and_power_without_adapter_are_unavailable() {
-        assert!(matches!(
-            gpu(&test_config(Kind::Vram), None, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(1)), &dummy_live(),),
-            Err(TestError::Unavailable(_))
-        ));
-        assert!(matches!(
-            power(&test_config(Kind::Power), None, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(1)), &dummy_live(),),
-            Err(TestError::Unavailable(_))
-        ));
+        let deadline = Some(Instant::now() + Duration::from_secs(1));
+        for result in [
+            gpu(&test_config(Kind::Vram), None, &AtomicBool::new(false), deadline, &dummy_live()),
+            power(&test_config(Kind::Power), None, &AtomicBool::new(false), deadline, &dummy_live()),
+        ] {
+            assert!(matches!(result, Err(TestError::Unavailable(_))));
+        }
         let mut delayed = test_config(Kind::Cpu);
         delayed.delay_start_secs = MAX_DELAY_START_SECS + 1;
         let state = Arc::new(Mutex::new(State::default()));
@@ -1652,10 +1657,7 @@ mod tests {
         cfg.delay_start_secs = 3600;
         start(cfg, state.clone(), stop.clone(), None, ReportContext::default()).unwrap();
         state.lock().unwrap().request_user_stop(&stop);
-        let until = Instant::now() + Duration::from_secs(10);
-        while state.lock().unwrap().running && Instant::now() < until {
-            thread::sleep(Duration::from_millis(10));
-        }
+        wait_until(|| !state.lock().unwrap().running, Duration::from_secs(10));
         let guard = state.lock().unwrap();
         assert!(!guard.running);
         assert_eq!(guard.results[0].status, Status::Stopped);
@@ -1681,15 +1683,9 @@ mod tests {
         cfg.run_mode = RunMode::Continuous;
         cfg.workers = 2;
         start(cfg, state.clone(), stop.clone(), None, ReportContext::default()).unwrap();
-        let progress_until = Instant::now() + Duration::from_secs(5);
-        while state.lock().unwrap().live.units == 0 && Instant::now() < progress_until {
-            thread::sleep(Duration::from_millis(15));
-        }
+        wait_until(|| state.lock().unwrap().live.units > 0, Duration::from_secs(5));
         stop.store(true, Ordering::Relaxed);
-        let until = Instant::now() + Duration::from_secs(10);
-        while state.lock().unwrap().running && Instant::now() < until {
-            thread::sleep(Duration::from_millis(10));
-        }
+        wait_until(|| !state.lock().unwrap().running, Duration::from_secs(10));
         let guard = state.lock().unwrap();
         assert!(!guard.running);
         assert_eq!(guard.results[0].status, Status::Stopped);
@@ -1702,15 +1698,17 @@ mod tests {
     }
     #[test]
     fn status_reflects_verified_work_and_unavailable_devices() {
-        assert_eq!(classify(Ok(Outcome::new(0, "nothing".into())), false).0, Status::Inconclusive);
-        assert_eq!(classify(Ok(Outcome::new(1, "ok".into())), false).0, Status::Completed);
-        assert_eq!(classify(Ok(Outcome::new(1, "ok".into())), true).0, Status::Stopped);
-        assert_eq!(classify(Err(TestError::Unavailable("no device".into())), false).0, Status::Unavailable);
-        assert_eq!(classify(Err(TestError::Failed("error".into())), true).0, Status::Failed);
-        assert!(matches!(
-            gpu(&test_config(Kind::Gpu), None, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(1)), &dummy_live(),),
-            Err(TestError::Unavailable(_))
-        ));
+        for (result, expected) in [
+            (classify(Ok(Outcome::new(0, "nothing".into())), false), Status::Inconclusive),
+            (classify(Ok(Outcome::new(1, "ok".into())), false), Status::Completed),
+            (classify(Ok(Outcome::new(1, "ok".into())), true), Status::Stopped),
+            (classify(Err(TestError::Unavailable("no device".into())), false), Status::Unavailable),
+            (classify(Err(TestError::Failed("error".into())), true), Status::Failed),
+        ] {
+            assert_eq!(result.0, expected);
+        }
+        let gpu_result = gpu(&test_config(Kind::Gpu), None, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(1)), &dummy_live());
+        assert!(matches!(gpu_result, Err(TestError::Unavailable(_))));
     }
 
     #[test]
@@ -1794,17 +1792,11 @@ mod tests {
         start(config.clone(), state.clone(), stop.clone(), None, ReportContext::default()).unwrap();
         assert!(start(config.clone(), state.clone(), stop.clone(), None, ReportContext::default()).is_err());
         stop.store(true, Ordering::Relaxed);
-        let until = Instant::now() + Duration::from_secs(15);
-        while state.lock().unwrap().running && Instant::now() < until {
-            thread::sleep(Duration::from_millis(10));
-        }
+        wait_until(|| !state.lock().unwrap().running, Duration::from_secs(15));
         assert!(!state.lock().unwrap().running);
         assert_eq!(state.lock().unwrap().results[0].status, Status::Stopped);
         start(config, state.clone(), stop.clone(), None, ReportContext::default()).unwrap();
-        let until = Instant::now() + Duration::from_secs(15);
-        while state.lock().unwrap().running && Instant::now() < until {
-            thread::sleep(Duration::from_millis(10));
-        }
+        wait_until(|| !state.lock().unwrap().running, Duration::from_secs(15));
         let state = state.lock().unwrap();
         assert!(!state.running);
         assert_eq!(state.results.len(), 2);
@@ -1824,15 +1816,16 @@ mod tests {
     #[test]
     fn patterns_are_deterministic_and_distinct() {
         use std::collections::HashSet;
+        fn assert_deterministic(label: &str, byte: impl Fn(usize) -> u8) {
+            let first: Vec<u8> = (0..4096).map(&byte).collect();
+            let second: Vec<u8> = (0..4096).map(byte).collect();
+            assert_eq!(first, second, "{label} must be deterministic");
+        }
         for pattern in MemPattern::ALL {
-            let first: Vec<u8> = (0..4096).map(|i| pattern.byte(i)).collect();
-            let second: Vec<u8> = (0..4096).map(|i| pattern.byte(i)).collect();
-            assert_eq!(first, second, "{} must be deterministic", pattern.label());
+            assert_deterministic(pattern.label(), |i| pattern.byte(i));
         }
         for pattern in DiskPattern::ALL {
-            let first: Vec<u8> = (0..4096).map(|i| pattern.byte(i)).collect();
-            let second: Vec<u8> = (0..4096).map(|i| pattern.byte(i)).collect();
-            assert_eq!(first, second, "{} must be deterministic", pattern.label());
+            assert_deterministic(pattern.label(), |i| pattern.byte(i));
         }
         let bits: HashSet<u8> = (0..8).map(|i| MemPattern::WalkingZero.byte(i)).collect();
         assert_eq!(bits.len(), 8);
@@ -1957,10 +1950,8 @@ mod tests {
         assert_eq!(safe_max_memory_mib(sixteen_gib), 12_288);
         // Low memory -> clamped to at least 1 MiB
         assert_eq!(safe_max_memory_mib(128 * 1024 * 1024), 1);
-        assert_eq!(format_duration(15), "15s");
-        assert_eq!(format_duration(1800), "30m");
-        assert_eq!(format_duration(3600), "1h");
-        assert_eq!(format_duration(5400), "1h 30m");
-        assert_eq!(format_duration(86400), "24h");
+        for (seconds, expected) in [(15, "15s"), (1800, "30m"), (3600, "1h"), (5400, "1h 30m"), (86400, "24h")] {
+            assert_eq!(format_duration(seconds), expected);
+        }
     }
 }

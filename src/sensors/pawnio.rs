@@ -503,64 +503,38 @@ mod imp {
 
     // ---------------------------------------------------------------- Super-I/O backend
 
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum IteChip {
-        It8688e,
-        It8686e,
-        It8689e,
-        It8696e,
-        It8620e,
-        It8625e,
-        It8628e,
-        It8655e,
-        It8665e,
-        It8721f,
-        It8728f,
-        It8771e,
-        It8772e,
-        It8792e,
+    macro_rules! ite_chips {
+        ($($variant:ident => ($id:literal, $name:literal);)*) => {
+            #[derive(Clone, Copy, PartialEq, Eq)]
+            enum IteChip { $($variant,)* }
+            impl IteChip {
+                fn from_id(id: u16) -> Option<Self> {
+                    match id { $( $id => Some(Self::$variant), )* _ => None }
+                }
+                fn name(self) -> &'static str {
+                    match self { $( Self::$variant => $name, )* }
+                }
+            }
+        };
+    }
+    ite_chips! {
+        It8688e => (0x8688, "ITE IT8688E");
+        It8686e => (0x8686, "ITE IT8686E");
+        It8689e => (0x8689, "ITE IT8689E");
+        It8696e => (0x8696, "ITE IT8696E");
+        It8620e => (0x8620, "ITE IT8620E");
+        It8625e => (0x8625, "ITE IT8625E");
+        It8628e => (0x8628, "ITE IT8628E");
+        It8655e => (0x8655, "ITE IT8655E");
+        It8665e => (0x8665, "ITE IT8665E");
+        It8721f => (0x8721, "ITE IT8721F");
+        It8728f => (0x8728, "ITE IT8728F");
+        It8771e => (0x8771, "ITE IT8771E");
+        It8772e => (0x8772, "ITE IT8772E");
+        It8792e => (0x8733, "ITE IT8792E");
     }
 
     impl IteChip {
-        fn from_id(id: u16) -> Option<Self> {
-            Some(match id {
-                0x8688 => Self::It8688e,
-                0x8686 => Self::It8686e,
-                0x8689 => Self::It8689e,
-                0x8696 => Self::It8696e,
-                0x8620 => Self::It8620e,
-                0x8625 => Self::It8625e,
-                0x8628 => Self::It8628e,
-                0x8655 => Self::It8655e,
-                0x8665 => Self::It8665e,
-                0x8721 => Self::It8721f,
-                0x8728 => Self::It8728f,
-                0x8771 => Self::It8771e,
-                0x8772 => Self::It8772e,
-                0x8733 => Self::It8792e,
-                _ => return None,
-            })
-        }
-
-        fn name(self) -> &'static str {
-            match self {
-                Self::It8688e => "ITE IT8688E",
-                Self::It8686e => "ITE IT8686E",
-                Self::It8689e => "ITE IT8689E",
-                Self::It8696e => "ITE IT8696E",
-                Self::It8620e => "ITE IT8620E",
-                Self::It8625e => "ITE IT8625E",
-                Self::It8628e => "ITE IT8628E",
-                Self::It8655e => "ITE IT8655E",
-                Self::It8665e => "ITE IT8665E",
-                Self::It8721f => "ITE IT8721F",
-                Self::It8728f => "ITE IT8728F",
-                Self::It8771e => "ITE IT8771E",
-                Self::It8772e => "ITE IT8772E",
-                Self::It8792e => "ITE IT8792E",
-            }
-        }
-
         fn voltage_gain(self) -> f32 {
             match self {
                 Self::It8625e | Self::It8792e => 0.011,
@@ -571,13 +545,9 @@ mod imp {
 
         fn counts(self) -> (usize, usize, usize) {
             match self {
-                Self::It8688e => (9, 6, 6),
-                Self::It8686e => (9, 6, 6),
-                Self::It8689e | Self::It8696e | Self::It8628e => (9, 6, 6),
-                Self::It8665e => (9, 6, 6),
                 Self::It8655e => (9, 6, 3),
-                Self::It8620e => (9, 3, 5),
                 Self::It8625e => (7, 3, 6),
+                Self::It8688e | Self::It8686e | Self::It8689e | Self::It8696e | Self::It8628e | Self::It8665e => (9, 6, 6),
                 _ => (9, 3, 5),
             }
         }

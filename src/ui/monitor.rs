@@ -63,15 +63,9 @@ fn domain_device_subtitle(domain: HardwareDomain, s: &Snapshot, specs: Option<&S
             .or_else(|| s.adapters.iter().find(|a| !a.software).map(|a| truncate(&a.name, 34))),
         HardwareDomain::Memory => specs.and_then(|sp| {
             let mut parts = Vec::new();
-            if let Some(total) = sp.memory.total_bytes {
-                parts.push(ram_size_text(total));
-            }
-            if !sp.memory.channel_mode.is_empty() {
-                parts.push(sp.memory.channel_mode.clone());
-            }
-            if let Some(spd) = sp.memory.modules.first().and_then(|m| m.configured_mhz.or(m.speed_mhz)) {
-                parts.push(format!("{spd} MT/s"));
-            }
+            push_opt(&mut parts, sp.memory.total_bytes, ram_size_text);
+            push_if(&mut parts, !sp.memory.channel_mode.is_empty(), || sp.memory.channel_mode.clone());
+            push_opt(&mut parts, sp.memory.modules.first().and_then(|m| m.configured_mhz.or(m.speed_mhz)), |spd| format!("{spd} MT/s"));
             (!parts.is_empty()).then(|| parts.join(" · "))
         }),
         HardwareDomain::Storage => {
@@ -80,12 +74,8 @@ fn domain_device_subtitle(domain: HardwareDomain, s: &Snapshot, specs: Option<&S
         }
         HardwareDomain::Motherboard => specs.and_then(|sp| {
             let mut parts = Vec::new();
-            if !sp.board_model.is_empty() {
-                parts.push(sp.board_model.clone());
-            }
-            if !sp.board_chipset.is_empty() {
-                parts.push(sp.board_chipset.clone());
-            }
+            push_if(&mut parts, !sp.board_model.is_empty(), || sp.board_model.clone());
+            push_if(&mut parts, !sp.board_chipset.is_empty(), || sp.board_chipset.clone());
             (!parts.is_empty()).then(|| truncate(&parts.join(" · "), 36))
         }),
         HardwareDomain::Battery => specs.and_then(|sp| sp.battery.clone()),
@@ -273,14 +263,15 @@ impl App {
                             .color(TEXT_DIM),
                     );
                 });
-                ui.label(
-                    RichText::new(self.locale.text(
+                label_dim(
+                    ui,
+                    self.locale.text(
                         "First sample enumerates platform sensors, storage drives, and graphics adapters.",
                         "首次採樣會列舉平台感測器、儲存磁碟與顯示卡裝置。",
                         "首次采样会枚举平台传感器、存储磁盘与显卡设备。",
-                    ))
-                    .size(11.0)
-                    .color(MUTED),
+                    ),
+                    11.0,
+                    MUTED,
                 );
             });
             return;
@@ -394,16 +385,11 @@ impl App {
         };
 
         let mut gpu_parts = vec![short_gpu_headline(&gpu_name)];
-        if let Some(hs) = gpu_hotspot {
-            gpu_parts.push(format!("Hot Spot {}", self.temp_unit.format_headline(hs)));
-        }
-        if let Some(vram) = gpu_vram_bytes {
-            let vtype = primary_gpu.map(|g| g.vram_type.as_str()).filter(|t| !t.is_empty());
-            match vtype {
-                Some(t) => gpu_parts.push(format!("{} {t}", bytes(vram))),
-                None => gpu_parts.push(decimal_bytes(vram)),
-            }
-        }
+        push_opt(&mut gpu_parts, gpu_hotspot, |hs| format!("Hot Spot {}", self.temp_unit.format_headline(hs)));
+        push_opt(&mut gpu_parts, gpu_vram_bytes, |vram| match primary_gpu.map(|g| g.vram_type.as_str()).filter(|t| !t.is_empty()) {
+            Some(t) => format!("{} {t}", bytes(vram)),
+            None => decimal_bytes(vram),
+        });
         let gpu_detail = if s.adapters.is_empty() && primary_gpu.is_none() { gpu_name.clone() } else { gpu_parts.join(" · ") };
         let gpu_backend = if s.adapters.is_empty() || s.gpu_backend.is_empty() { "—" } else { &s.gpu_backend };
         let gpu_headline = if let Some(t) = gpu_temp {
@@ -519,6 +505,19 @@ impl App {
         });
     }
 
+    fn apply_sensor_table_outcome(&mut self, outcome: SensorTableOutcome, open_thermal: bool) {
+        if let Some(key) = outcome.clicked_key {
+            self.selected_temp_key = key;
+            self.focus_temperature_chart = true;
+            if open_thermal {
+                self.page = Page::Thermal;
+            }
+        }
+        if let Some(pin) = outcome.toggled_pin {
+            self.toggle_pin_sensor(&pin);
+        }
+    }
+
     fn dense_overview(&mut self, ui: &mut egui::Ui, s: &Snapshot, specs: Option<&SystemSpecs>) {
         let avail_w = ui.available_width();
         let wide_pro = !self.compact_mode && avail_w >= 860.0;
@@ -557,7 +556,7 @@ impl App {
             });
             compact_glass_card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(self.locale.text("TEMPERATURE SENSORS", "溫度感測器", "温度传感器")).size(9.5).strong().color(MUTED));
+                    label_strong(ui, self.locale.text("TEMPERATURE SENSORS", "溫度感測器", "温度传感器"), 9.5, MUTED);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ghost_button(ui, self.locale.text("View all", "查看全部", "查看全部")).clicked() {
                             self.page = Page::Thermal;
@@ -572,14 +571,7 @@ impl App {
                 } else {
                     let rows: Vec<_> = temperatures.into_iter().take(6).map(RowView::from).collect();
                     let selection = sensor_table(ui, "overview-glance-temps", "", &rows, Some(&self.selected_temp_key), &self.pinned_sensors, true);
-                    if let Some(key) = selection.clicked_key {
-                        self.selected_temp_key = key;
-                        self.focus_temperature_chart = true;
-                        self.page = Page::Thermal;
-                    }
-                    if let Some(key) = selection.toggled_pin {
-                        self.toggle_pin_sensor(&key);
-                    }
+                    self.apply_sensor_table_outcome(selection, true);
                 }
             });
             ui.add_space(6.0);
@@ -655,26 +647,17 @@ impl App {
                 &self.pinned_sensors,
                 dense,
             );
-            if let Some(key) = out.clicked_key {
-                self.selected_temp_key = key;
-                self.focus_temperature_chart = true;
-                if jump_to_thermal_on_click {
-                    self.page = Page::Thermal;
-                } else {
-                    ui.ctx().request_repaint();
-                }
-            }
-            if let Some(pin_key) = out.toggled_pin {
-                self.toggle_pin_sensor(&pin_key);
+            let clicked = out.clicked_key.is_some();
+            self.apply_sensor_table_outcome(out, jump_to_thermal_on_click);
+            if clicked && !jump_to_thermal_on_click {
+                ui.ctx().request_repaint();
             }
         }
         if !fan_rows.is_empty() {
             spacer(ui, &mut shown);
             let out =
                 sensor_table(ui, &format!("{id_prefix}-fans"), self.locale.text("Fans", "風扇轉速", "风扇转速"), fan_rows, None, &self.pinned_sensors, dense);
-            if let Some(pin_key) = out.toggled_pin {
-                self.toggle_pin_sensor(&pin_key);
-            }
+            self.apply_sensor_table_outcome(out, false);
         }
         for (suffix, en, zh_hant, zh_hans, rows) in [
             ("fanpwm", "Fans PWM", "風扇 PWM", "风扇 PWM", &fan_pwms),
@@ -713,14 +696,15 @@ impl App {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
                         chip(ui, "WHQL DRIVER READY", AMBER);
-                        ui.label(
-                            RichText::new(self.locale.text(
+                        label_dim(
+                            ui,
+                            self.locale.text(
                                 "Elevate via Windows UAC to read Motherboard Voltages/Fans/PWM & CPU Package Power/Temp/VID.",
                                 "以系統管理員權限重啟即可讀取主機板電壓/風扇/PWM 與 CPU 封裝功耗/溫度/VID。",
                                 "以管理员权限重启即可读取主板电压/风扇/PWM 与 CPU 封装功耗/温度/VID。",
-                            ))
-                            .size(10.5)
-                            .color(TEXT_DIM),
+                            ),
+                            10.5,
+                            TEXT_DIM,
                         );
                         if ghost_button(ui, self.locale.text("Unlock Ring-0 Sensors (Admin)", "以管理員開啟完整感測器", "以管理员开启完整传感器")).clicked()
                         {
@@ -739,27 +723,20 @@ impl App {
                 ui.add_space(6.0);
             }
             PawnIoStatus::MissingModules => {
-                ui.label(
-                    RichText::new(self.locale.text(
+                label_dim(
+                    ui,
+                    self.locale.text(
                         "Kernel driver opened, but signed hardware modules (pawnio/*.bin) were not found next to the executable.",
                         "已開啟核心驅動，但在執行檔旁找不到已簽章硬件模組（pawnio/*.bin）。",
                         "已打开内核驱动，但在可执行文件旁未找到已签名硬件模块（pawnio/*.bin）。",
-                    ))
-                    .size(10.0)
-                    .color(AMBER),
+                    ),
+                    10.0,
+                    AMBER,
                 );
                 ui.add_space(4.0);
             }
             PawnIoStatus::NotInstalled => {
-                ui.label(
-                    RichText::new(self.locale.text(
-                        "Tip: Install the open-source WHQL PawnIO driver (pawnio.eu) and run as Administrator for Motherboard Super-I/O voltages/fans & CPU Package Power/VID/Temp.",
-                        "提示：安裝開源 WHQL PawnIO 驅動（pawnio.eu）並以管理員執行，即可解鎖主機板 Super-I/O 電壓/風扇與 CPU 封裝功耗/VID/溫度。",
-                        "提示：安装开源 WHQL PawnIO 驱动（pawnio.eu）并以管理员运行，即可解锁主板 Super-I/O 电压/风扇与 CPU 封装功耗/VID/温度。",
-                    ))
-                    .size(10.0)
-                    .color(MUTED),
-                );
+                label_dim(ui, self.locale.text( "Tip: Install the open-source WHQL PawnIO driver (pawnio.eu) and run as Administrator for Motherboard Super-I/O voltages/fans & CPU Package Power/VID/Temp.", "提示：安裝開源 WHQL PawnIO 驅動（pawnio.eu）並以管理員執行，即可解鎖主機板 Super-I/O 電壓/風扇與 CPU 封裝功耗/VID/溫度。", "提示：安装开源 WHQL PawnIO 驱动（pawnio.eu）并以管理员运行，即可解锁主板 Super-I/O 电压/风扇与 CPU 封装功耗/VID/温度。", ), 10.0, MUTED);
                 ui.add_space(4.0);
             }
         }
@@ -848,9 +825,9 @@ impl App {
             ui.horizontal(|ui| {
                 let (dot, _) = ui.allocate_exact_size(Vec2::new(8.0, 14.0), egui::Sense::hover());
                 ui.painter().circle_filled(dot.center(), 3.2, color);
-                ui.label(RichText::new(localized_domain_label(domain, self.locale).to_uppercase()).size(10.5).strong().color(color));
+                label_strong(ui, localized_domain_label(domain, self.locale).to_uppercase(), 10.5, color);
                 if let Some(sub) = &subtitle {
-                    ui.label(RichText::new(sub).size(10.5).color(MUTED));
+                    label_dim(ui, sub, 10.5, MUTED);
                 }
                 if let Some(target_page) = domain_page(domain) {
                     if self.page != target_page {
@@ -905,7 +882,6 @@ impl App {
 
             let query = self.sensor_filter.trim().to_ascii_lowercase();
 
-            let mut open = self.overview.sensors;
             let hint = format!(
                 "{} {} · {} {} · {} {}",
                 self.locale.text("Temps", "溫度", "温度"),
@@ -915,11 +891,7 @@ impl App {
                 self.locale.text("Metrics", "指標", "指标"),
                 s.metrics.len()
             );
-            if collapsible_header(ui, self.locale.text("Hardware Sensors", "硬件感測器", "硬件传感器"), Some(&hint), open, |_| {}) {
-                open = !open;
-                self.overview.sensors = open;
-            }
-            if open {
+            if collapsible(ui, self.locale.text("Hardware Sensors", "硬件感測器", "硬件传感器"), Some(&hint), &mut self.overview.sensors, |_| {}) {
                 ui.add_space(4.0);
                 let mut rendered_any = false;
                 for domain in HardwareDomain::ALL {
@@ -932,23 +904,18 @@ impl App {
 
             // Collapsible Graphics Adapters summary
             ui.add_space(4.0);
-            let mut g_open = self.overview.graphics;
             let g_hint = s.gpus.len().to_string();
-            if collapsible_header(ui, self.locale.text("Graphics Adapters", "顯示卡裝置", "显卡设备"), Some(&g_hint), g_open, |_| {}) {
-                g_open = !g_open;
-                self.overview.graphics = g_open;
-            }
-            if g_open {
+            if collapsible(ui, self.locale.text("Graphics Adapters", "顯示卡裝置", "显卡设备"), Some(&g_hint), &mut self.overview.graphics, |_| {}) {
                 ui.add_space(4.0);
                 if s.gpus.is_empty() {
                     empty_note(ui, self.locale.text("No graphics adapter reported.", "未回報任何顯示卡裝置。", "未报告任何显卡设备。"));
                 }
                 for g in &s.gpus {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&g.name).strong().size(11.5).color(TEXT));
+                        label_strong(ui, &g.name, 11.5, TEXT);
                         chip_if(ui, g.detail.contains("software"), "SOFTWARE", AMBER);
                     });
-                    ui.label(RichText::new(&g.detail).size(10.5).color(MUTED));
+                    label_dim(ui, &g.detail, 10.5, MUTED);
                     ui.add_space(4.0);
                 }
             }
@@ -964,15 +931,17 @@ impl App {
                 (Some(p), Some(e)) => format!("{p}P + {e}E · {} threads", s.cores.len()),
                 _ => format!("{} logical threads", s.cores.len()),
             };
-            let mut open = self.overview.cores;
-            if collapsible_header(ui, self.locale.text("CPU Thread Activity", "CPU 執行緒動態", "CPU 线程活动"), Some(&hint), open, |ui| {
-                if !s.cores.is_empty() {
-                    ui.label(RichText::new(format!("{:.0}% avg", s.cpu_usage)).monospace().size(10.5).color(load_color(s.cpu_usage / 100.0)));
-                }
-            }) {
-                open = !open;
-                self.overview.cores = open;
-            }
+            let open = collapsible(
+                ui,
+                self.locale.text("CPU Thread Activity", "CPU 執行緒動態", "CPU 线程活动"),
+                Some(&hint),
+                &mut self.overview.cores,
+                |ui| {
+                    if !s.cores.is_empty() {
+                        label_mono(ui, format!("{:.0}% avg", s.cpu_usage), 10.5, load_color(s.cpu_usage / 100.0));
+                    }
+                },
+            );
             if open {
                 ui.add_space(8.0);
                 liquid_core_grid(ui, "overview-cores", s, narrow);
@@ -1010,7 +979,7 @@ impl App {
                     mono_badge(ui, t.source, CYAN);
                     mono_badge(ui, &t.key, MUTED);
                     if let Some((lo, hi, mean)) = stats {
-                        ui.label(RichText::new(format!("Min {lo:.0}° · Avg {mean:.0}° · Max {hi:.0}°")).monospace().size(10.0).color(TEXT_DIM));
+                        label_mono(ui, format!("Min {lo:.0}° · Avg {mean:.0}° · Max {hi:.0}°"), 10.0, TEXT_DIM);
                     }
                 });
                 ui.add_space(6.0);
@@ -1041,7 +1010,7 @@ impl App {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if let Some(limit) = limit {
-                        ui.label(RichText::new(format!("Dashed line marks the {limit:.0} °C limit")).size(10.0).color(MUTED));
+                        label_dim(ui, format!("Dashed line marks the {limit:.0} °C limit"), 10.0, MUTED);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.link(RichText::new("Alerts & CSV >").size(10.5).color(ACCENT)).clicked() {
@@ -1095,13 +1064,9 @@ impl App {
 
     fn storage_snapshot_card(&mut self, ui: &mut egui::Ui, s: &Snapshot, specs: Option<&SystemSpecs>) {
         glass_card(ui, |ui| {
-            let mut open = self.overview.storage;
             let hint = format!("{} {}", s.disks.len(), self.locale.text("volume(s)", "個磁碟區", "个卷"));
-            if collapsible_header(ui, self.locale.text("Storage Snapshot", "儲存空間概覽", "存储空间概览"), Some(&hint), open, |_| {}) {
-                open = !open;
-                self.overview.storage = open;
-            }
-            if open {
+            if collapsible(ui, self.locale.text("Storage Snapshot", "儲存空間概覽", "存储空间概览"), Some(&hint), &mut self.overview.storage, |_| {})
+            {
                 ui.add_space(6.0);
                 if s.disks.is_empty() {
                     empty_note(ui, "No volumes reported.");
@@ -1117,7 +1082,7 @@ impl App {
                             .and_then(|dh| dh.temperature_c)
                     });
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&d.mount).monospace().strong().size(12.0).color(TEXT));
+                        label_mono_strong(ui, &d.mount, 12.0, TEXT);
                         mono_badge(ui, &d.kind.to_uppercase(), MUTED);
                         if let Some(h) = health {
                             badge_if(ui, !h.drive_brand.is_empty(), &truncate(&h.drive_brand, 14), CYAN);
@@ -1125,19 +1090,15 @@ impl App {
                         }
                         show_opt(ui, drive_temp, |ui, temp| mono_badge(ui, &format!("{temp:.0} °C"), temperature_color(temp)));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(RichText::new(format!("{:.0}%", fraction * 100.0)).monospace().size(11.0).color(if fraction > 0.9 {
-                                AMBER
-                            } else {
-                                TEXT_DIM
-                            }));
+                            label_mono(ui, format!("{:.0}%", fraction * 100.0), 11.0, if fraction > 0.9 { AMBER } else { TEXT_DIM });
                         });
                     });
                     bar(ui, &format!("disk-{}", d.mount), fraction, if fraction > 0.9 { AMBER } else { ACCENT }, 5.0);
-                    ui.label(
-                        RichText::new(format!("{:.1} GiB free of {:.1} GiB · R {} / W {}", gib(d.available), gib(d.total), bytes(d.read), bytes(d.written)))
-                            .monospace()
-                            .size(10.0)
-                            .color(MUTED),
+                    label_mono(
+                        ui,
+                        format!("{:.1} GiB free of {:.1} GiB · R {} / W {}", gib(d.available), gib(d.total), bytes(d.read), bytes(d.written)),
+                        10.0,
+                        MUTED,
                     );
                     ui.add_space(6.0);
                 }
@@ -1147,17 +1108,14 @@ impl App {
 
     fn session_log_card(&mut self, ui: &mut egui::Ui) {
         glass_card(ui, |ui| {
-            let mut open = self.overview.log;
-            if collapsible_header(
+            let hint = self.locale.text("local files · never overwrites", "本機檔案 · 絕不覆寫既有檔案", "本地文件 · 绝不覆盖已有文件");
+            let open = collapsible(
                 ui,
                 self.locale.text("Session CSV Logging & Export", "工作階段 CSV 記錄與匯出", "会话 CSV 记录与导出"),
-                Some(self.locale.text("local files · never overwrites", "本機檔案 · 絕不覆寫既有檔案", "本地文件 · 绝不覆盖已有文件")),
-                open,
+                Some(hint),
+                &mut self.overview.log,
                 |_| {},
-            ) {
-                open = !open;
-                self.overview.log = open;
-            }
+            );
             if open {
                 ui.add_space(8.0);
                 let active = self.recorder.as_ref().is_some_and(|r| r.active());
@@ -1194,12 +1152,7 @@ impl App {
                     } else {
                         "Finishing"
                     };
-                    ui.label(
-                        RichText::new(format!("{state} · {} batches written · {} dropped", status.batches, status.dropped))
-                            .monospace()
-                            .size(10.5)
-                            .color(TEXT_DIM),
-                    );
+                    label_mono(ui, format!("{state} · {} batches written · {} dropped", status.batches, status.dropped), 10.5, TEXT_DIM);
                     if let Some(error) = status.error {
                         ui.colored_label(AMBER, format!("Recording error: {error}"));
                     }
@@ -1242,11 +1195,7 @@ impl App {
                     }
                 });
                 if self.hwinfo_gadget_enabled && snapshot.hwinfo_thermals != ExternalThermals::Connected {
-                    ui.label(
-                        RichText::new("Reads CPU core, die, fan, and motherboard channels published to local shared memory or sensor registry.")
-                            .size(10.5)
-                            .color(MUTED),
-                    );
+                    label_dim(ui, "Reads CPU core, die, fan, and motherboard channels published to local shared memory or sensor registry.", 10.5, MUTED);
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut self.libre_monitor_enabled, "Read local JSON telemetry feed");
@@ -1261,11 +1210,7 @@ impl App {
                     }
                 });
                 if self.libre_monitor_enabled && snapshot.external_thermals != ExternalThermals::Connected {
-                    ui.label(
-                        RichText::new(format!("Polls a local hardware sensor HTTP JSON endpoint on 127.0.0.1:{}.", self.libre_monitor_port,))
-                            .size(10.5)
-                            .color(MUTED),
-                    );
+                    label_dim(ui, format!("Polls a local hardware sensor HTTP JSON endpoint on 127.0.0.1:{}.", self.libre_monitor_port,), 10.5, MUTED);
                 }
             }
             let count = snapshot.temperatures.iter().filter(|sensor| sensor.cpu_core).count();
@@ -1281,7 +1226,7 @@ impl App {
                 return;
             }
             let sampled = snapshot.temperatures.iter().filter(|sensor| sensor.cpu_core && sensor.celsius.is_some()).count();
-            ui.label(RichText::new(format!("{sampled} of {count} CPU thermal channels reporting · session statistics")).size(10.5).color(TEXT_DIM));
+            label_dim(ui, format!("{sampled} of {count} CPU thermal channels reporting · session statistics"), 10.5, TEXT_DIM);
             text_field(ui, &mut self.core_sensor_filter, "Filter by core name or sensor key…", f32::INFINITY);
             let query = self.core_sensor_filter.trim().to_ascii_lowercase();
             let rows: Vec<_> = snapshot
@@ -1301,14 +1246,7 @@ impl App {
                 return;
             }
             let action = sensor_table(ui, "physical-core-sensors", "", &rows, Some(&self.selected_temp_key), &self.pinned_sensors, true);
-            if let Some(key) = action.clicked_key {
-                self.selected_temp_key = key;
-                self.focus_temperature_chart = true;
-                self.page = Page::Thermal;
-            }
-            if let Some(key) = action.toggled_pin {
-                self.toggle_pin_sensor(&key);
-            }
+            self.apply_sensor_table_outcome(action, true);
         });
     }
 
@@ -1409,7 +1347,7 @@ impl App {
                         }
                     }
                     if let Some((low, high, mean)) = history::range(&self.history, |sample| history::temperature_value(sample, &self.selected_temp_key)) {
-                        ui.label(RichText::new(format!("{low:.1}–{high:.1} °C · avg {mean:.1} °C")).monospace().size(11.0).color(TEXT_DIM));
+                        label_mono(ui, format!("{low:.1}–{high:.1} °C · avg {mean:.1} °C"), 11.0, TEXT_DIM);
                     }
                 });
                 let selected = self.selected_temp_key.clone();
@@ -1550,9 +1488,9 @@ impl App {
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(self.locale.text("Alert at", "警示門檻", "告警阈值")).size(11.5).color(TEXT_DIM));
+                label_dim(ui, self.locale.text("Alert at", "警示門檻", "告警阈值"), 11.5, TEXT_DIM);
                 ui.add(egui::DragValue::new(&mut self.alert_celsius).range(30.0..=125.0).speed(0.5).suffix(" °C"));
-                ui.label(RichText::new(self.locale.text("held for", "持續時間", "持续时间")).size(11.5).color(TEXT_DIM));
+                label_dim(ui, self.locale.text("held for", "持續時間", "持续时间"), 11.5, TEXT_DIM);
                 ui.add(egui::DragValue::new(&mut self.alert_hold_secs).range(1..=120).speed(1).suffix(" s"));
                 segmented(
                     ui,
@@ -1575,14 +1513,14 @@ impl App {
                 });
             } else {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        RichText::new(format!(
+                    label_mono(
+                        ui,
+                        format!(
                             "No active alert · Session peak: {}",
                             self.alert.peak_celsius().map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "unavailable".into())
-                        ))
-                        .monospace()
-                        .size(11.0)
-                        .color(MUTED),
+                        ),
+                        11.0,
+                        MUTED,
                     );
                     if ghost_button(ui, self.locale.text("Reset alert", "重設警示", "重置告警")).clicked() {
                         self.alert.clear();
@@ -1592,7 +1530,7 @@ impl App {
             ui.add_space(8.0);
             let mut period_ms = self.poll_ms.load(Ordering::Relaxed) as f64;
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(self.locale.text("Custom polling", "自訂採樣間隔", "自定义采样间隔")).size(11.0).color(TEXT_DIM));
+                label_dim(ui, self.locale.text("Custom polling", "自訂採樣間隔", "自定义采样间隔"), 11.0, TEXT_DIM);
                 if ui.add(egui::Slider::new(&mut period_ms, 250.0..=5000.0).step_by(250.0).suffix(" ms")).changed() {
                     self.poll_ms.store(period_ms.round() as u64, Ordering::Relaxed);
                 }
