@@ -1389,6 +1389,7 @@ fn track_metric(bounds: &mut HashMap<String, (f32, f32)>, sensor: Sensor) -> Met
     }
 }
 
+#[cfg(target_os = "windows")]
 fn absorb_readings(
     readings: Vec<Sensor>,
     temperatures: &mut Vec<Temperature>,
