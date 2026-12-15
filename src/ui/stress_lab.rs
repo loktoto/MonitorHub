@@ -120,6 +120,7 @@ impl App {
                         Kind::Combined => self.locale.text("CPU + RAM", "CPU + 記憶體", "CPU + 内存"),
                         Kind::Vram => "VRAM",
                         Kind::Power => self.locale.text("Power", "電源", "电源"),
+                        Kind::Custom => self.locale.text("Combined+", "自訂組合", "自定义组合"),
                     };
                     let button = egui::Button::new(RichText::new(label).family(display_font()).size(11.5).color(if selected { ACCENT } else { TEXT_DIM }))
                         .fill(if selected { ACCENT_SOFT } else { Color32::TRANSPARENT })
@@ -187,6 +188,8 @@ impl App {
                         self.memory_size_controls(ui, s.memory_available, safe_mem_max);
                         ui.add_space(6.0);
                         self.mem_pattern_picker(ui, "mem-pattern-lab");
+                        ui.add_space(4.0);
+                        self.memory_custom_controls(ui);
                     }
                     Kind::Disk => {
                         label_dim(ui, "Creates & verifies an owned scratch file (causes SSD wear).", 10.5, AMBER);
@@ -257,6 +260,56 @@ impl App {
                         self.memory_size_controls(ui, s.memory_available, safe_mem_max);
                         ui.add_space(4.0);
                         self.mem_pattern_picker(ui, "comb-mem-pat");
+                        ui.add_space(4.0);
+                        self.memory_custom_controls(ui);
+                    }
+                    Kind::Custom => {
+                        ui.horizontal_wrapped(|ui| {
+                            toggle(ui, &mut self.combined_cpu, "CPU");
+                            toggle(ui, &mut self.combined_memory, self.locale.text("RAM", "記憶體", "内存"));
+                            toggle(ui, &mut self.combined_gpu, "GPU");
+                            toggle(ui, &mut self.combined_vram, "VRAM");
+                        });
+                        if self.combined_cpu {
+                            ui.add_space(6.0);
+                            self.cpu_worker_controls(ui, logical_cores);
+                            ui.add_space(6.0);
+                            self.cpu_workload_picker(ui, "custom-cpu-wl");
+                            ui.add_space(6.0);
+                            self.dataset_picker(ui, "custom-dataset");
+                        }
+                        if self.combined_memory {
+                            ui.add_space(6.0);
+                            self.memory_size_controls(ui, s.memory_available, safe_mem_max);
+                            ui.add_space(6.0);
+                            self.mem_pattern_picker(ui, "custom-mem-pat");
+                            ui.add_space(4.0);
+                            self.memory_custom_controls(ui);
+                        }
+                        if self.combined_gpu || self.combined_vram {
+                            ui.add_space(6.0);
+                            self.gpu_adapter_picker(ui, s);
+                        }
+                        if self.combined_gpu {
+                            ui.add_space(6.0);
+                            self.gpu_intensity_picker(ui, "custom-gpu-intensity");
+                        }
+                        if self.combined_vram {
+                            ui.add_space(6.0);
+                            self.mib = self.mib.clamp(16, MAX_VRAM_MIB);
+                            ui.add_enabled_ui(!self.vram_full, |ui| {
+                                ui.add(egui::Slider::new(&mut self.mib, 16..=MAX_VRAM_MIB).logarithmic(true).text("VRAM MiB"));
+                            });
+                            toggle(
+                                ui,
+                                &mut self.vram_full,
+                                self.locale.text(
+                                    "Full VRAM sweep (most of dedicated VRAM)",
+                                    "全 VRAM 掃描（佔大部份專用 VRAM）",
+                                    "全 VRAM 扫描（占大部分专用 VRAM）",
+                                ),
+                            );
+                        }
                     }
                 }
 
@@ -407,6 +460,28 @@ impl App {
         );
     }
 
+    fn memory_custom_controls(&mut self, ui: &mut egui::Ui) {
+        toggle(ui, &mut self.mem_custom_enabled, self.locale.text("Custom pattern sequence (preset)", "自訂圖樣序列（預設）", "自定义图案序列（预设）"));
+        if self.mem_custom_enabled {
+            let locale = self.locale;
+            for pattern in MemPattern::ALL {
+                let mut on = self.mem_custom_patterns.contains(&pattern);
+                if toggle(ui, &mut on, memory_picker_label(locale, pattern)).changed() {
+                    if on {
+                        if !self.mem_custom_patterns.contains(&pattern) {
+                            self.mem_custom_patterns.push(pattern);
+                        }
+                    } else {
+                        self.mem_custom_patterns.retain(|p| *p != pattern);
+                    }
+                }
+            }
+            if self.mem_custom_patterns.is_empty() {
+                label_dim(ui, self.locale.text("Select at least one pattern.", "最少揀一款圖樣。", "至少选一款图案。"), 10.5, AMBER);
+            }
+        }
+    }
+
     fn mem_pattern_picker(&mut self, ui: &mut egui::Ui, id: &'static str) {
         picker(
             ui,
@@ -492,7 +567,7 @@ impl App {
         self.last_live_at = Instant::now();
         self.rate_ema = 0.0;
         self.shown_progress = 0.0;
-        let adapter = if matches!(self.kind, Kind::Gpu | Kind::Vram | Kind::Power) { s.adapters.get(self.gpu_index) } else { None };
+        let adapter = if matches!(self.kind, Kind::Gpu | Kind::Vram | Kind::Power | Kind::Custom) { s.adapters.get(self.gpu_index) } else { None };
         let gpu_name = adapter.map(|a| format!("{} · {}", a.name, a.backend));
         // A valid HH:MM schedule overrides the relative delayed-start value.
         let delay_start_secs = monitor_hub::stress::parse_clock(&self.schedule_start)
@@ -516,6 +591,11 @@ impl App {
             gpu_adapter: gpu_name,
             disk_write_limit_mib: self.disk_write_limit_mib,
             mem_pattern: self.mem_pattern,
+            mem_patterns: if self.mem_custom_enabled { self.mem_custom_patterns.clone() } else { Vec::new() },
+            combined_cpu: self.combined_cpu,
+            combined_memory: self.combined_memory,
+            combined_gpu: self.combined_gpu,
+            combined_vram: self.combined_vram,
             disk_pattern: self.disk_pattern,
             gpu_intensity: self.gpu_intensity,
         };
@@ -534,7 +614,7 @@ impl App {
         } else {
             // Power and multi-adapter runs execute in-process; every other
             // kind needs no adapter.
-            let inproc_adapter = if matches!(cfg.kind, Kind::Gpu | Kind::Vram | Kind::Power) { adapter.map(|a| a.handle.clone()) } else { None };
+            let inproc_adapter = if matches!(cfg.kind, Kind::Gpu | Kind::Vram | Kind::Power | Kind::Custom) { adapter.map(|a| a.handle.clone()) } else { None };
             stress::start(cfg, self.state.clone(), self.cancel.clone(), inproc_adapter, context)
         };
         self.message = match result {

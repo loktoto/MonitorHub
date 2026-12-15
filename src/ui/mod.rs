@@ -318,7 +318,7 @@ impl Page {
     }
 }
 
-pub const STRESS_KINDS: [(Kind, &str, &str, &str, &str); 7] = [
+pub const STRESS_KINDS: [(Kind, &str, &str, &str, &str); 8] = [
     (Kind::Cpu, "CPU Compute", "CPU 運算測試", "CPU 计算测试", "Multi-thread ALU / FMA / Blend verify"),
     (Kind::Gpu, "GPU Check", "GPU 測試", "GPU 测试", "Compute shader verification"),
     (Kind::Memory, "Memory", "記憶體測試", "内存测试", "Structured RAM byte-pattern verify"),
@@ -326,6 +326,7 @@ pub const STRESS_KINDS: [(Kind, &str, &str, &str, &str); 7] = [
     (Kind::Combined, "Combined", "CPU 與記憶體組合測試", "CPU 与内存组合测试", "Combined CPU + RAM load"),
     (Kind::Vram, "VRAM", "VRAM 測試", "VRAM 测试", "GPU memory pattern readback verify"),
     (Kind::Power, "Power", "電源供應測試", "电源供应测试", "Maximum CPU + GPU power draw"),
+    (Kind::Custom, "Combined+", "自訂組合測試", "自定义组合测试", "Any CPU/RAM/GPU/VRAM combination"),
 ];
 
 pub fn kind_label(kind: Kind) -> &'static str {
@@ -337,6 +338,7 @@ pub fn kind_label(kind: Kind) -> &'static str {
         Kind::Combined => "Combined CPU + memory",
         Kind::Vram => "VRAM memory",
         Kind::Power => "Power supply (CPU + GPU)",
+        Kind::Custom => "Combined (custom)",
     }
 }
 
@@ -349,6 +351,7 @@ pub fn localized_kind_label(kind: Kind, locale: Locale) -> &'static str {
         Kind::Combined => locale.text("Combined CPU + memory", "CPU + 記憶體綜合負載", "CPU + 内存综合负载"),
         Kind::Vram => locale.text("VRAM memory", "VRAM 記憶體驗證", "VRAM 内存验证"),
         Kind::Power => locale.text("Power supply (CPU + GPU)", "電源供應負載 (CPU + GPU)", "电源供应负载 (CPU + GPU)"),
+        Kind::Custom => locale.text("Combined (custom)", "自訂組合負載", "自定义组合负载"),
     }
 }
 

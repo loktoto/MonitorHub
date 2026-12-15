@@ -483,6 +483,12 @@ pub(crate) struct App {
     pub pin_workers: bool,
     pub gpu_all_adapters: bool,
     pub schedule_start: String,
+    pub mem_custom_enabled: bool,
+    pub mem_custom_patterns: Vec<MemPattern>,
+    pub combined_cpu: bool,
+    pub combined_memory: bool,
+    pub combined_gpu: bool,
+    pub combined_vram: bool,
     pub delay_start_secs: u64,
     pub mib: usize,
     pub disk_write_limit_mib: u64,
@@ -655,6 +661,12 @@ impl App {
             pin_workers: false,
             gpu_all_adapters: false,
             schedule_start: String::new(),
+            mem_custom_enabled: !settings.memory_preset.trim().is_empty(),
+            mem_custom_patterns: settings.memory_preset.split(',').filter_map(MemPattern::from_name).collect(),
+            combined_cpu: true,
+            combined_memory: true,
+            combined_gpu: false,
+            combined_vram: false,
             delay_start_secs: 0,
             mib: settings.mib.clamp(1, 16_384),
             disk_write_limit_mib: settings.disk_write_limit_mib.clamp(settings.mib.clamp(1, 16_384) as u64, MAX_DISK_WRITE_CAP_MIB),
@@ -758,6 +770,11 @@ impl App {
             auto_stop_on_heat: self.auto_stop_on_heat,
             pinned_sensors: self.pinned_sensors.clone(),
             history_path: self.history_path.clone(),
+            memory_preset: if self.mem_custom_enabled {
+                self.mem_custom_patterns.iter().map(|p| format!("{p:?}")).collect::<Vec<_>>().join(",")
+            } else {
+                String::new()
+            },
             log_path: self.log_path.clone(),
             sensor_log_path: self.sensor_log_path.clone(),
             report: self.report.clone(),

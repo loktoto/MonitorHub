@@ -161,6 +161,7 @@ pub struct Settings {
     pub pinned_sensors: Vec<String>,
     /// Default export paths.
     pub history_path: String,
+    pub memory_preset: String,
     pub log_path: String,
     pub sensor_log_path: String,
     pub report: String,
@@ -197,6 +198,7 @@ impl Default for Settings {
             auto_stop_on_heat: false,
             pinned_sensors: Vec::new(),
             history_path: "monitor-hub-history.csv".into(),
+            memory_preset: String::new(),
             log_path: "monitor-hub-session.csv".into(),
             sensor_log_path: "monitor-hub-sensor.csv".into(),
             report: "monitor-hub-report.txt".into(),

@@ -1,10 +1,19 @@
-use crate::stress::ResultRecord;
+use crate::stress::{Config, ResultRecord};
 use std::{fs::OpenOptions, io::Write, path::Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Text,
     Json,
+}
+
+fn custom_subsystems(config: &Config) -> String {
+    [("CPU", config.combined_cpu), ("Memory", config.combined_memory), ("GPU", config.combined_gpu), ("VRAM", config.combined_vram)]
+        .iter()
+        .filter(|(_, on)| *on)
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>()
+        .join(" + ")
 }
 
 pub fn export(path: &Path, format: Format, records: &[ResultRecord]) -> Result<(), String> {
@@ -34,6 +43,14 @@ pub fn export(path: &Path, format: Format, records: &[ResultRecord]) -> Result<(
                         "workers {}, workload {}, GPU {}",
                         r.config.workers,
                         r.config.cpu_workload.label(),
+                        r.config.gpu_adapter.as_deref().unwrap_or("not selected")
+                    ),
+                    crate::stress::Kind::Custom => format!(
+                        "custom combination [{}], workers {}, memory {} MiB, pattern {}, GPU {}",
+                        custom_subsystems(&r.config),
+                        r.config.workers,
+                        r.config.mib,
+                        r.config.mem_pattern.label(),
                         r.config.gpu_adapter.as_deref().unwrap_or("not selected")
                     ),
                 };
@@ -83,6 +100,7 @@ pub fn render_certificate(record: &ResultRecord, peak_c: Option<f32>) -> String 
         }
         crate::stress::Kind::Vram => format!("VRAM: {} MiB pattern check", record.config.mib),
         crate::stress::Kind::Power => format!("CPU workers: {}, GPU power load", record.config.workers),
+        crate::stress::Kind::Custom => format!("Custom combination: {}", custom_subsystems(&record.config)),
     };
     let verified = record.verified_units.map(|n| n.to_string()).unwrap_or_else(|| "unknown".into());
     let peak = peak_c.map(|v| format!("{v:.0} °C observed during this run")).unwrap_or_else(|| "not recorded".into());

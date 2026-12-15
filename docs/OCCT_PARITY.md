@@ -21,9 +21,9 @@
 | CPU:Linpack（高熱量最大功耗、指令集揀選） | Linpack workload：FP64 矩陣乘法 + 每個輸出元素嘅 golden checksum 驗證；VectorFMA 喺支援 AVX-512 嘅 CPU 用 AVX-512 kernel（8×f64，runtime 偵測，Rust 1.89 stable intrinsics），其次 AVX2，否則 scalar | ✓ / ◐（矩陣尺寸 64/128/256，唔係 OCCT 嗰種 2–4 GB Intel Linpack 設定） |
 | GPU:3D（渲染壓力 + 錯誤偵測） | GPU verified compute：每 dispatch 逐字讀回驗證，另有 Adaptive 動態負載模式（dispatch 大細週期變化＋transient spike，全部讀回驗證）；冇 Unreal 渲染路徑，唔係遊戲畫面 artefact 測試 | ◐ |
 | GPU:Memtest / VRAM 測試 | VRAM sweep：pattern buffers 同時持有（64 MiB chunks），總量可手動揀 16 MiB–16 GiB，或開「Full VRAM sweep」用專用 VRAM 減 staging/預留後嘅大部份容量；每 sweep 逐塊寫 pattern 再逐字讀回，出錯報 global word index/expected/actual；會先檢查總量+staging 是否 fit dedicated VRAM | ✓（RTX 2080 Ti 22,528 MiB 實測：手動 512 MiB 0.46s 通過、全掃 21,120 MiB 6.9s 通過，0 mismatch；非 Windows 全掃視乎 adapter 有冇報 dedicated VRAM） |
-| RAM / Memory 測試 | Memory patterns ×7（Alternating、Checkerboard、WalkingZero、WalkingOne、Solid 00/FF blocks、AddressWords、PseudoRandom），按可用 RAM 安全百分比定大小，Timed/Continuous/Passes 三種模式；picker 自動列出全部 pattern | ✓ |
+| RAM / Memory 測試 | Memory patterns ×7（Alternating、Checkerboard、WalkingZero、WalkingOne、Solid 00/FF blocks、AddressWords、PseudoRandom），可揀「Custom pattern sequence」自訂組合順序做 preset（存入 settings `memory_preset`，匯出報告亦包含序列）；按可用 RAM 安全百分比定大小，Timed/Continuous/Passes 三種模式 | ✓ |
 | Power Supply（CPU+GPU 同時最大功耗） | Power 檢查：CPU（可用 Linpack）+ GPU 同時跑，結果 merge，GPU 冇 adapter 就明確回 Unavailable | ✓（新加入；RTX 2080 Ti 實測 0 錯誤） |
-| Combined CPU+RAM／任意組合 | Combined（CPU + Memory 同時行同 Power（CPU+GPU）係固定組合；任選多項（例如 CPU+RAM+3D+VRAM）同時並行 ✗ | ✓ / ✗ |
+| Combined（固定組合 + 任意組合） | Combined = CPU + RAM；Power = CPU + GPU；另外有 `Kind::Custom`「Combined+」：CPU／RAM／GPU／VRAM 任選至少兩項同時並行跑，各自保留安全上限同驗證，結果合併 | ✓（RTX 2080 Ti + Ryzen 實測 CPU+RAM+GPU 三系統 2s：587,885 rounds + 240 passes + 26,756 dispatches，0 錯誤） |
 | 即時監察圖（溫度/電壓/風扇/功耗/時脈、min/max/avg） | Overview / Thermals / History：per-core 溫度時脈、GPU 功耗電壓限制、session 統計；電壓視乎 provider（PawnIO/NVML/NVAPI/ADL/PDH）有冇提供 | ✓ |
 | 過熱/電壓自動停止、錯誤提示音 | Thermal auto-stop（連續新取樣超限先停）＋ Stop on first error 開關；錯誤完成時 Windows 提示音（MessageBeep），其他平台以 FAILED 報告＋log 提示 | ✓ |
 | 錯誤定位報告 | ErrorDetail：pass、offset、expected vs actual（記憶體／檔案），GPU 報到 word index；每 run 保留頭 8 項詳情並計總數 | ✓ |
@@ -38,11 +38,11 @@
 
 ## 點用新功能
 
-- **Stress Lab**（`Page::Tests`）：模式列有 CPU、GPU、Memory、File I/O、CPU + RAM、VRAM、Power。
+- **Stress Lab**（`Page::Tests`）：模式列有 CPU、GPU、Memory、File I/O、CPU + RAM、VRAM、Power、Combined+（自訂組合）。
   - VRAM：揀 GPU adapter，拉「VRAM MiB」滑桿（16–16384，對數刻度），或開「Full VRAM sweep」。
   - Power：CPU workload（建議 Linpack）+ GPU load 同時跑。
   - CPU 測試下面有「Data set」揀 Small/Medium/Large（影響 Blend 緩衝同 Linpack 矩陣大小）。
-  - 面板底部有「Stop on first error」開關同「Delayed start」秒數。
+  - 面板底部有「Stop on first error」開關、「Delayed start」秒數同「Start at (HH:MM / YYYY-MM-DD HH:MM)」排程。
 - **Benchmark（CLI）**：
 
   ```sh

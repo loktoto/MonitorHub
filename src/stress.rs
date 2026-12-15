@@ -47,6 +47,9 @@ pub enum Kind {
     Vram,
     /// CPU and GPU loaded at the same time to draw maximum system power.
     Power,
+    /// Any combination (at least two) of CPU, memory, GPU and VRAM
+    /// subsystems running at the same time.
+    Custom,
 }
 impl Kind {
     pub fn unit(self) -> &'static str {
@@ -55,7 +58,7 @@ impl Kind {
             Self::Gpu => "compute dispatches",
             Self::Memory => "memory passes",
             Self::Disk => "file passes",
-            Self::Combined | Self::Power => "work units",
+            Self::Combined | Self::Power | Self::Custom => "work units",
             Self::Vram => "vram passes",
         }
     }
@@ -68,6 +71,7 @@ impl Kind {
             Self::Combined => "Combined CPU + memory",
             Self::Vram => "VRAM memory",
             Self::Power => "Power supply (CPU + GPU)",
+            Self::Custom => "Combined (custom)",
         }
     }
 }
@@ -207,6 +211,10 @@ impl MemPattern {
             Self::AddressWords => "Address words",
             Self::PseudoRandom => "Pseudo-random bytes",
         }
+    }
+    /// Lookup by variant name (used for the persisted memory preset).
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| format!("{p:?}") == name.trim())
     }
     fn pseudo_word(word_index: u64) -> u64 {
         let mut x = word_index.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -539,6 +547,14 @@ pub struct Config {
     /// Run the GPU/VRAM/Power load on every discovered hardware adapter in
     /// parallel instead of only the selected one.
     pub gpu_all_adapters: bool,
+    /// Custom memory preset: pattern sequence for the memory subsystem
+    /// (empty = the single `mem_pattern`).
+    pub mem_patterns: Vec<MemPattern>,
+    /// Custom-combination subsystem selection (`Kind::Custom` only).
+    pub combined_cpu: bool,
+    pub combined_memory: bool,
+    pub combined_gpu: bool,
+    pub combined_vram: bool,
     /// Wait this long after Start before any load is applied (0 = immediate).
     pub delay_start_secs: u64,
 }
@@ -564,6 +580,11 @@ impl Default for Config {
             vram_full: false,
             pin_workers: false,
             gpu_all_adapters: false,
+            mem_patterns: Vec::new(),
+            combined_cpu: false,
+            combined_memory: false,
+            combined_gpu: false,
+            combined_vram: false,
             delay_start_secs: 0,
         }
     }
@@ -584,6 +605,10 @@ impl Config {
                 }
                 Kind::Memory | Kind::Disk => 1,
                 Kind::Combined => cpu.saturating_add(1),
+                Kind::Custom => {
+                    let n = u64::from(self.combined_memory) + u64::from(self.combined_vram);
+                    cpu.saturating_mul(u64::from(self.combined_cpu)).saturating_add((GPU_DISPATCHES_PER_PASS * u64::from(self.combined_gpu)).saturating_add(n))
+                }
                 Kind::Power => cpu.saturating_add(GPU_DISPATCHES_PER_PASS),
             };
             self.target_passes.saturating_mul(per_pass)
@@ -616,6 +641,9 @@ impl serde::Serialize for Config {
             Kind::Memory => {
                 out.serialize_field("memory_mib", &self.mib)?;
                 out.serialize_field("pattern", &self.mem_pattern)?;
+                if !self.mem_patterns.is_empty() {
+                    out.serialize_field("memory_patterns", &self.mem_patterns)?;
+                }
             }
             Kind::Disk => {
                 out.serialize_field("file_mib", &self.mib)?;
@@ -629,6 +657,9 @@ impl serde::Serialize for Config {
                 out.serialize_field("dataset", &self.dataset)?;
                 out.serialize_field("memory_mib", &self.mib)?;
                 out.serialize_field("pattern", &self.mem_pattern)?;
+                if !self.mem_patterns.is_empty() {
+                    out.serialize_field("memory_patterns", &self.mem_patterns)?;
+                }
             }
             Kind::Vram => {
                 out.serialize_field("vram_mib", &self.mib)?;
@@ -643,6 +674,35 @@ impl serde::Serialize for Config {
                 out.serialize_field("dataset", &self.dataset)?;
                 out.serialize_field("gpu_adapter", &self.gpu_adapter)?;
                 out.serialize_field("intensity", &self.gpu_intensity)?;
+            }
+            Kind::Custom => {
+                out.serialize_field("combined_cpu", &self.combined_cpu)?;
+                out.serialize_field("combined_memory", &self.combined_memory)?;
+                out.serialize_field("combined_gpu", &self.combined_gpu)?;
+                out.serialize_field("combined_vram", &self.combined_vram)?;
+                if self.combined_cpu {
+                    out.serialize_field("workers", &self.workers)?;
+                    out.serialize_field("cpu_workload", &self.cpu_workload)?;
+                    out.serialize_field("dataset", &self.dataset)?;
+                }
+                if self.combined_memory || self.combined_vram {
+                    out.serialize_field("mib", &self.mib)?;
+                }
+                if self.combined_memory {
+                    out.serialize_field("pattern", &self.mem_pattern)?;
+                    if !self.mem_patterns.is_empty() {
+                        out.serialize_field("memory_patterns", &self.mem_patterns)?;
+                    }
+                }
+                if self.combined_gpu || self.combined_vram {
+                    out.serialize_field("gpu_adapter", &self.gpu_adapter)?;
+                }
+                if self.combined_gpu {
+                    out.serialize_field("intensity", &self.gpu_intensity)?;
+                }
+                if self.combined_vram && self.vram_full {
+                    out.serialize_field("vram_full", &true)?;
+                }
             }
         }
         if self.delay_start_secs > 0 {
@@ -891,6 +951,12 @@ fn start_with(
         Kind::Combined => (1..=MAX_WORKERS).contains(&config.workers) && (1..=MAX_MEMORY_MIB).contains(&config.mib),
         Kind::Vram => (1..=MAX_VRAM_MIB).contains(&config.mib),
         Kind::Power => (1..=MAX_WORKERS).contains(&config.workers),
+        Kind::Custom => {
+            let subsystems = [config.combined_cpu, config.combined_memory, config.combined_gpu, config.combined_vram].iter().filter(|b| **b).count();
+            subsystems >= 2
+                && (!config.combined_cpu || (1..=MAX_WORKERS).contains(&config.workers))
+                && (!config.combined_memory && !config.combined_vram || (1..=MAX_VRAM_MIB).contains(&config.mib))
+        }
     };
     let delay_valid = config.delay_start_secs <= MAX_DELAY_START_SECS;
     if !(mode_valid && kind_valid && delay_valid) {
@@ -919,6 +985,7 @@ fn start_with(
         s.active_config = Some(config.clone());
         let worker_count = match config.kind {
             Kind::Cpu | Kind::Combined | Kind::Power => config.workers,
+            Kind::Custom if config.combined_cpu => config.workers,
             _ => 1,
         };
         s.live = Progress { units: 0, unit_label: config.kind.unit(), errors: 0, phase: "Preparing…".into(), worker_ok: vec![true; worker_count] };
@@ -952,6 +1019,7 @@ fn start_with(
                 Kind::Disk => disk(&config, &cancel, deadline, &state),
                 Kind::Combined => combined(&config, &cancel, deadline, &state),
                 Kind::Power => power(&config, adapter.as_ref(), &cancel, deadline, &state),
+                Kind::Custom => custom(&config, adapter.as_ref(), &cancel, deadline, &state),
             }))
             .unwrap_or_else(|_| Err(TestError::Failed("Test worker panicked; no result was verified".into())))
         };
@@ -1431,21 +1499,29 @@ fn memory(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mut
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(requested as usize).map_err(|e| format!("Allocation failed: {e}"))?;
     bytes.resize(requested as usize, 0u8);
-    let pattern = c.mem_pattern;
+    let patterns: Vec<MemPattern> = if c.mem_patterns.is_empty() { vec![c.mem_pattern] } else { c.mem_patterns.clone() };
+    let pattern_desc = if patterns.len() == 1 {
+        patterns[0].label().to_owned()
+    } else {
+        format!("custom sequence [{}]", patterns.iter().map(|p| p.label()).collect::<Vec<_>>().join(" + "))
+    };
+    let mut seq = 0usize;
     let target_passes = (c.run_mode == RunMode::Passes).then_some(c.target_passes);
     let mut passes = 0u64;
     let mut errors: Vec<ErrorDetail> = Vec::new();
     let mut error_count = 0u64;
     let mut last_publish = Instant::now();
     while !reached_deadline(deadline) && !cancel.load(Ordering::Relaxed) && target_passes.is_none_or(|t| passes < t) {
+        let pattern = patterns[seq % patterns.len()];
+        seq += 1;
         // Fill with the deterministic per-byte pattern for this pass. Check
         // cancellation per 1 MiB block so Stop stays responsive on large regions.
         for (block, chunk) in bytes.chunks_mut(1024 * 1024).enumerate() {
             if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
-                publish(live, passes, error_count, pattern.label());
+                publish(live, passes, error_count, pattern_desc.as_str());
                 return Ok(Outcome {
                     verified: passes,
-                    detail: format!("{passes} complete write/read passes over {} MiB with {}", c.mib, pattern.label()),
+                    detail: format!("{passes} complete write/read passes over {} MiB with {}", c.mib, pattern_desc.as_str()),
                     errors,
                     error_count,
                 });
@@ -1458,10 +1534,10 @@ fn memory(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mut
         // record (first mismatching byte per 1 MiB block) like a memory diagnostic.
         'verify: for (block, chunk) in bytes.chunks(1024 * 1024).enumerate() {
             if cancel.load(Ordering::Relaxed) || reached_deadline(deadline) {
-                publish(live, passes, error_count, pattern.label());
+                publish(live, passes, error_count, pattern_desc.as_str());
                 return Ok(Outcome {
                     verified: passes,
-                    detail: format!("{passes} complete write/read passes over {} MiB with {}", c.mib, pattern.label()),
+                    detail: format!("{passes} complete write/read passes over {} MiB with {}", c.mib, pattern_desc.as_str()),
                     errors,
                     error_count,
                 });
@@ -1482,26 +1558,26 @@ fn memory(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &Mut
                 publish(live, passes, error_count, "Memory patterns");
                 continue;
             }
-            let detail = format!("{error_count} byte mismatch(es) in pass {} with {}", passes + 1, pattern.label());
+            let detail = format!("{error_count} byte mismatch(es) in pass {} with {}", passes + 1, pattern_desc.as_str());
             publish(live, passes, error_count, "Memory patterns");
             return Ok(Outcome { verified: passes, detail, errors, error_count });
         }
         passes += 1;
         if last_publish.elapsed() >= Duration::from_millis(200) {
             last_publish = Instant::now();
-            publish(live, passes, error_count, pattern.label());
+            publish(live, passes, error_count, pattern_desc.as_str());
         }
     }
-    publish(live, passes, error_count, pattern.label());
+    publish(live, passes, error_count, pattern_desc.as_str());
     if error_count > 0 {
         return Ok(Outcome {
             verified: passes,
-            detail: format!("{passes} complete write/read passes over {} MiB with {}; {error_count} mismatch(es) recorded", c.mib, pattern.label()),
+            detail: format!("{passes} complete write/read passes over {} MiB with {}; {error_count} mismatch(es) recorded", c.mib, pattern_desc.as_str()),
             errors,
             error_count,
         });
     }
-    Ok(Outcome::new(passes, format!("{passes} complete write/read passes over {} MiB with {}; no mismatches detected", c.mib, pattern.label())))
+    Ok(Outcome::new(passes, format!("{passes} complete write/read passes over {} MiB with {}; no mismatches detected", c.mib, pattern_desc.as_str())))
 }
 
 pub(crate) struct Scratch(PathBuf);
@@ -1605,6 +1681,10 @@ fn disk_with_cap(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, cap
 /// errors, keeps the first mismatch details, preserves Unavailable, and
 /// joins any hard failures.
 fn merge_pair(prefix: &str, phase: &str, parts: [(&str, Result<Outcome, TestError>); 2], live: &Mutex<State>) -> Result<Outcome, TestError> {
+    merge_parts(prefix, phase, parts.into_iter().map(|(n, r)| (n.to_owned(), r)).collect(), live)
+}
+
+fn merge_parts(prefix: &str, phase: &str, parts: Vec<(String, Result<Outcome, TestError>)>, live: &Mutex<State>) -> Result<Outcome, TestError> {
     let (mut verified, mut errors, mut error_count) = (0u64, Vec::new(), 0u64);
     let (mut details, mut failures) = (Vec::new(), Vec::new());
     for (name, result) in parts {
@@ -1910,6 +1990,88 @@ fn power(
     merge_pair("Power supply load (CPU + GPU)", "CPU + GPU (power)", [("CPU", cpu_result), ("GPU", gpu_result)], live)
 }
 
+/// Custom combination: any at-least-two subset of CPU / memory / GPU /
+/// VRAM subsystems running at the same time (the fixed Combined and Power
+/// checks are the two-subsystem special cases). Each subsystem keeps its
+/// own safety limits and a private live state that is merged for display.
+fn custom(
+    c: &Config,
+    adapter: Option<&crate::gpu_backend::AdapterHandle>,
+    cancel: &AtomicBool,
+    deadline: Option<Instant>,
+    live: &Mutex<State>,
+) -> Result<Outcome, TestError> {
+    let mut subsystems: Vec<(&'static str, Config)> = Vec::new();
+    if c.combined_cpu {
+        let mut cfg = c.clone();
+        cfg.kind = Kind::Cpu;
+        subsystems.push(("CPU", cfg));
+    }
+    if c.combined_memory {
+        let mut cfg = c.clone();
+        cfg.kind = Kind::Memory;
+        subsystems.push(("Memory", cfg));
+    }
+    if c.combined_gpu {
+        let mut cfg = c.clone();
+        cfg.kind = Kind::Gpu;
+        subsystems.push(("GPU", cfg));
+    }
+    if c.combined_vram {
+        let mut cfg = c.clone();
+        cfg.kind = Kind::Vram;
+        subsystems.push(("VRAM", cfg));
+    }
+    if subsystems.len() < 2 {
+        return Err(TestError::Failed("Custom combination needs at least two subsystems.".into()));
+    }
+    let cpu_at = subsystems.iter().position(|(name, _)| *name == "CPU");
+    let lives: Vec<Mutex<State>> = subsystems.iter().map(|_| Mutex::new(State::default())).collect();
+    let done = AtomicBool::new(false);
+    let merge_live = |lives: &[Mutex<State>]| {
+        let (mut units, mut errors) = (0u64, 0u64);
+        for sub in lives {
+            let state = sub.lock().map(|s| s.live.clone()).unwrap_or_default();
+            units += state.units;
+            errors += state.errors;
+        }
+        let worker_ok = cpu_at.and_then(|i| lives[i].lock().ok().map(|s| s.live.worker_ok.clone())).unwrap_or_else(|| vec![true]);
+        publish_workers(live, units, errors, "Custom combined", worker_ok);
+    };
+    let results: Vec<(String, Result<Outcome, TestError>)> = thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for ((name, cfg), sub_live) in subsystems.iter().zip(lives.iter()) {
+            let name = *name;
+            handles.push((
+                name,
+                scope.spawn(move || match name {
+                    "CPU" => cpu(cfg, cancel, deadline, sub_live),
+                    "Memory" => memory(cfg, cancel, deadline, sub_live),
+                    _ => gpu(cfg, adapter, cancel, deadline, sub_live),
+                }),
+            ));
+        }
+        let merger = scope.spawn(|| {
+            while !done.load(Ordering::Relaxed) && !reached_deadline(deadline) {
+                merge_live(&lives);
+                thread::sleep(Duration::from_millis(200));
+            }
+        });
+        let collected: Vec<(String, Result<Outcome, TestError>)> = handles
+            .into_iter()
+            .map(|(name, handle)| {
+                let result = handle.join().unwrap_or_else(|_| Err(TestError::Failed(format!("{name} worker panicked during custom combination"))));
+                (name.to_owned(), result)
+            })
+            .collect();
+        done.store(true, Ordering::Relaxed);
+        let _ = merger.join();
+        collected
+    });
+    merge_live(&lives);
+    merge_parts("Custom combination load", "Custom combined", results, live)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1944,6 +2106,31 @@ mod tests {
     fn memory_completes_a_pattern_pass() {
         let result = memory(&test_config(Kind::Memory), &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(2)), &dummy_live()).unwrap();
         assert!(!result.detail.starts_with("0 "), "{result:?}");
+    }
+    #[test]
+    fn memory_custom_sequence_completes_passes() {
+        let mut cfg = test_config(Kind::Memory);
+        cfg.run_mode = RunMode::Passes;
+        cfg.target_passes = 2;
+        cfg.mib = 1;
+        cfg.mem_patterns = vec![MemPattern::WalkingOne, MemPattern::AddressWords];
+        let result = memory(&cfg, &AtomicBool::new(false), None, &dummy_live()).unwrap();
+        assert_eq!(result.verified, 2, "{result:?}");
+        assert_eq!(result.error_count, 0, "{result:?}");
+        assert!(result.detail.contains("custom sequence"), "{}", result.detail);
+    }
+    #[test]
+    fn custom_combination_runs_cpu_and_memory_together() {
+        let mut cfg = test_config(Kind::Custom);
+        cfg.combined_cpu = true;
+        cfg.combined_memory = true;
+        let result = custom(&cfg, None, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(2)), &dummy_live()).unwrap();
+        assert!(result.verified > 0, "{result:?}");
+        assert_eq!(result.error_count, 0, "{result:?}");
+        assert!(result.detail.contains("CPU:") && result.detail.contains("Memory:"), "{}", result.detail);
+        let mut single = test_config(Kind::Custom);
+        single.combined_cpu = true;
+        assert!(matches!(custom(&single, None, &AtomicBool::new(false), None, &dummy_live()), Err(TestError::Failed(m)) if m.contains("at least two")));
     }
     #[test]
     fn memory_pass_count_mode_stops_after_exact_passes() {

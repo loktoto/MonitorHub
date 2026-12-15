@@ -1749,6 +1749,19 @@ pub fn config_summary(config: &Config) -> String {
         Kind::Power => {
             format!("{} workers · {} · GPU {} · {mode}", config.workers, config.cpu_workload.label(), config.gpu_adapter.as_deref().unwrap_or("not selected"))
         }
+        Kind::Custom => {
+            let parts = [
+                config.combined_cpu.then_some("CPU"),
+                config.combined_memory.then_some("RAM"),
+                config.combined_gpu.then_some("GPU"),
+                config.combined_vram.then_some("VRAM"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" + ");
+            format!("custom [{parts}] · {mode}")
+        }
     }
 }
 
