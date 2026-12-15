@@ -85,133 +85,99 @@ fn load_first_font(candidates: Vec<PathBuf>, max_bytes: u64, scale: f32) -> Opti
     })
 }
 
-fn system_ui_font() -> Option<std::sync::Arc<egui::FontData>> {
-    static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
-    FONT.get_or_init(|| {
-        let (candidates, scale): (Vec<PathBuf>, f32) = match std::env::consts::OS {
+fn cached_font(
+    cell: &'static OnceLock<Option<std::sync::Arc<egui::FontData>>>,
+    max_bytes: u64,
+    windows_scale: f32,
+    windows: &[&str],
+    macos: &[&str],
+    linux: &[&str],
+) -> Option<std::sync::Arc<egui::FontData>> {
+    cell.get_or_init(|| {
+        let os = std::env::consts::OS;
+        let candidates: Vec<PathBuf> = match os {
             "windows" => {
                 let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
-                // Segoe UI reports a taller Windows OS/2 line box (~1.33em) than Inter (~1.21em).
-                (["segoeui.ttf", "SegUIVar.ttf", "arial.ttf", "tahoma.ttf"].map(|file| directory.join(file)).into(), 0.90)
+                windows.iter().map(|file| directory.join(file)).collect()
             }
-            "macos" => (
-                [
-                    "/System/Library/Fonts/SFNS.ttf",
-                    "/System/Library/Fonts/HelveticaNeue.ttc",
-                    "/System/Library/Fonts/Helvetica.ttc",
-                    "/Library/Fonts/Arial.ttf",
-                ]
-                .into_iter()
-                .map(PathBuf::from)
-                .collect(),
-                1.0,
-            ),
-            "linux" => (
-                [
-                    "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
-                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-                    "/usr/share/fonts/TTF/DejaVuSans.ttf",
-                    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-                    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-                ]
-                .into_iter()
-                .map(PathBuf::from)
-                .collect(),
-                1.0,
-            ),
-            _ => (Vec::new(), 1.0),
+            "macos" => macos.iter().map(PathBuf::from).collect(),
+            "linux" => linux.iter().map(PathBuf::from).collect(),
+            _ => Vec::new(),
         };
-        load_first_font(candidates, 16 * 1024 * 1024, scale)
+        load_first_font(candidates, max_bytes, if os == "windows" { windows_scale } else { 1.0 })
     })
     .clone()
+}
+
+fn system_ui_font() -> Option<std::sync::Arc<egui::FontData>> {
+    static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
+    // Segoe UI reports a taller Windows OS/2 line box (~1.33em) than Inter (~1.21em).
+    cached_font(
+        &FONT,
+        16 * 1024 * 1024,
+        0.90,
+        &["segoeui.ttf", "SegUIVar.ttf", "arial.ttf", "tahoma.ttf"],
+        &["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Helvetica.ttc", "/Library/Fonts/Arial.ttf"],
+        &[
+            "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        ],
+    )
 }
 
 fn system_display_font() -> Option<std::sync::Arc<egui::FontData>> {
     static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
-    FONT.get_or_init(|| {
-        let (candidates, scale): (Vec<PathBuf>, f32) = match std::env::consts::OS {
-            "windows" => {
-                let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
-                (["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf"].map(|file| directory.join(file)).into(), 0.90)
-            }
-            "macos" => (
-                ["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Helvetica.ttc"]
-                    .into_iter()
-                    .map(PathBuf::from)
-                    .collect(),
-                1.0,
-            ),
-            "linux" => (
-                [
-                    "/usr/share/fonts/truetype/inter/Inter-SemiBold.ttf",
-                    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-                    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-                    "/usr/share/fonts/noto/NotoSans-SemiBold.ttf",
-                ]
-                .into_iter()
-                .map(PathBuf::from)
-                .collect(),
-                1.0,
-            ),
-            _ => (Vec::new(), 1.0),
-        };
-        load_first_font(candidates, 16 * 1024 * 1024, scale)
-    })
-    .clone()
+    cached_font(
+        &FONT,
+        16 * 1024 * 1024,
+        0.90,
+        &["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf"],
+        &["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Helvetica.ttc"],
+        &[
+            "/usr/share/fonts/truetype/inter/Inter-SemiBold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/noto/NotoSans-SemiBold.ttf",
+        ],
+    )
 }
 
 fn system_cjk_font() -> Option<std::sync::Arc<egui::FontData>> {
     static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
-    FONT.get_or_init(|| {
-        let candidates: Vec<PathBuf> = match std::env::consts::OS {
-            "windows" => {
-                let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
-                ["msjh.ttc", "msyh.ttc", "meiryo.ttc", "malgun.ttf"].map(|file| directory.join(file)).into()
-            }
-            "macos" => ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"].into_iter().map(PathBuf::from).collect(),
-            "linux" => [
-                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-                "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-                "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
-            ]
-            .into_iter()
-            .map(PathBuf::from)
-            .collect(),
-            _ => Vec::new(),
-        };
-        load_first_font(candidates, 40 * 1024 * 1024, 1.0)
-    })
-    .clone()
+    cached_font(
+        &FONT,
+        40 * 1024 * 1024,
+        1.0,
+        &["msjh.ttc", "msyh.ttc", "meiryo.ttc", "malgun.ttf"],
+        &["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"],
+        &[
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        ],
+    )
 }
 
 fn system_mono_font() -> Option<std::sync::Arc<egui::FontData>> {
     static FONT: OnceLock<Option<std::sync::Arc<egui::FontData>>> = OnceLock::new();
-    FONT.get_or_init(|| {
-        let candidates: Vec<PathBuf> = match std::env::consts::OS {
-            "windows" => {
-                let directory = PathBuf::from(std::env::var_os("SystemRoot")?).join("Fonts");
-                ["consola.ttf", "CascadiaMono.ttf", "lucon.ttf"].map(|file| directory.join(file)).into()
-            }
-            "macos" => ["/System/Library/Fonts/Menlo.ttc", "/System/Library/Fonts/SFNSMono.ttf", "/System/Library/Fonts/Monaco.ttf"]
-                .into_iter()
-                .map(PathBuf::from)
-                .collect(),
-            "linux" => [
-                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-                "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-                "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
-            ]
-            .into_iter()
-            .map(PathBuf::from)
-            .collect(),
-            _ => Vec::new(),
-        };
-        load_first_font(candidates, 16 * 1024 * 1024, 1.0)
-    })
-    .clone()
+    cached_font(
+        &FONT,
+        16 * 1024 * 1024,
+        1.0,
+        &["consola.ttf", "CascadiaMono.ttf", "lucon.ttf"],
+        &["/System/Library/Fonts/Menlo.ttc", "/System/Library/Fonts/SFNSMono.ttf", "/System/Library/Fonts/Monaco.ttf"],
+        &[
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+            "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+        ],
+    )
 }
 
 pub fn install_theme(ctx: &egui::Context) {

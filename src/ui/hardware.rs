@@ -1191,9 +1191,7 @@ impl App {
                             let temperature = drive.inventory_temperature_c.or_else(|| drive.health.as_ref().and_then(|h| h.temperature_c));
                             spec_row_opt(&mut smart_rows, "Inventory temperature", temperature.map(|temperature| format!("{temperature:.1} °C")));
                         }
-                        if let Some((_, counters)) = drive.smart.split_once(" · ") {
-                            spec_row(&mut smart_rows, "Inventory health counters", counters);
-                        }
+                        spec_row_opt(&mut smart_rows, "Inventory health counters", drive.smart.split_once(" · ").map(|(_, counters)| counters));
                         if let Some(h) = live {
                             if let Some(temp) = h.temperature_c {
                                 let mut t = format!("{temp:.1} °C");
@@ -1346,9 +1344,7 @@ impl App {
                     spec_row(&mut board_rows, "Board ID", specs.board_id.as_deref().unwrap_or(""));
                     spec_row(&mut board_rows, "BIOS / UEFI", specs.firmware.as_str());
                     spec_row(&mut board_rows, "TPM", specs.tpm_version.as_str());
-                    if let Some(bat) = &specs.battery {
-                        spec_row(&mut board_rows, "Battery", bat.as_str());
-                    }
+                    spec_row_opt(&mut board_rows, "Battery", specs.battery.as_deref());
                     spec_grid(ui, "mb-board", &board_rows);
 
                     ui.add_space(12.0);
@@ -1697,9 +1693,7 @@ impl App {
                 if specs.memory.channel_mode.is_empty() { ram_size_text(total) } else { format!("{} · {}", ram_size_text(total), specs.memory.channel_mode) };
             spec_row(&mut sys_rows, "Memory", mem);
         }
-        if let Some(bat) = &specs.battery {
-            spec_row(&mut sys_rows, "Battery", bat.as_str());
-        }
+        spec_row_opt(&mut sys_rows, "Battery", specs.battery.as_deref());
 
         let mut cpu_rows = Vec::new();
         spec_row(&mut cpu_rows, "Processor", specs.cpu.name.as_str());

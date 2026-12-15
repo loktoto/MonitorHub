@@ -1077,14 +1077,12 @@ mod windows {
 
     /// Keeps a console window from flashing up when the query runs at startup.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const PS_PREAMBLE: &str = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$ErrorActionPreference = 'SilentlyContinue'\n";
 
-    // The CIM inventory runs as four independent PowerShell processes in
-    // parallel threads (see `collect`): wall time is the slowest group
-    // instead of the sum of every query. Each returns a partial JSON object
-    // whose keys are merged back into the single value `apply` expects.
+    // Independent PowerShell CIM queries run in parallel threads (see
+    // `collect`): wall time is the slowest query, and each returns a partial
+    // JSON object whose keys are merged for the single value `apply` expects.
     const SCRIPT_BASE: &str = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'SilentlyContinue'
 $cs = Get-CimInstance Win32_ComputerSystem
 $bios = Get-CimInstance Win32_BIOS
 $board = Get-CimInstance Win32_BaseBoard
@@ -1141,8 +1139,6 @@ $battery = if ($bat) { [pscustomobject]@{ name = [string]$bat.Name; charge = $ba
 "#;
 
     const SCRIPT_GPU: &str = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'SilentlyContinue'
 $gpuReg = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | ForEach-Object {
   $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
   if ($p.DriverDesc) { [pscustomobject]@{ name = [string]$p.DriverDesc; bios = [string]$p.BiosVersion; bios_date = [string]$p.BiosDate; memory = [uint64]$p.'HardwareInformation.qwMemorySize' } }
@@ -1181,8 +1177,6 @@ $monitors = @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorID -Error
 "#;
 
     const SCRIPT_STORAGE: &str = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'SilentlyContinue'
 # Query MSFT_PhysicalDisk directly via CIM for speed and standard-user compatibility.
 $phys = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_PhysicalDisk)
 $disks = @($phys | ForEach-Object {
@@ -1208,8 +1202,6 @@ $diskdrives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object { [pscustomobje
 "#;
 
     const SCRIPT_VOLUMES: &str = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'SilentlyContinue'
 $volumes = @(Get-Volume | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ letter = [string]$_.DriveLetter; fs = [string]$_.FileSystem; health = [string]$_.HealthStatus; size = [uint64]$_.Size; free = [uint64]$_.SizeRemaining } })
 [pscustomobject]@{
   volumes = $volumes
@@ -1217,8 +1209,6 @@ $volumes = @(Get-Volume | Where-Object { $_.DriveLetter } | ForEach-Object { [ps
 "#;
 
     const SCRIPT_PARTITION: &str = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'SilentlyContinue'
 $partitions = @(Get-Partition -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { [pscustomobject]@{ disk = [string]$_.DiskNumber; letter = [string]$_.DriveLetter } })
 [pscustomobject]@{
   partitions = $partitions
@@ -1226,8 +1216,6 @@ $partitions = @(Get-Partition -ErrorAction SilentlyContinue | Where-Object { $_.
 "#;
 
     const SCRIPT_DRIVERS: &str = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'SilentlyContinue'
 $drivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | Where-Object { $_.DeviceClass -in @('DISPLAY','NET','HDC','SCSIADAPTER','USB','BLUETOOTH','BATTERY','MONITOR','MEDIA','MOUSE','KEYBOARD','FIRMWARE','CAMERA') } | Sort-Object DeviceClass, DeviceName | Select-Object -First 300 | ForEach-Object {
   [pscustomobject]@{ name = [string]$_.DeviceName; class = [string]$_.DeviceClass; version = [string]$_.DriverVersion; date = [string]$_.DriverDate; provider = [string]$_.DriverProviderName; signed = [bool]$_.IsSigned }
 })
@@ -1237,8 +1225,6 @@ $drivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue
 "#;
 
     const SCRIPT_DEVICES: &str = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'SilentlyContinue'
 $network = @(Get-NetAdapter | ForEach-Object { [pscustomobject]@{ name = [string]$_.Name; description = [string]$_.InterfaceDescription; media = [string]$_.PhysicalMediaType; status = [string]$_.Status; speed = [string]$_.LinkSpeed; mac = [string]$_.MacAddress } })
 $audio = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | Where-Object { $_.Name } | ForEach-Object { [string]$_.Name })
 [pscustomobject]@{
@@ -1248,8 +1234,6 @@ $audio = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | Whe
 "#;
 
     const SCRIPT_BLUETOOTH: &str = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'SilentlyContinue'
 $bluetooth = @(Get-PnpDevice -Class Bluetooth | ForEach-Object { [pscustomobject]@{ name = [string]$_.FriendlyName; status = [string]$_.Status } })
 [pscustomobject]@{
   bluetooth = $bluetooth
@@ -1257,8 +1241,6 @@ $bluetooth = @(Get-PnpDevice -Class Bluetooth | ForEach-Object { [pscustomobject
 "#;
 
     const BLUETOOTH_SCRIPT: &str = r#"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'SilentlyContinue'
 $devices = @(Get-PnpDevice -Class Bluetooth | ForEach-Object { [pscustomobject]@{ name = [string]$_.FriendlyName; status = [string]$_.Status } })
 ConvertTo-Json -InputObject $devices -Depth 3 -Compress
 "#;
@@ -1353,9 +1335,10 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
         bluetooth_from_value(&value)
     }
 
-    fn query(script: &str) -> Option<Value> {
+    fn query(body: &str) -> Option<Value> {
+        let script = format!("{PS_PREAMBLE}{body}");
         let output = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script.as_str()])
             .creation_flags(CREATE_NO_WINDOW)
             .output()
             .ok()?;
@@ -1688,22 +1671,9 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
                 }
             }
             let matched = diskdrives.iter().find(|drive| device_index.is_some() && drive.get("index").and_then(Value::as_u64) == device_index.map(u64::from));
-            let firmware = {
-                let f = text(disk.get("firmware"));
-                if !f.is_empty() {
-                    f
-                } else {
-                    matched.map(|drive| text(drive.get("firmware"))).unwrap_or_default()
-                }
-            };
-            let serial = {
-                let s = text(disk.get("serial"));
-                if !s.is_empty() {
-                    s
-                } else {
-                    matched.map(|drive| text(drive.get("serial"))).unwrap_or_default()
-                }
-            };
+            let fallback = |own: String, key: &str| if own.is_empty() { matched.map(|drive| text(drive.get(key))).unwrap_or_default() } else { own };
+            let firmware = fallback(text(disk.get("firmware")), "firmware");
+            let serial = fallback(text(disk.get("serial")), "serial");
             let mut volumes: Vec<String> = partitions
                 .iter()
                 .filter(|p| !dev_id_str.is_empty() && text(p.get("disk")) == dev_id_str)
