@@ -502,6 +502,57 @@ pub fn seconds_until_clock(now_secs_of_day: u64, hour: u32, minute: u32) -> Opti
     Some(if target >= now { target - now } else { target + 86_400 - now })
 }
 
+/// Days since 1970-01-01 for a proleptic Gregorian date (Hinnant's algorithm).
+pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * i64::from(mp) + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+/// Inverse of [`days_from_civil`].
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if month <= 2 { y + 1 } else { y }, month, day)
+}
+
+/// Parse and validate a `YYYY-MM-DD HH:MM` calendar datetime.
+pub fn parse_schedule_datetime(text: &str) -> Option<(i64, u32, u32, u32, u32)> {
+    let (date, time) = text.trim().split_once(' ')?;
+    let mut date_parts = date.split('-');
+    let year: i64 = date_parts.next()?.parse().ok()?;
+    let month: u32 = date_parts.next()?.parse().ok()?;
+    let day: u32 = date_parts.next()?.parse().ok()?;
+    if date_parts.next().is_some() || !(1970..=9999).contains(&year) {
+        return None;
+    }
+    let (hour, minute) = parse_clock(time)?;
+    // Round-trip rejects impossible dates such as Feb 30.
+    (civil_from_days(days_from_civil(year, month, day)) == (year, month, day)).then_some((year, month, day, hour, minute))
+}
+
+/// Seconds from `now` (y/m/d/h/m/s) until the `YYYY-MM-DD HH:MM` target.
+/// `None` when invalid, already past, or further than the 24 h delay cap.
+pub fn seconds_until_datetime(text: &str, now: (i64, u32, u32, u32, u32, u32)) -> Option<u64> {
+    let (year, month, day, hour, minute) = parse_schedule_datetime(text)?;
+    let target = days_from_civil(year, month, day) * 86_400 + i64::from(hour) * 3600 + i64::from(minute) * 60;
+    let (ny, nm, nd, nh, nmi, ns) = now;
+    let from = days_from_civil(ny, nm, nd) * 86_400 + i64::from(nh) * 3600 + i64::from(nmi) * 60 + i64::from(ns);
+    let diff = target - from;
+    (0..=MAX_DELAY_START_SECS as i64).contains(&diff).then_some(diff as u64)
+}
+
 /// Format a duration in seconds into a readable label (e.g., `15s`, `30m`, `4h`, `1h 30m`).
 pub fn format_duration(seconds: u64) -> String {
     let h = seconds / 3600;
@@ -2409,6 +2460,15 @@ mod tests {
         assert_eq!(seconds_until_clock(9 * 3600, 9, 0), Some(0));
         assert_eq!(seconds_until_clock(23 * 3600, 1, 0), Some(7200));
         assert_eq!(seconds_until_clock(0, 24, 0), None);
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_from_civil(2000, 1, 1), 10957);
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(days_from_civil(2024, 2, 29)), (2024, 2, 29));
+        assert_eq!(parse_schedule_datetime("2026-12-17 01:00"), Some((2026, 12, 17, 1, 0)));
+        assert_eq!(parse_schedule_datetime("2026-02-30 01:00"), None);
+        assert_eq!(seconds_until_datetime("2026-12-17 01:00", (2026, 12, 16, 23, 0, 0)), Some(7200));
+        assert_eq!(seconds_until_datetime("2026-12-16 22:00", (2026, 12, 16, 23, 0, 0)), None);
+        assert_eq!(seconds_until_datetime("2027-01-01 00:00", (2026, 12, 16, 23, 0, 0)), None);
     }
     #[test]
     fn multi_gpu_outcomes_merge_units_and_keep_first_mismatch() {

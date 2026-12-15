@@ -1411,6 +1411,17 @@ impl App {
                             };
                         }
                     });
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        text_field(ui, &mut self.chart_png_path, self.locale.text("Chart PNG path", "圖表 PNG 路徑", "图表 PNG 路径"), 300.0);
+                        if ghost_button(ui, self.locale.text("Export chart PNG", "匯出圖表 PNG", "导出图表 PNG")).clicked() {
+                            self.message = match history::export_sensor_png(std::path::Path::new(&self.chart_png_path), &self.history, &selected, self.started)
+                            {
+                                Ok(()) => format!("Saved {}", self.chart_png_path),
+                                Err(error) => format!("Export failed: {error}"),
+                            };
+                        }
+                    });
                 });
             }
         });

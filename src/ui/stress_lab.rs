@@ -392,7 +392,7 @@ impl App {
                     ui.add(egui::DragValue::new(&mut self.delay_start_secs).range(0..=MAX_DELAY_START_SECS).suffix(" s"));
                 });
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(self.locale.text("Start at (HH:MM)", "喺此時間開始", "在此时间开始"));
+                    ui.label(self.locale.text("Start at (HH:MM or YYYY-MM-DD HH:MM)", "喺此時間開始（HH:MM 或日期）", "在此时间开始（HH:MM 或日期）"));
                     text_field(ui, &mut self.schedule_start, "HH:MM", 90.0);
                 });
             });
@@ -569,9 +569,11 @@ impl App {
         self.shown_progress = 0.0;
         let adapter = if matches!(self.kind, Kind::Gpu | Kind::Vram | Kind::Power | Kind::Custom) { s.adapters.get(self.gpu_index) } else { None };
         let gpu_name = adapter.map(|a| format!("{} · {}", a.name, a.backend));
-        // A valid HH:MM schedule overrides the relative delayed-start value.
+        // A valid HH:MM or YYYY-MM-DD HH:MM schedule overrides the relative
+        // delayed-start value.
         let delay_start_secs = monitor_hub::stress::parse_clock(&self.schedule_start)
             .and_then(|(h, m)| monitor_hub::stress::seconds_until_clock(crate::local_seconds_of_day(), h, m))
+            .or_else(|| monitor_hub::stress::seconds_until_datetime(&self.schedule_start, crate::local_datetime()))
             .unwrap_or(self.delay_start_secs);
         let cfg = Config {
             kind: self.kind,

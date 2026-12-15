@@ -131,8 +131,9 @@ fn beep_on_error() {
 #[cfg(not(target_os = "windows"))]
 fn beep_on_error() {}
 
-/// Seconds since local midnight (Windows local time; UTC elsewhere).
-pub(crate) fn local_seconds_of_day() -> u64 {
+/// Current local (Windows) or UTC (other platforms) date/time components
+/// as (year, month, day, hour, minute, second).
+pub(crate) fn local_datetime() -> (i64, u32, u32, u32, u32, u32) {
     #[cfg(target_os = "windows")]
     {
         #[repr(C)]
@@ -155,12 +156,21 @@ pub(crate) fn local_seconds_of_day() -> u64 {
         unsafe {
             GetLocalTime(&mut t);
         }
-        u64::from(t.hour) * 3600 + u64::from(t.minute) * 60 + u64::from(t.second)
+        (i64::from(t.year), u32::from(t.month), u32::from(t.day), u32::from(t.hour), u32::from(t.minute), u32::from(t.second))
     }
     #[cfg(not(target_os = "windows"))]
     {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() % 86_400).unwrap_or(0)
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let (y, m, d) = monitor_hub::stress::civil_from_days((secs / 86_400) as i64);
+        let sod = secs % 86_400;
+        (y, m, d, (sod / 3600) as u32, ((sod / 60) % 60) as u32, (sod % 60) as u32)
     }
+}
+
+/// Seconds since local midnight.
+pub(crate) fn local_seconds_of_day() -> u64 {
+    let (_, _, _, h, m, s) = local_datetime();
+    u64::from(h) * 3600 + u64::from(m) * 60 + u64::from(s)
 }
 
 fn run_cpu_benchmark(json: bool) -> Result<(), String> {
@@ -550,6 +560,7 @@ pub(crate) struct App {
     pub selected_temp_key: String,
     pub compare_temp_keys: Vec<String>,
     pub sensor_log_path: String,
+    pub chart_png_path: String,
 
     pub system_report_path: String,
     pub system_report_format: Format,
@@ -725,6 +736,7 @@ impl App {
             selected_temp_key: String::new(),
             compare_temp_keys: Vec::new(),
             sensor_log_path: non_empty(&settings.sensor_log_path, "monitor-hub-sensor.csv"),
+            chart_png_path: "monitor-hub-chart.png".into(),
             system_report_path: String::new(),
             system_report_format: Format::Text,
             system_report_redact: true,
