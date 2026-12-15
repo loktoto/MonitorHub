@@ -23,16 +23,17 @@
 | GPU:Memtest / VRAM 測試 | VRAM sweep：pattern buffers 同時持有（64 MiB chunks），總量可手動揀 16 MiB–16 GiB，或開「Full VRAM sweep」用專用 VRAM 減 staging/預留後嘅大部份容量；每 sweep 逐塊寫 pattern 再逐字讀回，出錯報 global word index/expected/actual；會先檢查總量+staging 是否 fit dedicated VRAM | ✓（RTX 2080 Ti 22,528 MiB 實測：手動 512 MiB 0.46s 通過、全掃 21,120 MiB 6.9s 通過，0 mismatch；非 Windows 全掃視乎 adapter 有冇報 dedicated VRAM） |
 | RAM / Memory 測試 | Memory patterns ×7（Alternating、Checkerboard、WalkingZero、WalkingOne、Solid 00/FF blocks、AddressWords、PseudoRandom），按可用 RAM 安全百分比定大小，Timed/Continuous/Passes 三種模式；picker 自動列出全部 pattern | ✓ |
 | Power Supply（CPU+GPU 同時最大功耗） | Power 檢查：CPU（可用 Linpack）+ GPU 同時跑，結果 merge，GPU 冇 adapter 就明確回 Unavailable | ✓（新加入；RTX 2080 Ti 實測 0 錯誤） |
-| Combined CPU+RAM | Combined（CPU + Memory 同時行） | ✓ |
+| Combined CPU+RAM／任意組合 | Combined（CPU + Memory 同時行同 Power（CPU+GPU）係固定組合；任選多項（例如 CPU+RAM+3D+VRAM）同時並行 ✗ | ✓ / ✗ |
 | 即時監察圖（溫度/電壓/風扇/功耗/時脈、min/max/avg） | Overview / Thermals / History：per-core 溫度時脈、GPU 功耗電壓限制、session 統計；電壓視乎 provider（PawnIO/NVML/NVAPI/ADL/PDH）有冇提供 | ✓ |
 | 過熱/電壓自動停止、錯誤提示音 | Thermal auto-stop（連續新取樣超限先停）＋ Stop on first error 開關；錯誤完成時 Windows 提示音（MessageBeep），其他平台以 FAILED 報告＋log 提示 | ✓ |
 | 錯誤定位報告 | ErrorDetail：pass、offset、expected vs actual（記憶體／檔案），GPU 報到 word index；每 run 保留頭 8 項詳情並計總數 | ✓ |
-| 延遲開始 / 排程 | Delayed start 0–86400 秒（24 小時內任何延遲，開始前可取消）；日曆日期排程 ✗ | ✓ / ✗ |
+| 延遲開始 / 排程 | Delayed start 0–86400 秒（24 小時，開始前可取消）＋「Start at (HH:MM)」時鐘排程：自動計到下一個該時刻（今日無就聽日），Windows 用本機時間；指定日期排程 ✗ | ✓ / ✗ |
 | 測試時間 1 分鐘至 24 小時／無限 | Timed 1 秒–24 小時、Continuous（直到停止/Esc）、Pass count | ✓ |
 | 延遲/頻寬 + CPU Benchmark | `monitor-hub --latency-bench`（別名 `--memory-bench`）：32 KiB–64 MiB pointer-chase latency 同循序頻寬；`--cpu-bench`：IntegerVerify/FloatFMA/Linpack 各 2 秒 deterministic rounds/s（--json 可機讀） | ✓（CLI；GUI 面板內的 rounds/s 同既有） |
 | 報告匯出（PNG/HTML/TXT/JSON/CSV）同 Certificate | Text/JSON 報告、文字 certificate、HTML certificate（路徑 .html 副檔名，含 verdict 色帶）、CSV telemetry recorder + history CSV；PNG 圖表匯出 ✗ | ◐ |
 | Throttling 偵測 | GPU 頁顯示 NVML throttle reasons；溫度／功耗限制一併顯示 | ✓（視乎 provider） |
-| 多 GPU 同時測試 | 每次跑揀一個 adapter（GPU/VRAM/Power）；多 adapter 同時跑 ✗ | ◐ |
+| 多 GPU 同時測試 | GPU／VRAM／Power 揀「All GPUs simultaneously」：每部 hardware adapter 一條thread 平行跑同一 verified dispatch／VRAM sweep，結果合併（units 加總、第一個 mismatch 保留）；software adapter 唔計。得一部 hardware GPU 時自動行單 adapter 路徑。GPU/VRAM 多 adapter 模式用 in-process（唔經隔離 worker），單 adapter 先經 worker process | ✓ |
+| System Tuning（超頻/電壓調整） | Monitor Hub 係 read-only 監察設計，唔寫 voltage/clock（見 COMPATIBILITY）；時脈、功耗上限、throttling 原因照常顯示。刻意唔做超頻寫入 | ✗（By design） |
 | 感測器引擎（HWiNFO shared 等） | PawnIO CPU/Super-I/O、NVML、NVAPI、AMD ADL2、PDH、DXGI、sysinfo、hwmon（Linux）、SMC（macOS），另有 HWiNFO gadget / LibreHardwareMonitor feed 開關 | ✓ |
 
 ## 點用新功能

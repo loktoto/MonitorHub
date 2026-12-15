@@ -475,6 +475,25 @@ pub fn safe_max_memory_mib(available_bytes: u64) -> usize {
     (cap as usize).clamp(1, MAX_MEMORY_MIB)
 }
 
+/// Parse an `HH:MM` clock time (24 h) from user input; `None` when invalid.
+pub fn parse_clock(text: &str) -> Option<(u32, u32)> {
+    let (hour, minute) = text.trim().split_once(':')?;
+    let hour: u32 = hour.trim().parse().ok()?;
+    let minute: u32 = minute.trim().parse().ok()?;
+    (hour <= 23 && minute <= 59).then_some((hour, minute))
+}
+
+/// Seconds from `now_secs_of_day` until the next occurrence of `hour:minute`
+/// (0 when that clock time is now, up to just under 24 h).
+pub fn seconds_until_clock(now_secs_of_day: u64, hour: u32, minute: u32) -> Option<u64> {
+    if hour > 23 || minute > 59 {
+        return None;
+    }
+    let target = u64::from(hour) * 3600 + u64::from(minute) * 60;
+    let now = now_secs_of_day % 86_400;
+    Some(if target >= now { target - now } else { target + 86_400 - now })
+}
+
 /// Format a duration in seconds into a readable label (e.g., `15s`, `30m`, `4h`, `1h 30m`).
 pub fn format_duration(seconds: u64) -> String {
     let h = seconds / 3600;
@@ -517,6 +536,9 @@ pub struct Config {
     /// Pin each CPU worker to its own logical core (worker index modulo the
     /// logical core count) where the platform supports thread affinity.
     pub pin_workers: bool,
+    /// Run the GPU/VRAM/Power load on every discovered hardware adapter in
+    /// parallel instead of only the selected one.
+    pub gpu_all_adapters: bool,
     /// Wait this long after Start before any load is applied (0 = immediate).
     pub delay_start_secs: u64,
 }
@@ -541,6 +563,7 @@ impl Default for Config {
             stop_on_error: true,
             vram_full: false,
             pin_workers: false,
+            gpu_all_adapters: false,
             delay_start_secs: 0,
         }
     }
@@ -630,6 +653,9 @@ impl serde::Serialize for Config {
         }
         if self.pin_workers {
             out.serialize_field("pin_workers", &true)?;
+        }
+        if self.gpu_all_adapters {
+            out.serialize_field("gpu_all_adapters", &true)?;
         }
         out.end()
     }
@@ -1645,19 +1671,16 @@ fn combined(c: &Config, cancel: &AtomicBool, deadline: Option<Instant>, live: &M
     merge_pair("Combined CPU + memory load", "CPU + memory", [("CPU", cpu_result), ("Memory", mem_result)], live)
 }
 
-fn gpu(
+fn gpu_dispatch(
     config: &Config,
     adapter: Option<&crate::gpu_backend::AdapterHandle>,
     cancel: &AtomicBool,
     deadline: Option<Instant>,
-    live: &Mutex<State>,
-) -> Result<Outcome, TestError> {
+    on_progress: &mut dyn FnMut(u64, u64, &str),
+) -> Result<crate::gpu_backend::ComputeOutcome, crate::gpu_backend::ComputeError> {
     let intensity = config.gpu_intensity;
     let target_dispatches = config.pass_target_units();
-    let mut on_progress = |units: u64, errors: u64, phase: &str| {
-        publish(live, units, errors, phase);
-    };
-    let result = if config.kind == Kind::Vram {
+    if config.kind == Kind::Vram {
         // VRAM sweep: pattern buffers totalling the requested (or, with
         // `vram_full`, nearly all dedicated) GPU memory are held
         // simultaneously in fixed chunks; every sweep rewrites each chunk
@@ -1666,7 +1689,7 @@ fn gpu(
         let dedicated = adapter.and_then(|a| a.info().dedicated_video_memory).filter(|d| *d > 0);
         let total = if config.vram_full {
             let Some(dedicated) = dedicated else {
-                return Err(TestError::Unavailable(
+                return Err(crate::gpu_backend::ComputeError::Unavailable(
                     "Full VRAM sweep needs an adapter that reports dedicated video memory (DXGI); pick a VRAM size instead.".into(),
                 ));
             };
@@ -1674,7 +1697,9 @@ fn gpu(
             // and driver allocations so the sweep never starves the desktop.
             let reserve = (dedicated / 16).clamp(256 * 1024 * 1024, 1024 * 1024 * 1024);
             if dedicated <= reserve + CHUNK * 2 {
-                return Err(TestError::Unavailable(format!("Dedicated video memory ({dedicated} bytes) is too small for a full sweep with staging headroom.")));
+                return Err(crate::gpu_backend::ComputeError::Unavailable(format!(
+                    "Dedicated video memory ({dedicated} bytes) is too small for a full sweep with staging headroom."
+                )));
             }
             (dedicated - reserve - CHUNK) / CHUNK * CHUNK
         } else {
@@ -1683,7 +1708,7 @@ fn gpu(
         };
         if let Some(dedicated) = dedicated {
             if total + CHUNK > dedicated {
-                return Err(TestError::Unavailable(format!(
+                return Err(crate::gpu_backend::ComputeError::Unavailable(format!(
                     "VRAM sweep needs {} bytes for pattern buffers plus one staging chunk but the adapter reports {dedicated} bytes of dedicated video memory; lower the VRAM size.",
                     total + CHUNK
                 )));
@@ -1697,7 +1722,7 @@ fn gpu(
             config.stop_on_error,
             cancel,
             deadline,
-            &mut on_progress,
+            on_progress,
         )
     } else {
         let (words, steps) = intensity.params();
@@ -1711,9 +1736,12 @@ fn gpu(
             config.stop_on_error,
             cancel,
             deadline,
-            &mut on_progress,
+            on_progress,
         )
-    };
+    }
+}
+
+fn map_compute_outcome(result: Result<crate::gpu_backend::ComputeOutcome, crate::gpu_backend::ComputeError>) -> Result<Outcome, TestError> {
     match result {
         Ok(outcome) => {
             if let Some((index, expected, actual)) = outcome.mismatch {
@@ -1732,6 +1760,108 @@ fn gpu(
         Err(crate::gpu_backend::ComputeError::Unavailable(msg)) => Err(TestError::Unavailable(msg)),
         Err(crate::gpu_backend::ComputeError::Failed(msg)) => Err(TestError::Failed(msg)),
     }
+}
+
+/// Merge per-adapter outcomes from a multi-GPU run: verified units and error
+/// counts sum, the first mismatch wins, per-adapter details are joined. If
+/// every adapter failed, the first error is returned unchanged.
+fn merge_compute_outcomes(
+    results: Vec<Result<crate::gpu_backend::ComputeOutcome, crate::gpu_backend::ComputeError>>,
+) -> Result<crate::gpu_backend::ComputeOutcome, crate::gpu_backend::ComputeError> {
+    let mut verified = 0u64;
+    let mut error_count = 0u64;
+    let mut first_mismatch = None;
+    let mut details: Vec<String> = Vec::new();
+    let mut failures: Vec<String> = Vec::new();
+    let mut first_error: Option<crate::gpu_backend::ComputeError> = None;
+    for result in results {
+        match result {
+            Ok(outcome) => {
+                verified += outcome.verified;
+                error_count += outcome.error_count;
+                if first_mismatch.is_none() {
+                    first_mismatch = outcome.mismatch;
+                }
+                details.push(outcome.detail);
+            }
+            Err(err) => {
+                let message = match &err {
+                    crate::gpu_backend::ComputeError::Unavailable(m) | crate::gpu_backend::ComputeError::Failed(m) => m.clone(),
+                };
+                failures.push(message);
+                if first_error.is_none() {
+                    first_error = Some(err);
+                }
+            }
+        }
+    }
+    if details.is_empty() {
+        return Err(first_error.expect("a failure was recorded"));
+    }
+    let mut detail = details.join(" · ");
+    if !failures.is_empty() {
+        error_count += failures.len() as u64;
+        detail.push_str(&format!("; {} adapter(s) failed: {}", failures.len(), failures.join("; ")));
+    }
+    Ok(crate::gpu_backend::ComputeOutcome { verified, detail, mismatch: first_mismatch, error_count })
+}
+
+/// Parallel multi-adapter run. Returns `None` when fewer than two hardware
+/// adapters are discovered (the caller then uses the single-adapter path).
+fn gpu_multi(
+    config: &Config,
+    adapter: Option<&crate::gpu_backend::AdapterHandle>,
+    cancel: &AtomicBool,
+    deadline: Option<Instant>,
+    live: &Mutex<State>,
+) -> Option<Result<Outcome, TestError>> {
+    adapter?;
+    let adapters: Vec<crate::gpu_backend::AdapterHandle> =
+        crate::telemetry::discover_adapters().into_iter().filter(|a| !a.software).map(|a| a.handle).collect();
+    if adapters.len() < 2 {
+        return None;
+    }
+    let total_units = Arc::new(AtomicU64::new(0));
+    let total_errors = Arc::new(AtomicU64::new(0));
+    let results: Vec<Result<crate::gpu_backend::ComputeOutcome, crate::gpu_backend::ComputeError>> = thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for handle in &adapters {
+            let total_units = Arc::clone(&total_units);
+            let total_errors = Arc::clone(&total_errors);
+            handles.push(scope.spawn(move || {
+                let mut last_units = 0u64;
+                let mut last_errors = 0u64;
+                let mut progress = |units: u64, errors: u64, phase: &str| {
+                    total_units.fetch_add(units.saturating_sub(last_units), Ordering::Relaxed);
+                    last_units = units;
+                    total_errors.fetch_add(errors.saturating_sub(last_errors), Ordering::Relaxed);
+                    last_errors = errors;
+                    publish(live, total_units.load(Ordering::Relaxed), total_errors.load(Ordering::Relaxed), phase);
+                };
+                gpu_dispatch(config, Some(handle), cancel, deadline, &mut progress)
+            }));
+        }
+        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(crate::gpu_backend::ComputeError::Failed("multi-GPU worker panicked".into())))).collect()
+    });
+    Some(map_compute_outcome(merge_compute_outcomes(results)))
+}
+
+fn gpu(
+    config: &Config,
+    adapter: Option<&crate::gpu_backend::AdapterHandle>,
+    cancel: &AtomicBool,
+    deadline: Option<Instant>,
+    live: &Mutex<State>,
+) -> Result<Outcome, TestError> {
+    if config.gpu_all_adapters {
+        if let Some(result) = gpu_multi(config, adapter, cancel, deadline, live) {
+            return result;
+        }
+    }
+    let mut on_progress = |units: u64, errors: u64, phase: &str| {
+        publish(live, units, errors, phase);
+    };
+    map_compute_outcome(gpu_dispatch(config, adapter, cancel, deadline, &mut on_progress))
 }
 
 /// Maximum-power check: CPU and GPU loads run at the same time so the power
@@ -2080,6 +2210,34 @@ mod tests {
         assert!(result.verified > 0, "pinned workers verified 0 rounds");
         assert_eq!(result.error_count, 0);
         assert!(serde_json::to_string(&cfg).unwrap().contains("\"pin_workers\":true"));
+    }
+    #[test]
+    fn clock_schedule_helpers_compute_next_occurrence() {
+        assert_eq!(parse_clock("09:30"), Some((9, 30)));
+        assert_eq!(parse_clock(" 23:59 "), Some((23, 59)));
+        assert_eq!(parse_clock("24:00"), None);
+        assert_eq!(parse_clock("12:60"), None);
+        assert_eq!(parse_clock("noon"), None);
+        assert_eq!(seconds_until_clock(9 * 3600, 9, 30), Some(1800));
+        assert_eq!(seconds_until_clock(9 * 3600, 9, 0), Some(0));
+        assert_eq!(seconds_until_clock(23 * 3600, 1, 0), Some(7200));
+        assert_eq!(seconds_until_clock(0, 24, 0), None);
+    }
+    #[test]
+    fn multi_gpu_outcomes_merge_units_and_keep_first_mismatch() {
+        use crate::gpu_backend::{ComputeError, ComputeOutcome};
+        let ok = |verified, detail: &str| Ok(ComputeOutcome { verified, detail: detail.to_owned(), mismatch: None, error_count: 0 });
+        let merged = merge_compute_outcomes(vec![ok(10, "gpu A"), ok(5, "gpu B")]).unwrap();
+        assert_eq!(merged.verified, 15);
+        assert_eq!(merged.error_count, 0);
+        assert!(merged.detail.contains("gpu A") && merged.detail.contains("gpu B"));
+        let bad = Ok(ComputeOutcome { verified: 3, detail: "gpu C".into(), mismatch: Some((7, 42, 43)), error_count: 2 });
+        let merged = merge_compute_outcomes(vec![bad, ok(1, "gpu D"), Err(ComputeError::Unavailable("no device".into()))]).unwrap();
+        assert_eq!(merged.verified, 4);
+        assert_eq!(merged.mismatch, Some((7, 42, 43)));
+        assert_eq!(merged.error_count, 3);
+        assert!(merged.detail.contains("1 adapter(s) failed"));
+        assert!(matches!(merge_compute_outcomes(vec![Err(ComputeError::Unavailable("x".into()))]), Err(ComputeError::Unavailable(_))));
     }
     #[test]
     fn memory_all_patterns_complete_a_pass() {

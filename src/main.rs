@@ -131,6 +131,38 @@ fn beep_on_error() {
 #[cfg(not(target_os = "windows"))]
 fn beep_on_error() {}
 
+/// Seconds since local midnight (Windows local time; UTC elsewhere).
+pub(crate) fn local_seconds_of_day() -> u64 {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        #[derive(Default)]
+        struct SystemTime {
+            year: u16,
+            month: u16,
+            day_of_week: u16,
+            day: u16,
+            hour: u16,
+            minute: u16,
+            second: u16,
+            millis: u16,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetLocalTime(time: *mut SystemTime);
+        }
+        let mut t = SystemTime::default();
+        unsafe {
+            GetLocalTime(&mut t);
+        }
+        u64::from(t.hour) * 3600 + u64::from(t.minute) * 60 + u64::from(t.second)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() % 86_400).unwrap_or(0)
+    }
+}
+
 fn run_cpu_benchmark(json: bool) -> Result<(), String> {
     use monitor_hub::stress::{Config, ReportContext};
     struct Row {
@@ -449,6 +481,8 @@ pub(crate) struct App {
     pub stop_on_error: bool,
     pub vram_full: bool,
     pub pin_workers: bool,
+    pub gpu_all_adapters: bool,
+    pub schedule_start: String,
     pub delay_start_secs: u64,
     pub mib: usize,
     pub disk_write_limit_mib: u64,
@@ -619,6 +653,8 @@ impl App {
             stop_on_error: true,
             vram_full: false,
             pin_workers: false,
+            gpu_all_adapters: false,
+            schedule_start: String::new(),
             delay_start_secs: 0,
             mib: settings.mib.clamp(1, 16_384),
             disk_write_limit_mib: settings.disk_write_limit_mib.clamp(settings.mib.clamp(1, 16_384) as u64, MAX_DISK_WRITE_CAP_MIB),

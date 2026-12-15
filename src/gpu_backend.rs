@@ -43,6 +43,7 @@ pub(crate) struct ComputeOutcome {
     pub error_count: u64,
 }
 
+#[derive(Debug)]
 pub(crate) enum ComputeError {
     Failed(String),
     Unavailable(String),

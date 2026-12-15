@@ -338,6 +338,10 @@ impl App {
                     ui.label(self.locale.text("Delayed start", "延遲開始", "延迟开始"));
                     ui.add(egui::DragValue::new(&mut self.delay_start_secs).range(0..=MAX_DELAY_START_SECS).suffix(" s"));
                 });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(self.locale.text("Start at (HH:MM)", "喺此時間開始", "在此时间开始"));
+                    text_field(ui, &mut self.schedule_start, "HH:MM", 90.0);
+                });
             });
 
             if fixed.is_some() {
@@ -428,6 +432,7 @@ impl App {
                     }
                 },
             );
+            toggle(ui, &mut self.gpu_all_adapters, self.locale.text("All GPUs simultaneously", "全部 GPU 同時測試", "全部 GPU 同时测试"));
         }
     }
 
@@ -489,6 +494,10 @@ impl App {
         self.shown_progress = 0.0;
         let adapter = if matches!(self.kind, Kind::Gpu | Kind::Vram | Kind::Power) { s.adapters.get(self.gpu_index) } else { None };
         let gpu_name = adapter.map(|a| format!("{} · {}", a.name, a.backend));
+        // A valid HH:MM schedule overrides the relative delayed-start value.
+        let delay_start_secs = monitor_hub::stress::parse_clock(&self.schedule_start)
+            .and_then(|(h, m)| monitor_hub::stress::seconds_until_clock(crate::local_seconds_of_day(), h, m))
+            .unwrap_or(self.delay_start_secs);
         let cfg = Config {
             kind: self.kind,
             run_mode: self.stress_mode,
@@ -500,7 +509,8 @@ impl App {
             stop_on_error: self.stop_on_error,
             vram_full: self.vram_full,
             pin_workers: self.pin_workers,
-            delay_start_secs: self.delay_start_secs,
+            gpu_all_adapters: self.gpu_all_adapters,
+            delay_start_secs,
             mib: self.mib,
             directory: PathBuf::from(&self.directory),
             gpu_adapter: gpu_name,
@@ -517,14 +527,15 @@ impl App {
             os: sysinfo::System::long_os_version().unwrap_or_else(|| "unavailable".into()),
             snapshot_age_seconds: s.updated_at.map(|t| t.elapsed().as_secs_f64()),
         };
-        let result = if matches!(cfg.kind, Kind::Gpu | Kind::Vram) {
+        let result = if matches!(cfg.kind, Kind::Gpu | Kind::Vram) && !cfg.gpu_all_adapters {
             std::env::current_exe().map_err(|e| format!("GPU worker path is unavailable: {e}")).and_then(|executable| {
                 stress::start_gpu_in_worker(cfg, self.state.clone(), self.cancel.clone(), adapter.map(|a| a.handle.clone()), context, executable)
             })
         } else {
-            // Power runs CPU+GPU in-process; every other kind needs no adapter.
-            let power_adapter = (cfg.kind == Kind::Power).then(|| adapter.map(|a| a.handle.clone())).flatten();
-            stress::start(cfg, self.state.clone(), self.cancel.clone(), power_adapter, context)
+            // Power and multi-adapter runs execute in-process; every other
+            // kind needs no adapter.
+            let inproc_adapter = if matches!(cfg.kind, Kind::Gpu | Kind::Vram | Kind::Power) { adapter.map(|a| a.handle.clone()) } else { None };
+            stress::start(cfg, self.state.clone(), self.cancel.clone(), inproc_adapter, context)
         };
         self.message = match result {
             Ok(()) => {
