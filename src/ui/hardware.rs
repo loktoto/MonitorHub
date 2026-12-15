@@ -676,8 +676,7 @@ impl App {
                         let mut rows = Vec::new();
                         for (index, adapter) in snapshot.adapters.iter().enumerate() {
                             let limits = adapter.handle.limits();
-                            spec_row(&mut rows, format!("Device {index}"), &adapter.name);
-                            spec_row(&mut rows, "Backend", &adapter.backend);
+                            spec_rows!(rows, format!("Device {index}") => &adapter.name, "Backend" => &adapter.backend);
                             spec_row(&mut rows, "PCI Vendor / Device", format!("{:#06x} / {:#06x}", adapter.vendor_id, adapter.device_id));
                             spec_row(&mut rows, "Max 2D texture", format!("{} px", limits.max_texture_dimension_2d));
                             spec_row(

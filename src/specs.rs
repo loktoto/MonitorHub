@@ -2003,6 +2003,12 @@ fn parse_battery(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    macro_rules! fields {
+        ($obj:expr, $($field:ident => $expected:expr),* $(,)?) => {
+            $( assert_eq!($obj.$field, $expected); )*
+        };
+    }
     #[cfg(target_os = "windows")]
     use serde_json::Value;
 
@@ -2085,30 +2091,22 @@ NVMExpress:
     #[test]
     fn memory_modules_are_split_per_slot() {
         let profile = parse_memory_profile(MEMORY);
-        assert_eq!(profile.ecc, Some(false));
-        assert_eq!(profile.upgradeable, Some(false));
+        fields!(profile, ecc => Some(false), upgradeable => Some(false));
         assert_eq!(profile.modules.len(), 2);
-        assert_eq!(profile.modules[0].slot, "BANK 0/ChannelA-DIMM0");
-        assert_eq!(profile.modules[0].size_bytes, Some(8_589_934_592));
+        fields!(profile.modules[0], slot => "BANK 0/ChannelA-DIMM0", size_bytes => Some(8_589_934_592));
         assert_eq!(profile.modules[1].size_bytes, Some(8_589_934_592));
         let slot_sum: u64 = profile.modules.iter().filter_map(|m| m.size_bytes).sum();
         assert_eq!(slot_sum, 16 * 1024 * 1024 * 1024);
-        assert_eq!(profile.modules[0].kind, "DDR4");
-        assert_eq!(profile.modules[0].speed_mhz, Some(2400));
-        assert_eq!(profile.modules[1].manufacturer, "Micron");
-        assert_eq!(profile.modules[1].part_number, "4ATS1G64HZ-2G6E1");
+        fields!(profile.modules[0], kind => "DDR4", speed_mhz => Some(2400));
+        fields!(profile.modules[1], manufacturer => "Micron", part_number => "4ATS1G64HZ-2G6E1");
     }
 
     #[test]
     fn graphics_profile_keeps_adapter_fields_and_ignores_displays() {
         let gpus = parse_graphics_profile(GRAPHICS);
         assert_eq!(gpus.len(), 1);
-        assert_eq!(gpus[0].name, "Intel UHD Graphics 620");
-        assert_eq!(gpus[0].vendor, "Intel");
-        assert_eq!(gpus[0].device_id, "0x3e9b");
-        assert_eq!(gpus[0].vram_bytes, Some(1_536_000_000));
-        assert_eq!(gpus[0].api, "Metal 3");
-        assert_eq!(gpus[0].bus, "Built-In");
+        fields!(gpus[0], name => "Intel UHD Graphics 620", vendor => "Intel", device_id => "0x3e9b", vram_bytes => Some(1_536_000_000));
+        fields!(gpus[0], api => "Metal 3", bus => "Built-In");
         assert!(!gpus[0].name.contains("Resolution"));
     }
 
@@ -2116,20 +2114,14 @@ NVMExpress:
     fn nvme_profile_reads_identity_and_health() {
         let drives = parse_storage_profile(NVME);
         assert_eq!(drives.len(), 1);
-        assert_eq!(drives[0].model, "WDC PC SN520 SDAPNUW-512G-1014");
-        assert_eq!(drives[0].firmware, "20110000");
-        assert_eq!(drives[0].smart, "Verified");
-        assert_eq!(drives[0].trim, Some(true));
-        assert_eq!(drives[0].link, "x2 · 8.0 GT/s");
-        assert_eq!(drives[0].capacity_bytes, Some(512_110_190_592));
+        fields!(drives[0], model => "WDC PC SN520 SDAPNUW-512G-1014", firmware => "20110000", smart => "Verified", trim => Some(true));
+        fields!(drives[0], link => "x2 · 8.0 GT/s", capacity_bytes => Some(512_110_190_592));
     }
 
     #[test]
     fn diskutil_volume_health_is_read_without_guessing() {
         let health = parse_diskutil_info(DISKUTIL).unwrap();
-        assert_eq!(health.protocol, "PCI-Express");
-        assert_eq!(health.smart, "Verified");
-        assert_eq!(health.solid_state, Some(true));
+        fields!(health, protocol => "PCI-Express", smart => "Verified", solid_state => Some(true));
         // The mount point is filled in by the caller from the volume it queried.
         assert!(health.mount.is_empty());
         assert!(parse_diskutil_info("   Volume Name: test\n").is_none());
@@ -2160,8 +2152,7 @@ NVMExpress:
     #[test]
     fn bluetooth_status_is_optional_and_does_not_collect_device_identity() {
         let info = parse_bluetooth(r#"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_on","controller_transport":"USB","controller_address":"ignored"}}]}"#).unwrap();
-        assert_eq!(info.state, Some(true));
-        assert_eq!(info.transport, "USB");
+        fields!(info, state => Some(true), transport => "USB");
         assert!(info.connected_devices.is_none());
         let connected = parse_bluetooth(r#"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_on"},"device_connected":[{"Example device":{"device_address":"ignored"}}]}]}"#).unwrap();
         assert_eq!(connected.connected_devices, Some(vec!["Example device".into()]));
@@ -2170,8 +2161,7 @@ NVMExpress:
             r#"{"Bluetooth":{"SPBluetoothDataType":{"controller_properties":{"controller_state":"attrib_off","controller_transport":"USB"}}}}"#,
         )
         .unwrap();
-        assert_eq!(nested.state, Some(false));
-        assert_eq!(nested.transport, "USB");
+        fields!(nested, state => Some(false), transport => "USB");
         assert!(parse_bluetooth("invalid").is_none());
     }
 
@@ -2261,26 +2251,19 @@ NVMExpress:
         .unwrap();
         let mut specs = SystemSpecs::default();
         windows::apply(&mut specs, &value);
-        assert_eq!(specs.model_name, "Acer Swift");
-        assert_eq!(specs.model_id, "Swift 5");
-        assert_eq!(specs.firmware, "Insyde Corp. V1.09 (2019-06-12)");
+        fields!(specs, model_name => "Acer Swift", model_id => "Swift 5", firmware => "Insyde Corp. V1.09 (2019-06-12)");
         assert_eq!(specs.board_id.as_deref(), Some("WL Carlsberg"));
         assert_eq!(specs.battery.as_deref(), Some("97% · on AC"));
         assert_eq!(specs.memory.modules.len(), 1);
-        assert_eq!(specs.memory.modules[0].kind, "DDR4");
-        assert_eq!(specs.memory.modules[0].size_bytes, Some(8_589_934_592));
-        assert_eq!(specs.volumes[0].mount, "C:\\");
-        assert_eq!(specs.volumes[0].smart, "Healthy");
+        fields!(specs.memory.modules[0], kind => "DDR4", size_bytes => Some(8_589_934_592));
+        fields!(specs.volumes[0], mount => "C:\\", smart => "Healthy");
         assert_eq!(specs.drives.len(), 1);
-        assert_eq!(specs.drives[0].firmware, "20110000");
-        assert_eq!(specs.drives[0].capacity_bytes, Some(512_110_190_592));
-        assert_eq!(specs.drives[0].inventory_temperature_c, Some(41.0));
+        fields!(specs.drives[0], firmware => "20110000", capacity_bytes => Some(512_110_190_592), inventory_temperature_c => Some(41.0));
         assert!(!specs.drives[0].smart.contains("°C"));
         assert!(specs.drives[0].smart.contains("wear 3%"));
         assert_eq!(specs.wifi_interface.as_deref(), Some("Wi-Fi"));
         let bluetooth = specs.bluetooth.expect("controller is reported");
-        assert_eq!(bluetooth.state, Some(true));
-        assert_eq!(bluetooth.chipset, "Intel(R) Wireless Bluetooth(R)");
+        fields!(bluetooth, state => Some(true), chipset => "Intel(R) Wireless Bluetooth(R)");
     }
 
     #[test]
@@ -2344,18 +2327,12 @@ NVMExpress:
         let mut specs = SystemSpecs::default();
         windows::apply(&mut specs, &value);
         assert_eq!(specs.graphics.len(), 1);
-        assert_eq!(specs.graphics[0].device_id, "10DE:2786");
-        assert_eq!(specs.graphics[0].vram_bytes, Some(12_884_901_888));
-        assert_eq!(specs.graphics[0].bios, "95.04.3C.40.8C");
-        assert_eq!(specs.graphics[0].bus, "PCI bus 1, device 0, function 0");
-        assert_eq!(specs.graphics[0].refresh, "165 Hz");
-        assert_eq!(specs.memory.slots_total, Some(4));
-        assert_eq!(specs.memory.slots_used, Some(1));
-        assert_eq!(specs.memory.modules[0].configured_mhz, Some(5200));
-        assert_eq!(specs.memory.modules[0].configured_voltage_mv, Some(1350));
+        fields!(specs.graphics[0], device_id => "10DE:2786", vram_bytes => Some(12_884_901_888), bios => "95.04.3C.40.8C");
+        fields!(specs.graphics[0], bus => "PCI bus 1, device 0, function 0", refresh => "165 Hz");
+        fields!(specs.memory, slots_total => Some(4), slots_used => Some(1));
+        fields!(specs.memory.modules[0], configured_mhz => Some(5200), configured_voltage_mv => Some(1350));
         assert_eq!(specs.memory.ecc, Some(false));
-        assert_eq!(specs.monitors[0].model, "DELL U2720Q");
-        assert_eq!(specs.monitors[0].week, Some(14));
+        fields!(specs.monitors[0], model => "DELL U2720Q", week => Some(14));
         assert_eq!(specs.drivers.len(), 1);
         assert_eq!(specs.drivers[0].signed, Some(true));
         assert_eq!(specs.network_adapters[0].speed, "2.5 Gbps");

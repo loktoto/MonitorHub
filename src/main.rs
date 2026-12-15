@@ -263,6 +263,26 @@ pub(crate) struct BluetoothRefresh {
     pub value: Option<specs::BluetoothSpec>,
 }
 
+const JUMP_KEYS: [egui::Key; 9] =
+    [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8, egui::Key::Num9];
+const SHORTCUT_PAGES: [Page; 15] = [
+    Page::Overview,
+    Page::Cpu,
+    Page::Gpu,
+    Page::Memory,
+    Page::Storage,
+    Page::Thermal,
+    Page::Details,
+    Page::Processes,
+    Page::Reports,
+    Page::Motherboard,
+    Page::Drivers,
+    Page::Network,
+    Page::Bluetooth,
+    Page::Frames,
+    Page::Tests,
+];
+
 fn initial_page(settings: &Settings) -> Page {
     if let Ok(value) = std::env::var("HH_START_PAGE") {
         if let Some(page) = Page::from_label(&value) {
@@ -779,42 +799,14 @@ impl App {
             None
         } else {
             ctx.input(|input| {
-                let keys = [
-                    egui::Key::Num1,
-                    egui::Key::Num2,
-                    egui::Key::Num3,
-                    egui::Key::Num4,
-                    egui::Key::Num5,
-                    egui::Key::Num6,
-                    egui::Key::Num7,
-                    egui::Key::Num8,
-                    egui::Key::Num9,
-                ];
-                keys.into_iter().enumerate().find_map(|(index, key)| {
+                JUMP_KEYS.into_iter().enumerate().find_map(|(index, key)| {
                     let modifiers = shortcut_modifiers(input, key)?;
                     Some(if modifiers.shift { 9 + index } else { index })
                 })
             })
         };
         if let Some(index) = jump {
-            self.page = match index {
-                0 => Page::Overview,
-                1 => Page::Cpu,
-                2 => Page::Gpu,
-                3 => Page::Memory,
-                4 => Page::Storage,
-                5 => Page::Thermal,
-                6 => Page::Details,
-                7 => Page::Processes,
-                8 => Page::Reports,
-                9 => Page::Motherboard,
-                10 => Page::Drivers,
-                11 => Page::Network,
-                12 => Page::Bluetooth,
-                13 => Page::Frames,
-                14 => Page::Tests,
-                _ => self.page,
-            };
+            self.page = SHORTCUT_PAGES.get(index).copied().unwrap_or(self.page);
         }
         if !self.show_palette {
             let help_key = ctx.input(|i| i.key_pressed(egui::Key::F1) || (!typing && i.key_pressed(egui::Key::Questionmark)));
