@@ -252,14 +252,12 @@ impl App {
             let before = self.report_format;
             segmented(ui, &mut self.report_format, &[(Format::Text, "Text"), (Format::Json, "JSON")]);
             if self.report_format != before {
-                match self.report_format {
-                    Format::Text if self.report == "monitor-hub-report.json" => {
-                        self.report = "monitor-hub-report.txt".into();
-                    }
-                    Format::Json if self.report == "monitor-hub-report.txt" => {
-                        self.report = "monitor-hub-report.json".into();
-                    }
-                    _ => {}
+                let (from, to) = match self.report_format {
+                    Format::Text => ("monitor-hub-report.json", "monitor-hub-report.txt"),
+                    Format::Json => ("monitor-hub-report.txt", "monitor-hub-report.json"),
+                };
+                if self.report == from {
+                    self.report = to.into();
                 }
             }
             ui.add_space(6.0);
@@ -344,15 +342,7 @@ impl App {
                 let before = self.system_report_format;
                 segmented(ui, &mut self.system_report_format, &[(Format::Text, self.locale.text("Text", "純文字", "纯文本")), (Format::Json, "JSON")]);
                 if self.system_report_format != before {
-                    match self.system_report_format {
-                        Format::Text if self.system_report_path.ends_with(".json") => {
-                            self.system_report_path = self.system_report_path.replace(".json", ".txt");
-                        }
-                        Format::Json if self.system_report_path.ends_with(".txt") => {
-                            self.system_report_path = self.system_report_path.replace(".txt", ".json");
-                        }
-                        _ => {}
-                    }
+                    switch_format_extension(&mut self.system_report_path, self.system_report_format);
                 }
                 ui.add_space(8.0);
                 toggle(ui, &mut self.system_report_redact, self.locale.text("Redact serials & paths", "遮蔽序號與路徑", "隐藏序列号与路径"));
@@ -387,6 +377,16 @@ impl App {
                 };
             }
         });
+    }
+}
+
+fn switch_format_extension(path: &mut String, format: Format) {
+    let (from, to) = match format {
+        Format::Text => (".json", ".txt"),
+        Format::Json => (".txt", ".json"),
+    };
+    if path.ends_with(from) {
+        *path = path.replace(from, to);
     }
 }
 

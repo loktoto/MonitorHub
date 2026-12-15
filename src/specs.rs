@@ -1481,35 +1481,33 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
         }
         specs.display = text(v.get("display"));
 
-        if let Some(modules) = v.get("memory").and_then(Value::as_array) {
-            for module in modules {
-                let Some(size) = module.get("size").and_then(Value::as_u64).filter(|size| *size > 0) else {
-                    continue;
-                };
-                specs.memory.modules.push(MemoryModule {
-                    slot: text(module.get("slot")),
-                    size_bytes: Some(size),
-                    kind: module.get("type").and_then(Value::as_u64).map(smbios_memory_kind).unwrap_or_default(),
-                    speed_mhz: module.get("speed").and_then(Value::as_u64).filter(|speed| *speed > 0),
-                    manufacturer: text(module.get("manufacturer")),
-                    part_number: text(module.get("part")),
-                    // Firmware often reports an all-zero placeholder.
-                    serial: if text(module.get("serial")).chars().any(|c| c.is_ascii_alphanumeric() && c != '0') {
-                        text(module.get("serial"))
-                    } else {
-                        Default::default()
-                    },
-                    configured_mhz: module.get("configured").and_then(Value::as_u64).filter(|speed| *speed > 0),
-                    form_factor: text(module.get("form")),
-                    bank: text(module.get("bank")),
-                    rank: module.get("rank").and_then(Value::as_u64).filter(|r| (1..=8).contains(r)).map(|r| r as u32),
-                    data_width: module.get("data_width").and_then(Value::as_u64).filter(|bits| *bits > 0),
-                    total_width: module.get("total_width").and_then(Value::as_u64).filter(|bits| *bits > 0),
-                    configured_voltage_mv: module.get("voltage").and_then(Value::as_u64).filter(|mv| *mv > 0),
-                    min_voltage_mv: module.get("min_voltage").and_then(Value::as_u64).filter(|mv| *mv > 0),
-                    max_voltage_mv: module.get("max_voltage").and_then(Value::as_u64).filter(|mv| *mv > 0),
-                });
-            }
+        for module in v.get("memory").and_then(Value::as_array).into_iter().flatten() {
+            let Some(size) = module.get("size").and_then(Value::as_u64).filter(|size| *size > 0) else {
+                continue;
+            };
+            specs.memory.modules.push(MemoryModule {
+                slot: text(module.get("slot")),
+                size_bytes: Some(size),
+                kind: module.get("type").and_then(Value::as_u64).map(smbios_memory_kind).unwrap_or_default(),
+                speed_mhz: module.get("speed").and_then(Value::as_u64).filter(|speed| *speed > 0),
+                manufacturer: text(module.get("manufacturer")),
+                part_number: text(module.get("part")),
+                // Firmware often reports an all-zero placeholder.
+                serial: if text(module.get("serial")).chars().any(|c| c.is_ascii_alphanumeric() && c != '0') {
+                    text(module.get("serial"))
+                } else {
+                    Default::default()
+                },
+                configured_mhz: module.get("configured").and_then(Value::as_u64).filter(|speed| *speed > 0),
+                form_factor: text(module.get("form")),
+                bank: text(module.get("bank")),
+                rank: module.get("rank").and_then(Value::as_u64).filter(|r| (1..=8).contains(r)).map(|r| r as u32),
+                data_width: module.get("data_width").and_then(Value::as_u64).filter(|bits| *bits > 0),
+                total_width: module.get("total_width").and_then(Value::as_u64).filter(|bits| *bits > 0),
+                configured_voltage_mv: module.get("voltage").and_then(Value::as_u64).filter(|mv| *mv > 0),
+                min_voltage_mv: module.get("min_voltage").and_then(Value::as_u64).filter(|mv| *mv > 0),
+                max_voltage_mv: module.get("max_voltage").and_then(Value::as_u64).filter(|mv| *mv > 0),
+            });
         }
         specs.memory.slots_used = Some(specs.memory.modules.len() as u32);
         specs.memory.slots_total = v.get("mem_slots").and_then(Value::as_u64).filter(|slots| *slots > 0).map(|slots| slots as u32);
@@ -1531,79 +1529,71 @@ ConvertTo-Json -InputObject $devices -Depth 3 -Compress
             }
         }
 
-        if let Some(monitors) = v.get("monitors").and_then(Value::as_array) {
-            for monitor in monitors {
-                let model = text(monitor.get("model"));
-                let manufacturer = text(monitor.get("manufacturer"));
-                if model.is_empty() && manufacturer.is_empty() {
-                    continue;
-                }
-                let width_cm = monitor.get("width_cm").and_then(Value::as_u64).filter(|w| *w > 0 && *w < 500).map(|w| w as u32);
-                let height_cm = monitor.get("height_cm").and_then(Value::as_u64).filter(|h| *h > 0 && *h < 500).map(|h| h as u32);
-                let diagonal_inches = width_cm.zip(height_cm).map(|(w, h)| ((w as f32).hypot(h as f32) / 2.54 * 10.0).round() / 10.0);
-                specs.monitors.push(MonitorSpec {
-                    manufacturer,
-                    model,
-                    serial: if text(monitor.get("serial")).chars().any(|c| c.is_ascii_alphanumeric() && c != '0') {
-                        text(monitor.get("serial"))
-                    } else {
-                        Default::default()
-                    },
-                    year: monitor.get("year").and_then(Value::as_u64).filter(|year| *year > 0).map(|year| year as u32),
-                    week: monitor.get("week").and_then(Value::as_u64).filter(|week| (1..=53).contains(week)).map(|week| week as u32),
-                    width_cm,
-                    height_cm,
-                    diagonal_inches,
-                });
+        for monitor in v.get("monitors").and_then(Value::as_array).into_iter().flatten() {
+            let model = text(monitor.get("model"));
+            let manufacturer = text(monitor.get("manufacturer"));
+            if model.is_empty() && manufacturer.is_empty() {
+                continue;
+            }
+            let width_cm = monitor.get("width_cm").and_then(Value::as_u64).filter(|w| *w > 0 && *w < 500).map(|w| w as u32);
+            let height_cm = monitor.get("height_cm").and_then(Value::as_u64).filter(|h| *h > 0 && *h < 500).map(|h| h as u32);
+            let diagonal_inches = width_cm.zip(height_cm).map(|(w, h)| ((w as f32).hypot(h as f32) / 2.54 * 10.0).round() / 10.0);
+            specs.monitors.push(MonitorSpec {
+                manufacturer,
+                model,
+                serial: if text(monitor.get("serial")).chars().any(|c| c.is_ascii_alphanumeric() && c != '0') {
+                    text(monitor.get("serial"))
+                } else {
+                    Default::default()
+                },
+                year: monitor.get("year").and_then(Value::as_u64).filter(|year| *year > 0).map(|year| year as u32),
+                week: monitor.get("week").and_then(Value::as_u64).filter(|week| (1..=53).contains(week)).map(|week| week as u32),
+                width_cm,
+                height_cm,
+                diagonal_inches,
+            });
+        }
+
+        for dev in v.get("audio").and_then(Value::as_array).into_iter().flatten() {
+            let name = text(Some(dev));
+            if !name.is_empty() && !specs.audio_devices.contains(&name) {
+                specs.audio_devices.push(name);
             }
         }
 
-        if let Some(audio) = v.get("audio").and_then(Value::as_array) {
-            for dev in audio {
-                let name = text(Some(dev));
-                if !name.is_empty() && !specs.audio_devices.contains(&name) {
-                    specs.audio_devices.push(name);
-                }
+        for driver in v.get("drivers").and_then(Value::as_array).into_iter().flatten() {
+            let name = text(driver.get("name"));
+            if name.is_empty() {
+                continue;
             }
+            let class_name = text(driver.get("class"));
+            // The driver store repeats identical generic entries per device.
+            if specs.drivers.iter().any(|known| known.name == name && known.class_name == class_name) {
+                continue;
+            }
+            specs.drivers.push(DriverSpec {
+                name,
+                class_name,
+                version: text(driver.get("version")),
+                date: cim_date(&text(driver.get("date"))),
+                provider: text(driver.get("provider")),
+                signed: driver.get("signed").and_then(Value::as_bool),
+            });
         }
 
-        if let Some(drivers) = v.get("drivers").and_then(Value::as_array) {
-            for driver in drivers {
-                let name = text(driver.get("name"));
-                if name.is_empty() {
-                    continue;
-                }
-                let class_name = text(driver.get("class"));
-                // The driver store repeats identical generic entries per device.
-                if specs.drivers.iter().any(|known| known.name == name && known.class_name == class_name) {
-                    continue;
-                }
-                specs.drivers.push(DriverSpec {
-                    name,
-                    class_name,
-                    version: text(driver.get("version")),
-                    date: cim_date(&text(driver.get("date"))),
-                    provider: text(driver.get("provider")),
-                    signed: driver.get("signed").and_then(Value::as_bool),
-                });
+        for adapter in v.get("network").and_then(Value::as_array).into_iter().flatten() {
+            let name = text(adapter.get("name"));
+            let description = text(adapter.get("description"));
+            if name.is_empty() && description.is_empty() {
+                continue;
             }
-        }
-
-        if let Some(adapters) = v.get("network").and_then(Value::as_array) {
-            for adapter in adapters {
-                let name = text(adapter.get("name"));
-                let description = text(adapter.get("description"));
-                if name.is_empty() && description.is_empty() {
-                    continue;
-                }
-                specs.network_adapters.push(NetworkAdapterSpec {
-                    name,
-                    description,
-                    status: text(adapter.get("status")),
-                    speed: text(adapter.get("speed")),
-                    mac: text(adapter.get("mac")),
-                });
-            }
+            specs.network_adapters.push(NetworkAdapterSpec {
+                name,
+                description,
+                status: text(adapter.get("status")),
+                speed: text(adapter.get("speed")),
+                mac: text(adapter.get("mac")),
+            });
         }
 
         if let Some(battery) = v.get("battery").filter(|battery| !battery.is_null()) {

@@ -116,6 +116,105 @@ pub struct PageText {
     pub subtitle: &'static str,
 }
 
+struct PageMeta {
+    page: Page,
+    label: &'static str,
+    nav: &'static str,
+    pill: &'static str,
+    shortcut: &'static str,
+    subtitle: &'static str,
+    keywords: &'static str,
+    hant_nav: &'static str,
+    hans_nav: &'static str,
+    hant_pill: &'static str,
+    hans_pill: &'static str,
+    hant_sub: &'static str,
+    hans_sub: &'static str,
+}
+
+macro_rules! meta {
+    ($page:ident => $label:expr, $nav:expr, $pill:expr, $key:expr, $sub:expr, $kw:expr, $hn:expr, $sn:expr, $hp:expr, $sp:expr, $hs:expr, $ss:expr) => {
+        PageMeta {
+            page: Page::$page,
+            label: $label,
+            nav: $nav,
+            pill: $pill,
+            shortcut: $key,
+            subtitle: $sub,
+            keywords: $kw,
+            hant_nav: $hn,
+            hans_nav: $sn,
+            hant_pill: $hp,
+            hans_pill: $sp,
+            hant_sub: $hs,
+            hans_sub: $ss,
+        }
+    };
+}
+
+const PAGE_META: [PageMeta; 15] = [
+    meta!(Overview => "Overview", "Overview", "Overview", "1",
+        "Select a reading to inspect its hardware or explore a sensor over time.", "live sensors dashboard home overview monitor tree",
+        "系統總覽", "系统概览", "總覽", "概览",
+        "選擇讀數以檢視硬件資料或感測器歷程。", "选择读数以查看硬件信息或传感器历史。"),
+    meta!(Thermal => "Thermals / fans", "Thermals & Alerts", "Thermals", "6",
+        "Thermal sensors, multi-series history graph, CSV export and advisory alerts.", "temperature hotspot fans acpi smc hwmon alert csv",
+        "溫度與警報", "温度与警报", "溫度", "温度",
+        "檢視溫度感測器與歷程圖、匯出 CSV 及設定警報。", "查看温度传感器及历史曲线、导出 CSV 和设置警报。"),
+    meta!(Details => "Details", "System Summary", "Summary", "7",
+        "Complete specification sheet collected from local read-only OS sources.", "specs summary system inventory hardware",
+        "系統規格", "系统规格", "規格", "规格",
+        "查看從本機作業系統收集的完整硬件規格。", "查看从本机操作系统收集的完整硬件规格。"),
+    meta!(Cpu => "CPU", "Processor (CPU)", "CPU", "2",
+        "Inspect processor clocks, core activity and stability.", "processor cores threads cache avx codename lithography clock frequency",
+        "處理器（CPU）", "处理器（CPU）", "CPU", "CPU",
+        "檢視處理器時脈、核心負載及穩定性。", "查看处理器频率、核心负载及稳定性。"),
+    meta!(Gpu => "GPU", "Graphics (GPU)", "GPU", "3",
+        "Inspect graphics adapters, driver details and compute capabilities.", "graphics video vram hotspot dx12 metal vulkan nvml nvapi pcie",
+        "顯示卡（GPU）", "显卡（GPU）", "GPU", "GPU",
+        "檢視顯示卡、驅動程式及運算功能。", "查看显卡、驱动程序及计算功能。"),
+    meta!(Memory => "Memory", "Memory (DIMMs)", "RAM", "4",
+        "Inspect installed memory, usage and pattern checks.", "ram dimm slots ddr4 ddr5 ecc channel rank model unified memory",
+        "記憶體（DIMM）", "内存（DIMM）", "記憶體", "内存",
+        "檢視已安裝記憶體、用量及測試。", "查看已安装的内存、用量及测试。"),
+    meta!(Storage => "Storage", "Storage (SMART)", "Storage", "5",
+        "Inspect drive health, volume capacity and read/write performance.", "ssd nvme hdd smart disk volume brand nand tlc slc qlc trim",
+        "儲存裝置（SMART）", "存储设备（SMART）", "儲存", "存储",
+        "檢查磁碟健康、容量及讀寫效能。", "检查磁盘健康、容量及读写性能。"),
+    meta!(Motherboard => "Parts & board", "Board & Displays", "Board", "Shift+1",
+        "Mainboard, chipset, BIOS/UEFI firmware, EDID displays, audio and board sensors.", "bios uefi board chipset edid monitor display chassis audio",
+        "主機板與顯示器", "主板与显示器", "主機板", "主板",
+        "檢視主機板、晶片組、BIOS/UEFI、顯示器、音訊及感測器。", "查看主板、芯片组、BIOS/UEFI、显示器、音频及传感器。"),
+    meta!(Network => "Network / Wi-Fi", "Network & Wi-Fi", "Network", "Shift+3",
+        "Physical network adapters, live RX/TX throughput and optional TCP reachability check.", "wifi ethernet tcp ping latency bandwidth mac adapter",
+        "網絡與 Wi-Fi", "网络与 Wi-Fi", "網絡", "网络",
+        "檢視網絡介面及即時流量，亦可測試 TCP 連線。", "查看网络接口及实时流量，也可测试 TCP 连接。"),
+    meta!(Bluetooth => "Bluetooth", "Bluetooth", "BT", "Shift+4",
+        "Read-only Bluetooth controller state and connected device inventory.", "bt wireless controller devices",
+        "藍牙", "蓝牙", "藍牙", "蓝牙",
+        "唯讀檢視藍牙控制器及已連接裝置。", "以只读方式查看蓝牙控制器及已连接设备。"),
+    meta!(Drivers => "Drivers", "OS Drivers", "Drivers", "Shift+2",
+        "Inspect installed drivers by device class and provider.", "driver store signed version provider",
+        "系統驅動程式", "系统驱动程序", "驅動", "驱动",
+        "按裝置類別及供應商檢視已安裝的驅動程式。", "按设备类别及供应商查看已安装的驱动程序。"),
+    meta!(Tests => "Stress tests", "Stability checks", "Stress", "Shift+6",
+        "Choose a workload and a stopping condition, then start your check.", "stress stability burnin alu fma shader memory verify",
+        "壓力測試", "压力测试", "壓測", "压测",
+        "選擇測試負載及停止條件，再啟動測試。", "选择测试负载及停止条件，再启动测试。"),
+    meta!(Processes => "Processes", "Processes", "Processes", "8",
+        "Find the processes using the most CPU or memory.", "running pid cpu memory usage processes",
+        "程序", "进程", "程序", "进程",
+        "找出使用最多處理器或記憶體資源的程序。", "找出占用 CPU 或内存资源最多的进程。"),
+    meta!(Frames => "Frame analysis", "Frame Analysis", "Frames", "Shift+5",
+        "Offline frame-time CSV analyzer (Avg FPS, 1% Low, P99).", "fps frametime p99 1% low csv capture",
+        "影格分析", "帧时间分析", "影格", "帧时间",
+        "離線分析影格時間 CSV（平均 FPS、1% Low、P99）。", "离线分析帧时间 CSV（平均 FPS、1% Low、P99）。"),
+    meta!(Reports => "Reports", "Reports & Compare", "Reports", "9",
+        "Export system inventory, run summaries, and compare session checks side by side.", "export json text summary compare runs",
+        "報告與比較", "报告与比较", "報告", "报告",
+        "匯出系統規格、測試摘要，或並排比較測試結果。", "导出系统规格、测试摘要，或并排比较测试结果。"),
+];
+
 impl Page {
     pub const ALL: [Self; 15] = [
         Self::Overview,
@@ -135,6 +234,10 @@ impl Page {
         Self::Reports,
     ];
 
+    fn meta(self) -> &'static PageMeta {
+        PAGE_META.iter().find(|meta| meta.page == self).expect("page metadata")
+    }
+
     pub fn workspace(self) -> Workspace {
         match self {
             Self::Overview | Self::Thermal => Workspace::Monitor,
@@ -147,63 +250,15 @@ impl Page {
     }
 
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Overview => "Overview",
-            Self::Cpu => "CPU",
-            Self::Gpu => "GPU",
-            Self::Memory => "Memory",
-            Self::Storage => "Storage",
-            Self::Thermal => "Thermals / fans",
-            Self::Motherboard => "Parts & board",
-            Self::Drivers => "Drivers",
-            Self::Network => "Network / Wi-Fi",
-            Self::Bluetooth => "Bluetooth",
-            Self::Details => "Details",
-            Self::Processes => "Processes",
-            Self::Frames => "Frame analysis",
-            Self::Tests => "Stress tests",
-            Self::Reports => "Reports",
-        }
+        self.meta().label
     }
 
     pub fn nav_label(self) -> &'static str {
-        match self {
-            Self::Overview => "Overview",
-            Self::Thermal => "Thermals & Alerts",
-            Self::Details => "System Summary",
-            Self::Cpu => "Processor (CPU)",
-            Self::Gpu => "Graphics (GPU)",
-            Self::Memory => "Memory (DIMMs)",
-            Self::Storage => "Storage (SMART)",
-            Self::Motherboard => "Board & Displays",
-            Self::Drivers => "OS Drivers",
-            Self::Network => "Network & Wi-Fi",
-            Self::Bluetooth => "Bluetooth",
-            Self::Processes => "Processes",
-            Self::Frames => "Frame Analysis",
-            Self::Tests => "Stability checks",
-            Self::Reports => "Reports & Compare",
-        }
+        self.meta().nav
     }
 
     pub fn pill_label(self) -> &'static str {
-        match self {
-            Self::Overview => "Overview",
-            Self::Thermal => "Thermals",
-            Self::Details => "Summary",
-            Self::Cpu => "CPU",
-            Self::Gpu => "GPU",
-            Self::Memory => "RAM",
-            Self::Storage => "Storage",
-            Self::Motherboard => "Board",
-            Self::Drivers => "Drivers",
-            Self::Network => "Network",
-            Self::Bluetooth => "BT",
-            Self::Processes => "Processes",
-            Self::Frames => "Frames",
-            Self::Tests => "Stress",
-            Self::Reports => "Reports",
-        }
+        self.meta().pill
     }
 
     pub fn title(self) -> &'static str {
@@ -215,127 +270,25 @@ impl Page {
     }
 
     pub fn shortcut(self) -> &'static str {
-        match self {
-            Self::Overview => "1",
-            Self::Cpu => "2",
-            Self::Gpu => "3",
-            Self::Memory => "4",
-            Self::Storage => "5",
-            Self::Thermal => "6",
-            Self::Details => "7",
-            Self::Processes => "8",
-            Self::Reports => "9",
-            Self::Motherboard => "Shift+1",
-            Self::Drivers => "Shift+2",
-            Self::Network => "Shift+3",
-            Self::Bluetooth => "Shift+4",
-            Self::Frames => "Shift+5",
-            Self::Tests => "Shift+6",
-        }
+        self.meta().shortcut
     }
 
     pub fn subtitle(self) -> &'static str {
-        match self {
-            Self::Overview => "Select a reading to inspect its hardware or explore a sensor over time.",
-            Self::Cpu => "Inspect processor clocks, core activity and stability.",
-            Self::Gpu => "Inspect graphics adapters, driver details and compute capabilities.",
-            Self::Memory => "Inspect installed memory, usage and pattern checks.",
-            Self::Storage => "Inspect drive health, volume capacity and read/write performance.",
-            Self::Thermal => "Thermal sensors, multi-series history graph, CSV export and advisory alerts.",
-            Self::Motherboard => "Mainboard, chipset, BIOS/UEFI firmware, EDID displays, audio and board sensors.",
-            Self::Drivers => "Inspect installed drivers by device class and provider.",
-            Self::Network => "Physical network adapters, live RX/TX throughput and optional TCP reachability check.",
-            Self::Bluetooth => "Read-only Bluetooth controller state and connected device inventory.",
-            Self::Details => "Complete specification sheet collected from local read-only OS sources.",
-            Self::Processes => "Find the processes using the most CPU or memory.",
-            Self::Frames => "Offline frame-time CSV analyzer (Avg FPS, 1% Low, P99).",
-            Self::Tests => "Choose a workload and a stopping condition, then start your check.",
-            Self::Reports => "Export system inventory, run summaries, and compare session checks side by side.",
-        }
+        self.meta().subtitle
     }
 
     pub fn localized(self, locale: Locale) -> PageText {
+        let meta = self.meta();
         if locale == Locale::English {
             return PageText { nav_label: self.nav_label(), pill_label: self.pill_label(), title: self.title(), subtitle: self.subtitle() };
         }
-        let (nav_label, pill_label, subtitle) = match self {
-            Self::Overview => (
-                locale.text("", "系統總覽", "系统概览"),
-                locale.text("", "總覽", "概览"),
-                locale.text("", "選擇讀數以檢視硬件資料或感測器歷程。", "选择读数以查看硬件信息或传感器历史。"),
-            ),
-            Self::Thermal => (
-                locale.text("", "溫度與警報", "温度与警报"),
-                locale.text("", "溫度", "温度"),
-                locale.text("", "檢視溫度感測器與歷程圖、匯出 CSV 及設定警報。", "查看温度传感器及历史曲线、导出 CSV 和设置警报。"),
-            ),
-            Self::Details => (
-                locale.text("", "系統規格", "系统规格"),
-                locale.text("", "規格", "规格"),
-                locale.text("", "查看從本機作業系統收集的完整硬件規格。", "查看从本机操作系统收集的完整硬件规格。"),
-            ),
-            Self::Cpu => (
-                locale.text("", "處理器（CPU）", "处理器（CPU）"),
-                locale.text("", "CPU", "CPU"),
-                locale.text("", "檢視處理器時脈、核心負載及穩定性。", "查看处理器频率、核心负载及稳定性。"),
-            ),
-            Self::Gpu => (
-                locale.text("", "顯示卡（GPU）", "显卡（GPU）"),
-                locale.text("", "GPU", "GPU"),
-                locale.text("", "檢視顯示卡、驅動程式及運算功能。", "查看显卡、驱动程序及计算功能。"),
-            ),
-            Self::Memory => (
-                locale.text("", "記憶體（DIMM）", "内存（DIMM）"),
-                locale.text("", "記憶體", "内存"),
-                locale.text("", "檢視已安裝記憶體、用量及測試。", "查看已安装的内存、用量及测试。"),
-            ),
-            Self::Storage => (
-                locale.text("", "儲存裝置（SMART）", "存储设备（SMART）"),
-                locale.text("", "儲存", "存储"),
-                locale.text("", "檢查磁碟健康、容量及讀寫效能。", "检查磁盘健康、容量及读写性能。"),
-            ),
-            Self::Motherboard => (
-                locale.text("", "主機板與顯示器", "主板与显示器"),
-                locale.text("", "主機板", "主板"),
-                locale.text("", "檢視主機板、晶片組、BIOS/UEFI、顯示器、音訊及感測器。", "查看主板、芯片组、BIOS/UEFI、显示器、音频及传感器。"),
-            ),
-            Self::Network => (
-                locale.text("", "網絡與 Wi-Fi", "网络与 Wi-Fi"),
-                locale.text("", "網絡", "网络"),
-                locale.text("", "檢視網絡介面及即時流量，亦可測試 TCP 連線。", "查看网络接口及实时流量，也可测试 TCP 连接。"),
-            ),
-            Self::Bluetooth => (
-                locale.text("", "藍牙", "蓝牙"),
-                locale.text("", "藍牙", "蓝牙"),
-                locale.text("", "唯讀檢視藍牙控制器及已連接裝置。", "以只读方式查看蓝牙控制器及已连接设备。"),
-            ),
-            Self::Drivers => (
-                locale.text("", "系統驅動程式", "系统驱动程序"),
-                locale.text("", "驅動", "驱动"),
-                locale.text("", "按裝置類別及供應商檢視已安裝的驅動程式。", "按设备类别及供应商查看已安装的驱动程序。"),
-            ),
-            Self::Tests => (
-                locale.text("", "壓力測試", "压力测试"),
-                locale.text("", "壓測", "压测"),
-                locale.text("", "選擇測試負載及停止條件，再啟動測試。", "选择测试负载及停止条件，再启动测试。"),
-            ),
-            Self::Processes => (
-                locale.text("", "程序", "进程"),
-                locale.text("", "程序", "进程"),
-                locale.text("", "找出使用最多處理器或記憶體資源的程序。", "找出占用 CPU 或内存资源最多的进程。"),
-            ),
-            Self::Frames => (
-                locale.text("", "影格分析", "帧时间分析"),
-                locale.text("", "影格", "帧时间"),
-                locale.text("", "離線分析影格時間 CSV（平均 FPS、1% Low、P99）。", "离线分析帧时间 CSV（平均 FPS、1% Low、P99）。"),
-            ),
-            Self::Reports => (
-                locale.text("", "報告與比較", "报告与比较"),
-                locale.text("", "報告", "报告"),
-                locale.text("", "匯出系統規格、測試摘要，或並排比較測試結果。", "导出系统规格、测试摘要，或并排比较测试结果。"),
-            ),
-        };
-        PageText { nav_label, pill_label, title: nav_label, subtitle }
+        let nav_label = locale.text("", meta.hant_nav, meta.hans_nav);
+        PageText {
+            nav_label,
+            pill_label: locale.text("", meta.hant_pill, meta.hans_pill),
+            title: nav_label,
+            subtitle: locale.text("", meta.hant_sub, meta.hans_sub),
+        }
     }
 
     pub fn from_label(label: &str) -> Option<Page> {
@@ -361,23 +314,7 @@ impl Page {
     }
 
     pub fn keywords(self) -> &'static str {
-        match self {
-            Self::Overview => "live sensors dashboard home overview monitor tree",
-            Self::Cpu => "processor cores threads cache avx codename lithography clock frequency",
-            Self::Gpu => "graphics video vram hotspot dx12 metal vulkan nvml nvapi pcie",
-            Self::Memory => "ram dimm slots ddr4 ddr5 ecc channel rank model unified memory",
-            Self::Storage => "ssd nvme hdd smart disk volume brand nand tlc slc qlc trim",
-            Self::Thermal => "temperature hotspot fans acpi smc hwmon alert csv",
-            Self::Motherboard => "bios uefi board chipset edid monitor display chassis audio",
-            Self::Drivers => "driver store signed version provider",
-            Self::Network => "wifi ethernet tcp ping latency bandwidth mac adapter",
-            Self::Bluetooth => "bt wireless controller devices",
-            Self::Details => "specs summary system inventory hardware",
-            Self::Processes => "running pid cpu memory usage processes",
-            Self::Frames => "fps frametime p99 1% low csv capture",
-            Self::Tests => "stress stability burnin alu fma shader memory verify",
-            Self::Reports => "export json text summary compare runs",
-        }
+        self.meta().keywords
     }
 }
 
