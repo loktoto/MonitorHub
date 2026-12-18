@@ -1506,10 +1506,12 @@ mod platform {
         let cap_words = dispatch_chunk_words(limits.max_compute_workgroups_per_dimension, limits.max_storage_buffer_binding_size);
         let shader_source = format!(
             r#"
+struct Params {{ word_offset: u32, pad0: u32, pad1: u32, pad2: u32 }}
 @group(0) @binding(0) var<storage, read_write> output: array<u32>;
+@group(0) @binding(1) var<uniform> params: Params;
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
-    var x = id.x;
+    var x = params.word_offset + id.x;
     for (var i = 0u; i < {steps}u; i = i + 1u) {{ x = x * 1664525u + 1013904223u; }}
     output[id.x] = x;
 }}
@@ -1534,10 +1536,23 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
                 contents: &vec![0u8; len * 4],
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             });
+            let params: [u32; 4] = [offset as u32, 0, 0, 0];
+            let mut param_bytes = [0u8; 16];
+            for (i, value) in params.iter().enumerate() {
+                param_bytes[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("compute chunk offset"),
+                contents: &param_bytes,
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: output.as_entire_binding() }],
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: output.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: uniform.as_entire_binding() },
+                ],
             });
             chunks.push((output, bind, len));
             offset += len;
@@ -1637,8 +1652,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
         let limits = adapter.limits();
         let binding_cap = u64::from(limits.max_storage_buffer_binding_size);
         let wg_cap = u64::from(limits.max_compute_workgroups_per_dimension.max(1)) * 64 * 4;
-        let mut chunk_bytes = VRAM_CHUNK_BYTES.min(binding_cap.max(4 * 1024 * 1024)).min(wg_cap);
-        chunk_bytes -= chunk_bytes % 256;
+        let capped = VRAM_CHUNK_BYTES.min(binding_cap.max(4 * 1024 * 1024)).min(wg_cap);
+        // Round down to a power of two so common totals (256 MiB, 1 GiB, ...)
+        // divide evenly into whole chunks instead of overshooting by a
+        // partial final chunk.
+        let mut chunk_bytes = 1u64 << (63 - capped.leading_zeros());
         if chunk_bytes < 256 {
             chunk_bytes = 256;
         }
