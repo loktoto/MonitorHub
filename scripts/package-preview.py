@@ -248,18 +248,22 @@ def verify_bundle(dist, commit, tag=None, root=Path("."), release=False):
     packages = []
     for platform in sorted(PLATFORMS):
         package = dist / package_name(platform)
-        if tag is None:
-            verify_archive(package, platform, root)
         packages.append({"target": platform, "file": package.name, "sha256": file_sha256(package)})
     manifest = json.dumps({"source_commit": commit, "version": version, "packages": packages}, indent=2) + "\n"
     checksums = "".join(f"{package['sha256']}  {package['file']}\n" for package in packages)
     checksums += f"{hashlib.sha256(manifest.encode()).hexdigest()}  {manifest_name}\n"
     if tag is None:
+        for platform in sorted(PLATFORMS):
+            verify_archive(dist / package_name(platform), platform, root)
         (dist / manifest_name).write_bytes(manifest.encode())
         (dist / CHECKSUMS).write_bytes(checksums.encode())
     else:
         if (dist / manifest_name).read_bytes() != manifest.encode() or (dist / CHECKSUMS).read_bytes() != checksums.encode():
             raise ValueError("Bundle manifest or checksums do not match the packages and source revision")
+        # Hashes alone do not prove an archive holds the right binary or
+        # files, so inspect contents/headers in tag mode too.
+        for platform in sorted(PLATFORMS):
+            verify_archive(dist / package_name(platform), platform, root)
         verify_tag_target(root, tag, version, commit, release=release)
 
 

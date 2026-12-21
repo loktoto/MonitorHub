@@ -20,8 +20,58 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    name: Preflight release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate tag, version, peeled tag and main ancestry
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+              echo "Production workflow_dispatch releases must be dispatched from main, not ${GITHUB_REF}" >&2
+              exit 1
+            fi
+            TAG="${INPUT_TAG}"
+          else
+            echo "Unsupported release ref: ${GITHUB_REF} (${GITHUB_EVENT_NAME})" >&2
+            exit 1
+          fi
+          if [[ -z "${TAG}" ]]; then
+            echo "Release tag is empty" >&2
+            exit 1
+          fi
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+          if [[ "${TAG}" != "v${VERSION}" ]]; then
+            echo "Tag ${TAG} does not match Cargo.toml version v${VERSION}" >&2
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            PEELED="$(git rev-parse --verify "${TAG}^{commit}")"
+            if [[ "${PEELED}" != "${GITHUB_SHA}" ]]; then
+              echo "Peeled tag ${TAG} points to ${PEELED}, expected ${GITHUB_SHA}" >&2
+              exit 1
+            fi
+          fi
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
+            echo "Release commit ${GITHUB_SHA} is not on main" >&2
+            exit 1
+          fi
+
   package:
     name: Package ${{ matrix.platform }}
+    needs: preflight
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +100,18 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev
+          for attempt in 1 2 3; do
+            if sudo apt-get install -y libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libxkbcommon-dev libwayland-dev; then
+              break
+            fi
+            if [[ "${attempt}" == 3 ]]; then
+              echo "apt-get install failed after 3 attempts" >&2
+              exit 1
+            fi
+            echo "apt-get install attempt ${attempt} failed; retrying" >&2
+            sudo apt-get update
+            sleep 5
+          done
       - run: cargo fmt --all -- --check
       - name: Lint
         if: matrix.platform == 'linux-x64'
@@ -72,6 +133,7 @@ jobs:
     name: Verify release bundle
     needs: package
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,6 +156,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:

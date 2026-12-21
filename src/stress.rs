@@ -2326,11 +2326,14 @@ mod tests {
             let mut cfg = test_config(Kind::Cpu);
             cfg.cpu_workload = workload;
             cfg.workers = 2;
-            // Generous window: in debug builds under full-suite parallel load
-            // a single round (esp. Linpack/AVX2) can take a large fraction of
-            // a short deadline before the first verified unit is published.
-            let result = cpu(&cfg, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(1)), &dummy_live()).unwrap();
-            assert!(result.verified > 0, "{workload:?} verified 0 rounds");
+            // Pass-count mode instead of a 1s deadline: in debug builds under
+            // full-suite parallel load a single round (esp. Linpack/AVX2)
+            // can take a large fraction of a short deadline before the
+            // first verified unit is published.
+            cfg.run_mode = RunMode::Passes;
+            cfg.target_passes = 1;
+            let result = cpu(&cfg, &AtomicBool::new(false), None, &dummy_live()).unwrap();
+            assert_eq!(result.verified, cfg.workers as u64 * CPU_ROUNDS_PER_PASS, "{workload:?} did not complete one pass");
             assert_eq!(result.error_count, 0, "{workload:?} reported mismatches");
         }
         // Continuous mode runs until cancelled.
@@ -2613,10 +2616,15 @@ mod tests {
         let mut config = test_config(Kind::Combined);
         config.workers = 2;
         config.mib = 1;
-        let result = combined(&config, &AtomicBool::new(false), Some(Instant::now() + Duration::from_millis(400)), &live).unwrap();
+        // Pass-count mode instead of a 400ms deadline: completion is then
+        // determined by verified work, not by whether a loaded debug
+        // build finishes a round inside a short wall-clock window.
+        config.run_mode = RunMode::Passes;
+        config.target_passes = 1;
+        let result = combined(&config, &AtomicBool::new(false), None, &live).unwrap();
         assert!(result.detail.contains("CPU:"), "{result:?}");
         assert!(result.detail.contains("Memory:"), "{result:?}");
-        assert!(result.verified > 0, "{result:?}");
+        assert_eq!(result.verified, config.workers as u64 * CPU_ROUNDS_PER_PASS + 1, "{result:?}");
         assert_eq!(result.error_count, 0);
         let guard = live.lock().unwrap();
         assert_eq!(guard.live.units, result.verified);

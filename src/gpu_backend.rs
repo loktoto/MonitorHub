@@ -133,15 +133,60 @@ fn adaptive_plan(rounds: u64, full_groups: u32) -> (u32, u32) {
 
 /// Largest word count dispatchable in a single wgpu compute dispatch:
 /// one dispatch may span at most `max_groups` workgroups of 64 threads and
-/// at most `binding_bytes` of storage binding. Rounded down to a whole
-/// workgroup (64 words), at least one workgroup. Metal/Vulkan typically
-/// report 65535 groups, so a flat 16 MiB dispatch (65536 groups) is invalid
-/// there even though D3D11 accepts it.
+/// at most `binding_bytes` of storage binding and `max_buffer_bytes` of
+/// buffer size. Rounded down to a whole workgroup (64 words). Returns
+/// `None` when the reported limits cannot describe even one workgroup —
+/// callers must fail as unavailable rather than dispatching or binding
+/// beyond the device limits. Metal/Vulkan typically report 65535 groups,
+/// so a flat 16 MiB dispatch (65536 groups) is invalid there even though
+/// D3D11 accepts it.
 #[cfg_attr(target_os = "windows", allow(dead_code))]
-fn dispatch_chunk_words(max_groups: u32, binding_bytes: u32) -> usize {
-    let by_groups = max_groups.max(1) as usize * 64;
-    let by_binding = (binding_bytes as usize / 4).max(64);
-    (by_groups.min(by_binding) / 64 * 64).max(64)
+fn dispatch_chunk_words(max_groups: u32, binding_bytes: u64, max_buffer_bytes: u64) -> Option<usize> {
+    let candidate = (u64::from(max_groups) * 64).min(binding_bytes / 4).min(max_buffer_bytes / 4);
+    let rounded = candidate / 64 * 64;
+    usize::try_from(rounded).ok().filter(|&words| words > 0)
+}
+
+/// VRAM-sweep chunk size: the largest power of two at most
+/// [`VRAM_CHUNK_BYTES`] that fits the storage-binding cap, the
+/// workgroup-width dispatch cap (`max_groups` workgroups of 64 words)
+/// and `max_buffer_size`. Returns `None` when those caps cannot describe
+/// even one 64-word workgroup (256 bytes) — callers must fail as
+/// unavailable rather than creating a buffer beyond a reported cap.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+fn vram_chunk_bytes(binding_cap: u64, max_groups: u32, max_buffer_size: u64) -> Option<u64> {
+    let capped = VRAM_CHUNK_BYTES.min(binding_cap).min(u64::from(max_groups) * 64 * 4).min(max_buffer_size);
+    if capped == 0 {
+        return None;
+    }
+    // Round down to a power of two so common totals (256 MiB, 1 GiB, ...)
+    // divide evenly into whole chunks instead of overshooting by a
+    // partial final chunk.
+    let chunk_bytes = 1u64 << (63 - capped.leading_zeros());
+    (chunk_bytes >= 256).then_some(chunk_bytes)
+}
+
+/// Words of a chunk actually covered by `dispatch_groups` workgroups of
+/// 64 threads. Adaptive rounds may dispatch only a prefix of a chunk (or
+/// none of it); only that prefix may be copied back and verified.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+fn dispatched_prefix_words(chunk_len: usize, dispatch_groups: usize) -> usize {
+    dispatch_groups.saturating_mul(64).min(chunk_len)
+}
+
+/// Rejects compute sizes the 64-thread dispatch cannot cover exactly.
+/// Callers supply multiples of 64; anything else would leave an
+/// undispatched tail that reads back as stale data. Rejected before any
+/// GPU work as a clean failure instead of rounding the dispatch up into
+/// out-of-bounds writes.
+fn validate_compute_words(words: usize) -> Result<(), ComputeError> {
+    if words == 0 {
+        return Err(ComputeError::Failed("GPU compute size is zero".into()));
+    }
+    if !words.is_multiple_of(64) {
+        return Err(ComputeError::Failed(format!("GPU compute word count {words} is not a multiple of 64")));
+    }
+    Ok(())
 }
 
 const READBACK_TIMEOUT: Duration = Duration::from_secs(15);
@@ -750,6 +795,7 @@ mod platform {
         deadline: Option<Instant>,
         on_progress: &mut dyn FnMut(u64, u64, &str),
     ) -> Result<ComputeOutcome, ComputeError> {
+        validate_compute_words(words)?;
         let adapter = adapter.ok_or_else(|| ComputeError::Unavailable("No GPU adapter was selected or discovered".into()))?;
         let info = adapter.info();
         if info.software {
@@ -1493,17 +1539,24 @@ mod platform {
         on_progress: &mut dyn FnMut(u64, u64, &str),
     ) -> Result<ComputeOutcome, ComputeError> {
         use wgpu::util::DeviceExt;
+        validate_compute_words(words)?;
         let (adapter, device, queue, errors) = wgpu_setup(adapter, "VRAM sweep")?;
-        if words == 0 {
-            return Err(ComputeError::Failed("GPU compute size is zero".into()));
-        }
         let info = adapter.get_info();
         // Metal/Vulkan cap dispatch width (max_compute_workgroups_per_dimension,
         // typically 65535); the D3D11 path has no such limit. Split the output
         // into chunks that fit one dispatch each, holding all chunk buffers
-        // simultaneously (same total GPU memory as one big buffer).
-        let limits = adapter.limits();
-        let cap_words = dispatch_chunk_words(limits.max_compute_workgroups_per_dimension, limits.max_storage_buffer_binding_size);
+        // simultaneously (same total GPU memory as one big buffer). Size from
+        // the device actually created (DeviceDescriptor::default()), not the
+        // adapter's advertised limits, which the device may not carry.
+        let limits = device.limits();
+        let Some(cap_words) =
+            dispatch_chunk_words(limits.max_compute_workgroups_per_dimension, u64::from(limits.max_storage_buffer_binding_size), limits.max_buffer_size)
+        else {
+            return Err(ComputeError::Unavailable(format!(
+                "GPU device limits cannot describe a compute dispatch: max_compute_workgroups_per_dimension={}, max_storage_buffer_binding_size={}, max_buffer_size={}",
+                limits.max_compute_workgroups_per_dimension, limits.max_storage_buffer_binding_size, limits.max_buffer_size
+            )));
+        };
         let shader_source = format!(
             r#"
 struct Params {{ word_offset: u32, pad0: u32, pad1: u32, pad2: u32 }}
@@ -1559,7 +1612,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
         }
         let staging = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
-            size: (cap_words * 4) as u64,
+            // Only ever holds one chunk prefix, and never more than the
+            // whole (possibly sub-chunk-sized) output.
+            size: (cap_words.min(words) * 4) as u64,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1585,18 +1640,25 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
             for (output, bind, len) in &chunks {
                 let dispatch_groups = budget.min(len / 64);
                 budget = budget.saturating_sub(dispatch_groups);
+                // Adaptive rounds may cover only a prefix of this chunk (or
+                // none of it): only dispatched words are copied back and
+                // verified. Copying or verifying the rest would compare
+                // stale buffer contents from earlier rounds.
+                let verified_words = dispatched_prefix_words(*len, dispatch_groups);
+                if verified_words == 0 {
+                    offset += len;
+                    continue;
+                }
                 let mut encoder = device.create_command_encoder(&Default::default());
                 {
                     let mut pass = encoder.begin_compute_pass(&Default::default());
-                    if dispatch_groups > 0 {
-                        pass.set_pipeline(&pipeline);
-                        pass.set_bind_group(0, bind, &[]);
-                        for _ in 0..repeats {
-                            pass.dispatch_workgroups(dispatch_groups as u32, 1, 1);
-                        }
+                    pass.set_pipeline(&pipeline);
+                    pass.set_bind_group(0, bind, &[]);
+                    for _ in 0..repeats {
+                        pass.dispatch_workgroups(dispatch_groups as u32, 1, 1);
                     }
                 }
-                encoder.copy_buffer_to_buffer(output, 0, &staging, 0, (*len * 4) as u64);
+                encoder.copy_buffer_to_buffer(output, 0, &staging, 0, (verified_words * 4) as u64);
                 queue.submit(Some(encoder.finish()));
                 if !wgpu_wait_mapped(&device, &staging, &errors, cancel, deadline, &format!("after {rounds} verified dispatches"))? {
                     return Ok(RoundResult::Cancelled);
@@ -1606,7 +1668,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
                 {
                     let data = slice.get_mapped_range();
                     let (chunk, _) = data.as_chunks::<4>();
-                    for (local, word) in chunk[..*len].iter().enumerate() {
+                    for (local, word) in chunk[..verified_words].iter().enumerate() {
                         let value = u32::from_le_bytes(*word);
                         let want = expected[offset + local];
                         if value != want {
@@ -1616,14 +1678,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
                     }
                 }
                 staging.unmap();
+                // Surface a GPU validation/limits error before reporting a
+                // value mismatch, as the VRAM-sweep and render paths do.
+                take_gpu_error(&errors)?;
                 if let Some(found) = mismatch {
                     return Ok(RoundResult::Mismatch(found));
                 }
                 offset += len;
             }
-            if let Some(e) = errors.lock().map_err(|_| ComputeError::Failed("GPU error state unavailable".into()))?.take() {
-                return Err(ComputeError::Failed(format!("GPU error: {e}")));
-            }
+            take_gpu_error(&errors)?;
             Ok(RoundResult::Verified)
         })
     }
@@ -1645,21 +1708,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
         }
         let info = adapter.get_info();
 
-        // Chunk size must fit the storage-binding limit and one dispatch's
-        // workgroup-width limit (Metal/Vulkan cap at typically 65535);
-        // all chunk buffers stay allocated together so the sweep covers
-        // distinct GPU memory.
-        let limits = adapter.limits();
-        let binding_cap = u64::from(limits.max_storage_buffer_binding_size);
-        let wg_cap = u64::from(limits.max_compute_workgroups_per_dimension.max(1)) * 64 * 4;
-        let capped = VRAM_CHUNK_BYTES.min(binding_cap.max(4 * 1024 * 1024)).min(wg_cap);
-        // Round down to a power of two so common totals (256 MiB, 1 GiB, ...)
-        // divide evenly into whole chunks instead of overshooting by a
-        // partial final chunk.
-        let mut chunk_bytes = 1u64 << (63 - capped.leading_zeros());
-        if chunk_bytes < 256 {
-            chunk_bytes = 256;
-        }
+        // Chunk size must fit the storage-binding limit, the maximum buffer
+        // size and one dispatch's workgroup-width limit (Metal/Vulkan cap
+        // at typically 65535), as reported by the device actually created
+        // (DeviceDescriptor::default()) rather than the adapter; all chunk
+        // buffers stay allocated together so the sweep covers distinct GPU
+        // memory.
+        let limits = device.limits();
+        let Some(chunk_bytes) =
+            vram_chunk_bytes(u64::from(limits.max_storage_buffer_binding_size), limits.max_compute_workgroups_per_dimension, limits.max_buffer_size)
+        else {
+            return Err(ComputeError::Unavailable(format!(
+                "GPU device limits cannot describe a VRAM sweep chunk: max_compute_workgroups_per_dimension={}, max_storage_buffer_binding_size={}, max_buffer_size={}",
+                limits.max_compute_workgroups_per_dimension, limits.max_storage_buffer_binding_size, limits.max_buffer_size
+            )));
+        };
         let chunk_words = (chunk_bytes / 4) as u32;
         let chunks = total_bytes.div_ceil(chunk_bytes) as usize;
         let effective_mib = chunks as u64 * chunk_bytes / (1024 * 1024);
@@ -2002,6 +2065,10 @@ pub(crate) fn run_compute_stress(
     deadline: Option<Instant>,
     on_progress: &mut dyn FnMut(u64, u64, &str),
 ) -> Result<ComputeOutcome, ComputeError> {
+    // Both backends dispatch 64-thread workgroups over the word count;
+    // a non-multiple would leave an unverifiable stale tail, so reject
+    // it before any GPU work (see `validate_compute_words`).
+    validate_compute_words(words)?;
     platform::run_compute_stress(adapter, words, steps, adaptive, intensity_label, target_dispatches, stop_on_error, cancel, deadline, on_progress)
 }
 
@@ -2094,18 +2161,68 @@ mod tests {
     fn dispatch_chunk_words_respects_backend_dispatch_limits() {
         // Metal/Vulkan-typical: 65535 groups x 64 threads, large binding cap.
         // A flat 16 MiB buffer needs 65536 groups and must split in two.
-        assert_eq!(dispatch_chunk_words(65535, 128 * 1024 * 1024), 65535 * 64);
+        assert_eq!(dispatch_chunk_words(65535, 128 * 1024 * 1024, 256 * 1024 * 1024), Some(65535 * 64));
         // Tiny reported binding limit wins over the group limit.
-        assert_eq!(dispatch_chunk_words(65535, 4096), 1024);
-        // Degenerate limits still yield one workgroup.
-        assert_eq!(dispatch_chunk_words(0, 0), 64);
-        // Result is always a whole number of workgroups within both limits.
-        for (groups, binding) in [(1u32, 256u32), (16, 1 << 20), (65535, 1 << 27), (1024, 9999)] {
-            let chunk = dispatch_chunk_words(groups, binding);
+        assert_eq!(dispatch_chunk_words(65535, 4096, 256 * 1024 * 1024), Some(1024));
+        // The max_buffer_size cap wins over both.
+        assert_eq!(dispatch_chunk_words(65535, 128 * 1024 * 1024, 1024), Some(256));
+        // Exactly one workgroup fits when every limit allows 256 bytes.
+        assert_eq!(dispatch_chunk_words(1, 256, 256), Some(64));
+        // Degenerate/insufficient limits yield no dispatch instead of a
+        // fabricated workgroup beyond the reported caps.
+        assert_eq!(dispatch_chunk_words(0, 128 * 1024 * 1024, 256 * 1024 * 1024), None);
+        assert_eq!(dispatch_chunk_words(65535, 0, 256 * 1024 * 1024), None);
+        assert_eq!(dispatch_chunk_words(65535, 255, 256 * 1024 * 1024), None);
+        assert_eq!(dispatch_chunk_words(65535, 128 * 1024 * 1024, 0), None);
+        assert_eq!(dispatch_chunk_words(65535, 128 * 1024 * 1024, 255), None);
+        // Result is always a whole number of workgroups within every limit.
+        for (groups, binding, max_buffer) in [(1u32, 256u64, 256u64), (16, 1u64 << 20, 1u64 << 20), (65535, 1u64 << 27, 1u64 << 28), (1024, 9999, 8192)] {
+            let chunk = dispatch_chunk_words(groups, binding, max_buffer).expect("limits allow a workgroup");
             assert_eq!(chunk % 64, 0);
-            assert!(chunk / 64 <= groups.max(1) as usize);
-            assert!(chunk * 4 <= (binding as usize).max(256));
+            assert!(chunk > 0);
+            assert!((chunk / 64) as u32 <= groups);
+            assert!((chunk * 4) as u64 <= binding);
+            assert!((chunk * 4) as u64 <= max_buffer);
         }
+    }
+
+    #[test]
+    fn vram_chunk_bytes_respects_device_limits_without_floors() {
+        // Metal/Vulkan-typical dispatch cap: 65535 groups x 256 bytes is
+        // just under 16 MiB, so the power-of-two chunk drops to 8 MiB.
+        assert_eq!(vram_chunk_bytes(128 * 1024 * 1024, 65535, 256 * 1024 * 1024), Some(8 * 1024 * 1024));
+        // A binding cap below the old 4 MiB floor is honoured, not overridden.
+        assert_eq!(vram_chunk_bytes(3 * 1024 * 1024, 65535, 256 * 1024 * 1024), Some(2 * 1024 * 1024));
+        // The max_buffer_size cap wins.
+        assert_eq!(vram_chunk_bytes(128 * 1024 * 1024, 65535, 1024 * 1024), Some(1024 * 1024));
+        // One workgroup exactly.
+        assert_eq!(vram_chunk_bytes(256, 1, 256), Some(256));
+        // Insufficient caps yield no chunk instead of a fabricated one.
+        assert_eq!(vram_chunk_bytes(0, 65535, 256 * 1024 * 1024), None);
+        assert_eq!(vram_chunk_bytes(128 * 1024 * 1024, 0, 256 * 1024 * 1024), None);
+        assert_eq!(vram_chunk_bytes(128 * 1024 * 1024, 65535, 0), None);
+        assert_eq!(vram_chunk_bytes(255, 65535, 256 * 1024 * 1024), None);
+        assert_eq!(vram_chunk_bytes(256, 65535, 255), None);
+    }
+
+    #[test]
+    fn compute_word_count_must_be_a_workgroup_multiple() {
+        assert!(validate_compute_words(64).is_ok());
+        assert!(validate_compute_words(1024).is_ok());
+        for words in [0usize, 1, 63, 65, 100, 1023] {
+            assert!(matches!(validate_compute_words(words), Err(ComputeError::Failed(_))), "{words}");
+        }
+    }
+
+    #[test]
+    fn dispatched_prefix_words_covers_only_dispatched_workgroups() {
+        assert_eq!(dispatched_prefix_words(1024, 0), 0);
+        assert_eq!(dispatched_prefix_words(1024, 1), 64);
+        assert_eq!(dispatched_prefix_words(1024, 4), 256);
+        assert_eq!(dispatched_prefix_words(1024, 16), 1024);
+        // Never beyond the chunk, even if the budget overshoots it.
+        assert_eq!(dispatched_prefix_words(1024, 100), 1024);
+        assert_eq!(dispatched_prefix_words(192, 2), 128);
     }
 
     #[test]

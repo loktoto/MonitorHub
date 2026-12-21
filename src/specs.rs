@@ -303,11 +303,10 @@ pub fn bluetooth_status() -> Option<BluetoothSpec> {
     }
     #[cfg(target_os = "macos")]
     {
-        let output = Command::new("system_profiler").args(["-json", "-timeout", "5", "SPBluetoothDataType"]).output().ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        parse_bluetooth(&String::from_utf8_lossy(&output.stdout))
+        // Bounded like every other `system_profiler` call: an unbounded
+        // `Command::output` could stall the caller forever on a hung tool.
+        let text = macos::run("system_profiler", &["-json", "-timeout", "5", "SPBluetoothDataType"])?;
+        parse_bluetooth(&text)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
@@ -538,7 +537,7 @@ mod macos {
     use std::time::{Duration, Instant};
     use sysinfo::Disks;
 
-    fn run(command: &str, args: &[&str]) -> Option<String> {
+    pub(super) fn run(command: &str, args: &[&str]) -> Option<String> {
         run_with_timeout(command, args, Duration::from_secs(5))
     }
 
@@ -556,14 +555,37 @@ mod macos {
             .ok()?;
         let mut stdout = child.stdout.take()?;
         let deadline = Instant::now() + timeout;
+        let (tx, rx) = std::sync::mpsc::channel();
+        // Drain stdout on a reader thread while polling for exit. Waiting
+        // for exit before reading deadlocks once output exceeds the pipe
+        // buffer: the child blocks writing, so it never exits and the
+        // watchdog could only kill it and discard otherwise-valid output.
+        // stderr is Stdio::null, so stdout is the only pipe that can fill.
+        // On timeout/failure we return without joining: dropping `rx`
+        // detaches the reader (its send then fails) instead of blocking
+        // on a pipe a grandchild may still hold open.
+        let spawned = std::thread::Builder::new().spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = tx.send(stdout.read_to_end(&mut bytes).map(|_| bytes));
+        });
+        if spawned.is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
         loop {
             if let Ok(Some(status)) = child.try_wait() {
                 if !status.success() {
                     return None;
                 }
-                let mut bytes = Vec::new();
-                stdout.read_to_end(&mut bytes).ok()?;
-                return Some(String::from_utf8_lossy(&bytes).into_owned());
+                // Bound the final receive by the same deadline: a
+                // grandchild inheriting stdout could otherwise hold the
+                // pipe open long after the child itself has exited.
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                return match rx.recv_timeout(remaining) {
+                    Ok(Ok(bytes)) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+                    _ => None,
+                };
             }
             if Instant::now() >= deadline {
                 let _ = child.kill();
