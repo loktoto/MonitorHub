@@ -140,17 +140,23 @@ On Windows use `monitor-hub.exe`; on macOS/Linux run `./monitor-hub` from the ex
 
 **Latest release: [v1.1.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.1.1)** · portable archives · [SHA-256 checksums](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/SHA256SUMS.txt) · [release manifest](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/release-manifest.json)
 
+### One-click: download and double-click (Windows x64)
+
+**[Download monitor-hub-windows-x64.exe](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-windows-x64.exe)** — a single standalone executable. Save it anywhere (Desktop, Downloads, a USB stick — no `assets/` or `docs/` folders needed) and double-click. It uses your OS fonts and reads hardware directly; no installer, no extraction, no account, no first-run setup. [UAT proof](docs/images/monitor-hub/uat-standalone-exe.png) shows the app running correctly from a fresh folder containing only the exe.
+
+The standalone exe is byte-identical to the `monitor-hub.exe` inside the verified ZIP (the release workflow compares SHA-256 before publishing). If Windows SmartScreen warns on an unsigned download, verify the checksum against `SHA256SUMS.txt` and choose "More info → Run anyway" only if you trust the binary — or build from source.
+
 | | x64 (Intel/AMD) | ARM64 |
 | --- | --- | --- |
-| **Windows** | [ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-windows-x64.zip) | [ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-windows-arm64.zip) |
+| **Windows** | [Standalone EXE](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-windows-x64.exe) · [ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-windows-x64.zip) | [ZIP](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-windows-arm64.zip) |
 | **macOS** | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-macos-x64.tar.gz) | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-macos-arm64.tar.gz) |
 | **Linux** | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-linux-x64.tar.gz) | [tar.gz](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-linux-arm64.tar.gz) |
 
-1. Download the archive for your OS and CPU architecture and [verify its checksum](docs/RELEASING.md#verify-a-downloaded-package).
-2. Extract and run `monitor-hub.exe` (Windows) or `./monitor-hub` (macOS/Linux). No installer, no account.
+1. Windows x64: download the standalone EXE and double-click — done. The ZIP archives are for people who also want the bundled documentation and screenshots.
+2. Other platforms: download the archive for your OS and CPU architecture, extract it, and run `monitor-hub` (macOS/Linux). No installer, no account.
 3. Packages are unsigned/unnotarized — only run binaries you trust (verify the checksum, or build from source). Sensor coverage depends on hardware, drivers, OS and permissions.
 
-[Browse all releases](https://github.com/loktoto/MonitorHub/releases) · [Release process](docs/RELEASING.md)
+[Standalone UAT evidence](docs/images/monitor-hub/uat-standalone-exe.png) · [Browse all releases](https://github.com/loktoto/MonitorHub/releases) · [Release process](docs/RELEASING.md)
 
 ## Build from source
 
