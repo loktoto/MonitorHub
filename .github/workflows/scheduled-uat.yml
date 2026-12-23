@@ -32,7 +32,7 @@ jobs:
       || github.event_name == 'workflow_dispatch' && inputs.suite == 'core'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: System libraries (OpenGL, Wayland and X11)
@@ -67,7 +67,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload core logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: scheduled-safe-uat-core-logs
           path: artifacts/
@@ -84,7 +84,7 @@ jobs:
       || github.event_name == 'workflow_dispatch' && inputs.suite == 'full'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -125,7 +125,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload full logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: scheduled-safe-uat-full-logs
           path: artifacts/

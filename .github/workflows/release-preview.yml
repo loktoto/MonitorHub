@@ -53,7 +53,7 @@ jobs:
             platform: linux-arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -75,7 +75,7 @@ jobs:
       - run: cargo build --release --locked
       - name: Package and verify contents
         run: python3 scripts/package-preview.py ${{ matrix.platform }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: preview-${{ matrix.platform }}
           path: dist/*
@@ -86,17 +86,17 @@ jobs:
     needs: package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: preview-*
           merge-multiple: true
           path: dist
       - name: Verify six archives and record checksums and source version
         run: python3 scripts/package-preview.py --verify-bundle dist --commit "$GITHUB_SHA"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: verified-preview-bundle
           path: dist/*
@@ -110,10 +110,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: verified-preview-bundle
           path: dist
