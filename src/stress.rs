@@ -2203,7 +2203,12 @@ mod tests {
         fs::write(&sentinel, b"keep").unwrap();
         let mut config = test_config(Kind::Disk);
         config.directory = dir.clone();
-        let result = disk_with_cap(&config, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(10)), 1, &dummy_live()).unwrap();
+        // Pass-count mode instead of a 10s deadline: on slow disks an fsync
+        // can take far longer than the wall-clock window even though the
+        // 1 MiB write/verify pass itself is correct (issue #65).
+        config.run_mode = RunMode::Passes;
+        config.target_passes = 1;
+        let result = disk_with_cap(&config, &AtomicBool::new(false), None, 1, &dummy_live()).unwrap();
         assert!(result.detail.starts_with("1 verified passes"), "{result:?}");
         assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
@@ -2603,7 +2608,11 @@ mod tests {
         let mut config = test_config(Kind::Disk);
         config.mib = 1;
         config.directory = std::env::temp_dir();
-        let result = disk_with_cap(&config, &AtomicBool::new(false), Some(Instant::now() + Duration::from_secs(10)), 1, &live).unwrap();
+        // Pass-count mode: completion is verified work, not a wall-clock
+        // bound that slow fsync latency can miss (issue #65).
+        config.run_mode = RunMode::Passes;
+        config.target_passes = 1;
+        let result = disk_with_cap(&config, &AtomicBool::new(false), None, 1, &live).unwrap();
         let guard = live.lock().unwrap();
         assert_eq!(guard.live.units, 1);
         assert_eq!(guard.live.errors, 0);

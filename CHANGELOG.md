@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Make disk-related tests deterministic on slow disks (fixes #65): the Storage benchmark UI test waits up to 300 s for the real 16 MiB five-pass run instead of failing at 30 s, and the two 1 MiB disk stress tests use pass-count mode instead of 10 s wall-clock deadlines.
+
 ## v1.1.1 — 2026-12-21
 
 - Fix GPU compute/VRAM-sweep on Metal/Vulkan backends: split dispatches at the backend workgroup-width limit (a flat 16 MiB dispatch needs 65,536 workgroups, over the typical 65,535 cap) and reject zero-size sweeps like the D3D11 path.

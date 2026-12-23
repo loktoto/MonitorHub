@@ -1952,7 +1952,11 @@ mod tests {
         app.disk_bench_mib = 16;
         assert!(qa_click_label(&ctx, &mut app, width, height, "Run benchmark").is_some(), "benchmark control missing");
 
-        let deadline = Instant::now() + Duration::from_secs(30);
+        // The UI test runs the real 16 MiB, five-pass benchmark including
+        // `sync_data` on write passes. On slow disks / fsync-heavy VMs that
+        // can take a minute or more (issue #65), so wait generously rather
+        // than failing a working benchmark on a wall-clock bound.
+        let deadline = Instant::now() + Duration::from_secs(300);
         let mut started = false;
         loop {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
