@@ -12,34 +12,34 @@ keywords = ["hardware", "monitor", "diagnostics", "egui", "desktop"]
 categories = ["gui", "hardware-support", "visualization"]
 
 [dependencies]
-sysinfo = { version = "0.33", default-features = false, features = ["component", "disk", "network", "system"] }
+sysinfo = { version = "0.40", default-features = false, features = ["component", "disk", "network", "system"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 csv = "1.3"
 ahash = { version = "0.8", default-features = false, features = ["no-rng", "std"] }
-egui = { version = "0.31", default-features = false, features = ["bytemuck", "log"] }
-egui_glow = { version = "0.31", default-features = false }
-glow = "0.16"
+egui = { version = "0.32", default-features = false, features = ["bytemuck", "log"] }
+egui_glow = { version = "0.38", default-features = false }
+glow = "0.17"
 
 # Compile only each platform's native graphics & windowing stack (zero eframe/image/png/icu bloat).
 [target.'cfg(target_os = "windows")'.dependencies]
-egui-winit = { version = "0.31", default-features = false }
+egui-winit = { version = "0.38", default-features = false }
 glutin = { version = "0.32", default-features = false, features = ["wgl"] }
 glutin-winit = { version = "0.5", default-features = false, features = ["wgl"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
-winreg = "0.55"
+winreg = "0.56"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-wgpu = { version = "24", default-features = false, features = ["metal", "wgsl"] }
-pollster = "0.4"
-egui-winit = { version = "0.31", default-features = false }
+wgpu = { version = "31", default-features = false, features = ["metal", "wgsl"] }
+pollster = "1.0"
+egui-winit = { version = "0.38", default-features = false }
 glutin = { version = "0.32", default-features = false }
 glutin-winit = { version = "0.5", default-features = false }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wgpu = { version = "24", default-features = false, features = ["wgsl"] }
-pollster = "0.4"
+pollster = "1.0"
 egui-winit = { version = "0.31", default-features = false, features = ["wayland", "x11"] }
 glutin = { version = "0.32", default-features = false, features = ["egl", "glx", "wayland", "x11"] }
 glutin-winit = { version = "0.5", default-features = false, features = ["egl", "glx", "wayland", "x11"] }
@@ -47,8 +47,8 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06", "way
 
 [target.'cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))'.dependencies]
 wgpu = { version = "24", default-features = false, features = ["wgsl"] }
-pollster = "0.4"
-egui-winit = { version = "0.31", default-features = false }
+pollster = "1.0"
+egui-winit = { version = "0.38", default-features = false }
 glutin = { version = "0.32", default-features = false, features = ["egl"] }
 glutin-winit = { version = "0.5", default-features = false, features = ["egl"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
