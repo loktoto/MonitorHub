@@ -32,4 +32,4 @@ monitor-hub --export-system support-snapshot.json
 
 No account or paid tier is required. A snapshot is not a recording of previous activity: use sensor history and telemetry CSV for time-series information.
 
-[Download](../README.md#get-started) · [Architecture](architecture.md) · [Testing evidence](TESTING.md)
+[Download](../README.md#download) · [Architecture](architecture.md) · [Testing evidence](TESTING.md)
