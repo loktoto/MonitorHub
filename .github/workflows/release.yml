@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Validate tag, version, peeled tag and main ancestry
@@ -90,7 +90,7 @@ jobs:
             platform: linux-arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -123,7 +123,7 @@ jobs:
       - run: cargo build --release --locked
       - name: Package and verify contents
         run: python3 -B scripts/package-preview.py ${{ matrix.platform }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.platform }}
           path: dist/*
@@ -133,7 +133,7 @@ jobs:
       # resolved at runtime, so the exe works from any folder by itself.
       - name: Upload standalone executable
         if: matrix.platform == 'windows-x64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: standalone-windows-x64
           path: target/release/monitor-hub.exe
@@ -145,10 +145,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           merge-multiple: true
@@ -156,7 +156,7 @@ jobs:
       - name: Verify six archives and record checksums and source version
         run: python3 scripts/package-preview.py --verify-bundle dist --commit "$GITHUB_SHA" --release
       - name: Download standalone executable
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: standalone-windows-x64
           path: standalone
@@ -171,12 +171,12 @@ jobs:
             exit 1
           fi
           mv standalone/monitor-hub.exe standalone/monitor-hub-windows-x64.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: verified-release-bundle
           path: dist/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: verified-standalone-windows-x64
           path: standalone/monitor-hub-windows-x64.exe
@@ -191,14 +191,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: verified-release-bundle
           path: dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: verified-standalone-windows-x64
           path: standalone
