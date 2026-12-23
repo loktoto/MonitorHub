@@ -46,38 +46,90 @@ impl TempUnit {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Locale {
     #[serde(rename = "zh-Hant")]
     TraditionalChinese,
     #[serde(rename = "zh-Hans")]
     SimplifiedChinese,
+    #[serde(rename = "es")]
+    Spanish,
+    #[serde(rename = "fr")]
+    French,
+    #[serde(rename = "de")]
+    German,
+    #[serde(rename = "ja")]
+    Japanese,
+    #[serde(rename = "ko")]
+    Korean,
+    #[serde(rename = "pt-BR")]
+    PortugueseBrazil,
+    #[serde(rename = "ru")]
+    Russian,
+    // `other` must sit on the last variant for serde; `default` keeps English as default.
     #[default]
     #[serde(rename = "en", other)]
     English,
 }
 
 impl Locale {
-    pub const ALL: [Self; 3] = [Self::English, Self::TraditionalChinese, Self::SimplifiedChinese];
+    pub const ALL: [Self; 10] = [
+        Self::English,
+        Self::TraditionalChinese,
+        Self::SimplifiedChinese,
+        Self::Spanish,
+        Self::French,
+        Self::German,
+        Self::Japanese,
+        Self::Korean,
+        Self::PortugueseBrazil,
+        Self::Russian,
+    ];
 
     pub fn text<'a>(self, english: &'a str, traditional: &'a str, simplified: &'a str) -> &'a str {
         match self {
             Self::English => english,
             Self::TraditionalChinese => traditional,
             Self::SimplifiedChinese => simplified,
+            _ => crate::i18n::translate(self, english).unwrap_or(english),
         }
     }
 
     pub fn name(self) -> &'static str {
-        self.text("English", "繁體中文", "简体中文")
+        match self {
+            Self::English => "English",
+            Self::TraditionalChinese => "繁體中文",
+            Self::SimplifiedChinese => "简体中文",
+            Self::Spanish => "Español",
+            Self::French => "Français",
+            Self::German => "Deutsch",
+            Self::Japanese => "日本語",
+            Self::Korean => "한국어",
+            Self::PortugueseBrazil => "Português (Brasil)",
+            Self::Russian => "Русский",
+        }
     }
 
     pub fn from_code(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
+        let key = raw.trim().to_ascii_lowercase();
+        match key.as_str() {
             "en" | "english" => Some(Self::English),
             "zh-hant" | "zh-tw" | "zh-hk" | "zh_tw" | "zh_hk" => Some(Self::TraditionalChinese),
             "zh-hans" | "zh-cn" | "zh_cn" => Some(Self::SimplifiedChinese),
-            _ => None,
+            "es" | "es-es" | "espanol" | "español" => Some(Self::Spanish),
+            "fr" | "fr-fr" | "francais" | "français" => Some(Self::French),
+            "de" | "de-de" | "deutsch" => Some(Self::German),
+            "ja" | "ja-jp" | "japanese" => Some(Self::Japanese),
+            "ko" | "ko-kr" | "korean" => Some(Self::Korean),
+            "pt-br" | "pt_br" | "pt" => Some(Self::PortugueseBrazil),
+            "ru" | "ru-ru" | "russian" => Some(Self::Russian),
+            // Native script names from CLI / environment (`HH_LOCALE`).
+            _ => match raw.trim() {
+                "日本語" => Some(Self::Japanese),
+                "한국어" => Some(Self::Korean),
+                "Русский" => Some(Self::Russian),
+                _ => None,
+            },
         }
     }
 }

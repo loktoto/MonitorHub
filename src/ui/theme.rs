@@ -164,6 +164,25 @@ font_loader!(system_display_font, SYSTEM_DISPLAY_FONT, 16 * 1024 * 1024, 0.90, D
 font_loader!(system_cjk_font, SYSTEM_CJK_FONT, 40 * 1024 * 1024, 1.0, CJK_FONT_FILES);
 font_loader!(system_mono_font, SYSTEM_MONO_FONT, 16 * 1024 * 1024, 1.0, MONO_FONT_FILES);
 
+/// A secondary font fallback specifically for Hangul (Korean) glyphs.
+///
+/// The primary CJK font is often Microsoft JhengHei (`msjh.ttc`), which
+/// covers Chinese and Japanese kana but lacks Hangul syllables. Appending
+/// this font after `system_cjk_font` means Chinese/Japanese keep their
+/// primary font while Hangul characters fall back cleanly instead of
+/// rendering as missing-glyph boxes.
+const HANGUL_FONT_FILES: (&[&str], &[&str], &[&str]) = (
+    &["malgun.ttf", "batang.ttc", "gulim.ttc"],
+    &["/System/Library/Fonts/AppleSDGothicNeo.ttc", "/System/Library/Fonts/Supplemental/AppleGothic.ttf", "/System/Library/Fonts/AppleGothic.ttf"],
+    &[
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+        "/usr/share/fonts/truetype/unfonts-core/UnDotum.ttf",
+    ],
+);
+font_loader!(system_hangul_font, SYSTEM_HANGUL_FONT, 40 * 1024 * 1024, 1.0, HANGUL_FONT_FILES);
+
 pub fn install_theme(ctx: &egui::Context) {
     // Load crisp native OS UI, display, monospace, and CJK fonts directly from
     // the operating system — zero embedded font bloat in the executable.
@@ -196,6 +215,13 @@ pub fn install_theme(ctx: &egui::Context) {
     if let Some(cjk) = system_cjk_font() {
         const NAME: &str = "System CJK";
         fonts.font_data.insert(NAME.into(), cjk);
+        proportional.push(NAME.to_owned());
+        heading.push(NAME.to_owned());
+        monospace.push(NAME.to_owned());
+    }
+    if let Some(hangul) = system_hangul_font() {
+        const NAME: &str = "System Hangul";
+        fonts.font_data.insert(NAME.into(), hangul);
         proportional.push(NAME.to_owned());
         heading.push(NAME.to_owned());
         monospace.push(NAME.to_owned());

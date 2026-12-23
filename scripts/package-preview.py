@@ -50,7 +50,7 @@ DOCUMENTATION = (
     "docs/USER_GUIDE.md",
     "docs/support/README.md",
     "docs/support/binance-pay.svg",
-    *(f"docs/i18n/{language}.md" for language in ("de", "es", "fr", "ja", "ko", "pt-BR")),
+    *(f"docs/i18n/{language}.md" for language in ("de", "es", "fr", "ja", "ko", "pt-BR", "ru")),
 )
 SCREENSHOTS = tuple(
     f"docs/images/monitor-hub/{page}.jpg" for page in ("overview", "stability", "thermals")

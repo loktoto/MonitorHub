@@ -16,7 +16,7 @@ A free, open-source desktop hardware monitor, system inspector and stability tes
 
 [Download](#download) · [Screenshots](#screenshots) · [Features](#features) · [Stress Lab](#stress-lab-verified-workloads) · [Performance](#performance) · [CLI](#headless-cli) · [Build from source](#build-from-source) · [Docs](docs/README.md)
 
-[繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [Español](docs/i18n/es.md) · [Français](docs/i18n/fr.md) · [Deutsch](docs/i18n/de.md) · [日本語](docs/i18n/ja.md) · [한국어](docs/i18n/ko.md) · [Português (Brasil)](docs/i18n/pt-BR.md)
+[繁體中文](README.zh-Hant.md) · [简体中文](README.zh-Hans.md) · [Español](docs/i18n/es.md) · [Français](docs/i18n/fr.md) · [Deutsch](docs/i18n/de.md) · [日本語](docs/i18n/ja.md) · [한국어](docs/i18n/ko.md) · [Português (Brasil)](docs/i18n/pt-BR.md) · [Русский](docs/i18n/ru.md)
 
 [![Monitor Hub — System overview with live CPU, GPU, memory and sensor readings](docs/images/monitor-hub/main/overview-full.png)](docs/SCREENSHOTS.md#current-main-build-december-2026)
 
@@ -31,7 +31,7 @@ A free, open-source desktop hardware monitor, system inspector and stability tes
 | **One app, from monitoring to troubleshooting** | Live readings, detailed specs, thermal history, supervised stability checks and exportable reports — without switching between five tools. |
 | **Verified, not vibes** | Stress workloads check every result against expected values and report exact mismatches (offset, expected vs actual), so a "pass" actually means something. |
 | **Fast native collectors** | Hardware inventory and drivers are collected natively (WMI/SetupAPI on Windows) — a full collect in under a second on our test machine, no PowerShell round-trips. |
-| **Native on three operating systems** | Six portable builds cover Windows, macOS and Linux on x64 and ARM64 with one shared desktop workflow (English, 繁體中文， 简体中文）. |
+| **Native on three operating systems** | Six portable builds cover Windows, macOS and Linux on x64 and ARM64 with one shared desktop workflow (10 interface languages). |
 | **Small and local** | Portable archives are a few MB. Everything runs locally: no telemetry upload, sensitive fields redacted by default in CLI reports, existing files protected from overwrite. |
 | **Read-only by design** | We never write clocks or voltages. Missing readings are shown as unavailable — never guessed, never faked as zero. |
 
@@ -79,6 +79,8 @@ Captured from the current `main` build (December 2026) on a Ryzen 7 3700X + RTX 
 | **Thermals & Alerts** | Compare up to four temperature sensors on one graph, configure advisory alerts with hold time, export history to CSV or PNG, and auto-stop stress tests on sustained heat. |
 | **Diagnostics** | Process list with filtering, frame-time analysis, and reports with side-by-side run comparison. |
 | **Reports & certificates** | Text/JSON system reports, text and HTML test certificates, telemetry CSV recording — sensitives redacted by default. |
+| **One-click Windows exe** | Windows x64 ships a standalone executable: download and double-click, no extraction or installer. |
+| **10 interface languages** | Switch instantly via View → Language: English, 繁體中文, 简体中文, Español, Français, Deutsch, 日本語, 한국어, Português (Brasil), Русский — saved across launches. |
 
 [User guide](docs/USER_GUIDE.md) · [CLI reference](docs/reference/README.md)
 

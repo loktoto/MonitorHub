@@ -11,4 +11,4 @@
 
 ## Languages
 
-English, Traditional Chinese and Simplified Chinese cover navigation and common controls. See [display language](USER_GUIDE.md#display-language) for scope. Quick starts: [Español](i18n/es.md) · [Français](i18n/fr.md) · [Deutsch](i18n/de.md) · [日本語](i18n/ja.md) · [한국어](i18n/ko.md) · [Português (Brasil)](i18n/pt-BR.md).
+The interface supports 10 languages (English, 繁體中文, 简体中文, Español, Français, Deutsch, 日本語, 한국어, Português (Brasil), Русский) covering navigation, pages, Stress Lab and common controls. See [display language](USER_GUIDE.md#display-language) for scope. Quick starts: [Español](i18n/es.md) · [Français](i18n/fr.md) · [Deutsch](i18n/de.md) · [日本語](i18n/ja.md) · [한국어](i18n/ko.md) · [Português (Brasil)](i18n/pt-BR.md).

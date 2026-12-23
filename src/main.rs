@@ -2855,6 +2855,28 @@ mod tests {
     }
 
     #[test]
+    fn every_new_locale_switches_from_view_menu_and_renders_nav() {
+        for (locale, menu_name, expected_label) in [
+            (Locale::Spanish, "Español", "Resumen"),
+            (Locale::French, "Français", "Vue d'ensemble"),
+            (Locale::German, "Deutsch", "Übersicht"),
+            (Locale::Japanese, "日本語", "概要"),
+            (Locale::Korean, "한국어", "개요"),
+            (Locale::PortugueseBrazil, "Português (Brasil)", "Visão geral"),
+            (Locale::Russian, "Русский", "Обзор"),
+        ] {
+            let (ctx, mut app) = qa_ctx_app(false);
+            let (width, height) = (1120.0, 760.0);
+            assert!(qa_click_label(&ctx, &mut app, width, height, "View").is_some(), "View menu missing");
+            assert!(qa_click_label(&ctx, &mut app, width, height, menu_name).is_some(), "language entry {menu_name} missing from View menu");
+            assert_eq!(app.locale, locale);
+            let expanded = qa_frame(&ctx, &mut app, width, height, vec![]);
+            let labels = qa_labels(&expanded);
+            assert!(labels.iter().any(|(text, _)| text == expected_label), "expected nav label {expected_label} not rendered in {locale:?}");
+        }
+    }
+
+    #[test]
     fn every_page_renders_in_all_three_locales_without_id_collisions() {
         let (ctx, mut app) = qa_ctx_app(false);
         for locale in Locale::ALL {

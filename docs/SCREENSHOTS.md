@@ -4,6 +4,24 @@
 
 These examples show the interface, not a guarantee that every sensor is available on every device. The stability-check screens are idle unless explicitly labeled otherwise.
 
+## Interface languages (10 languages)
+
+Monitor Hub's UI supports **10 languages**, switchable from **View → Language** (or `HH_LOCALE`): English, 繁體中文, 简体中文, Español, Français, Deutsch, 日本語, 한국어, Português (Brasil) and Русский. Each of the 7 newer languages has a 334-key dictionary covering navigation, page titles and subtitles, toolbars, Stress Lab, Overview, Thermals and common controls; hardware model names and dynamic OS strings stay in their original form or English. Hangul falls back to a secondary OS font when the primary CJK font lacks Korean syllables.
+
+Below are actual release-build captures with `HH_LOCALE` set (`ja`, `ko`, `es`, `de`, `fr` on Stress Lab, `ru`) on the same Ryzen 7 3700X + RTX 2080 Ti machine (December 2026). No stress check was started.
+
+| 日本語 (`ja`) | 한국어 compact (`ko`) |
+| --- | --- |
+| ![Japanese overview](images/monitor-hub/i18n/overview-ja.png) | ![Korean compact overview](images/monitor-hub/i18n/overview-ko-compact.png) |
+
+| Español (`es`) | Deutsch (`de`) |
+| --- | --- |
+| ![Spanish overview](images/monitor-hub/i18n/overview-es.png) | ![German overview](images/monitor-hub/i18n/overview-de.png) |
+
+| Français Stress Lab (`fr`) | Русский (`ru`) |
+| --- | --- |
+| ![French Stress Lab](images/monitor-hub/i18n/stress-fr.png) | ![Russian overview](images/monitor-hub/i18n/overview-ru.png) |
+
 ## Current main build (December 2026)
 
 Captured natively on Windows 11 (build 26300) from a release build of `main` (`aea62ec`) on a desktop with an AMD Ryzen 7 3700X (Zen 2, 8C/16T) and an NVIDIA GeForce RTX 2080 Ti (22,528 MiB), on 2026-12-16. Each capture used an isolated settings profile and the app's own page-selection environment variable; no stability check was started, so Stress Lab is idle. The "Unlock Ring-0 Sensors (Admin)" banner is shown because the capture process was not elevated — motherboard voltage/fan channels require that opt-in elevation. CPU load is the system-wide reading, not Monitor Hub's process CPU usage.

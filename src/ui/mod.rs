@@ -282,13 +282,9 @@ impl Page {
         if locale == Locale::English {
             return PageText { nav_label: self.nav_label(), pill_label: self.pill_label(), title: self.title(), subtitle: self.subtitle() };
         }
-        let nav_label = locale.text("", meta.hant_nav, meta.hans_nav);
-        PageText {
-            nav_label,
-            pill_label: locale.text("", meta.hant_pill, meta.hans_pill),
-            title: nav_label,
-            subtitle: locale.text("", meta.hant_sub, meta.hans_sub),
-        }
+        let nav_label = locale.text(meta.nav, meta.hant_nav, meta.hans_nav);
+        let pill_label = locale.text(meta.pill, meta.hant_pill, meta.hans_pill);
+        PageText { nav_label, pill_label, title: nav_label, subtitle: locale.text(meta.subtitle, meta.hant_sub, meta.hans_sub) }
     }
 
     pub fn from_label(label: &str) -> Option<Page> {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.2.0 — 2026-12-23
+
+- Add 7 more interface languages for 10 total: English, 繁體中文, 简体中文, plus **Español, Français, Deutsch, 日本語, 한국어, Português (Brasil) and Русский** (View → Language or `HH_LOCALE`). Each new language translates all 334 locale keys (navigation, page titles/subtitles, toolbar, Stress Lab, Overview, Thermals, common controls and labels); hardware names and dynamic OS strings stay in their original form or English.
+- Load a secondary Hangul font fallback alongside the primary CJK font so Korean UI text renders cleanly on Windows where Microsoft JhengHei lacks Hangul syllables.
 - Make disk-related tests deterministic on slow disks (fixes #65): the Storage benchmark UI test waits up to 300 s for the real 16 MiB five-pass run instead of failing at 30 s, and the two 1 MiB disk stress tests use pass-count mode instead of 10 s wall-clock deadlines.
 
 ## v1.1.1 — 2026-12-21
