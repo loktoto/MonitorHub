@@ -39,7 +39,7 @@ impl History {
         self.samples.push_back(Sample {
             at,
             cpu: (!snapshot.cores.is_empty() && snapshot.cpu_usage.is_finite()).then_some(snapshot.cpu_usage as f64),
-            memory: (snapshot.memory_total > 0).then(|| snapshot.memory_used as f64 * 100.0 / snapshot.memory_total as f64),
+            memory: (snapshot.memory_total > 0).then_some(snapshot.memory_used as f64 * 100.0 / snapshot.memory_total as f64),
             cores: snapshot.cores.iter().map(|v| v.is_finite().then_some(*v as f64)).collect(),
             temperatures: snapshot.temperatures.iter().map(|t| (t.key.clone(), t.celsius.filter(|v| v.is_finite()).map(f64::from))).collect(),
         });
