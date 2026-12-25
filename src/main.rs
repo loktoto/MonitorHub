@@ -311,12 +311,18 @@ fn main() -> Result<(), String> {
         Ok(CliAction::Gui) => {}
     }
     let mut settings = Settings::load();
-    if let Ok(raw) = std::env::var("HH_LOCALE") {
-        if let Some(locale) = Locale::from_code(&raw) {
-            settings.locale = locale;
-        }
+    let saved_settings = settings.clone();
+    let env_locale = std::env::var("HH_LOCALE").ok().and_then(|raw| Locale::from_code(&raw));
+    if let Some(locale) = env_locale {
+        settings.locale = locale;
     }
-    let compact = env_bool("HH_COMPACT").unwrap_or(settings.compact_mode);
+    let env_compact = env_bool("HH_COMPACT");
+    let compact = env_compact.unwrap_or(settings.compact_mode);
+    let env_overrides = SessionEnvOverrides {
+        locale: env_locale.is_some(),
+        compact: env_compact.is_some(),
+        start_page: std::env::var("HH_START_PAGE").ok().and_then(|value| Page::from_label(&value)).is_some(),
+    };
     let initial_size = if compact { COMPACT_SIZE } else { expanded_window_size([settings.window_width, settings.window_height], None) };
     let icon = app_icon();
     let cfg = host::WindowConfig {
@@ -328,7 +334,7 @@ fn main() -> Result<(), String> {
         icon_height: icon.height,
         clear_color: [f32::from(BG.r()) / 255.0, f32::from(BG.g()) / 255.0, f32::from(BG.b()) / 255.0],
     };
-    host::run(cfg, move |ctx| App::new(ctx, settings, compact))
+    host::run(cfg, move |ctx| App::new(ctx, settings, compact).with_session_env_overrides(env_overrides, saved_settings))
 }
 
 fn env_bool(name: &str) -> Option<bool> {
@@ -439,10 +445,21 @@ fn run_mode_key(mode: RunMode) -> &'static str {
     }
 }
 
+/// Environment overrides applied for the current process only. They must never
+/// leak into the persisted settings file when the window closes.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct SessionEnvOverrides {
+    pub locale: bool,
+    pub compact: bool,
+    pub start_page: bool,
+}
+
 pub(crate) struct App {
     pub page: Page,
     pub locale: Locale,
     pub compact_mode: bool,
+    pub env_overrides: SessionEnvOverrides,
+    pub saved_settings: Settings,
     pub expanded_size: [f32; 2],
     pub sidebar_open: bool,
     pub pro_density: bool,
@@ -619,10 +636,13 @@ impl App {
 
     fn from_settings(settings: Settings, compact_mode: bool) -> Self {
         let start_page = initial_page(&settings);
+        let saved_settings = settings.clone();
         Self {
             page: start_page,
             locale: settings.locale,
             compact_mode,
+            env_overrides: SessionEnvOverrides::default(),
+            saved_settings,
             expanded_size: expanded_window_size([settings.window_width, settings.window_height], None),
             sidebar_open: true,
             pro_density: settings.pro_density,
@@ -747,6 +767,12 @@ impl App {
         }
     }
 
+    fn with_session_env_overrides(mut self, env_overrides: SessionEnvOverrides, saved_settings: Settings) -> Self {
+        self.env_overrides = env_overrides;
+        self.saved_settings = saved_settings;
+        self
+    }
+
     pub(crate) fn history_gap(&self) -> Duration {
         Duration::from_millis(self.poll_ms.load(Ordering::Relaxed).saturating_mul(2).max(500))
     }
@@ -755,8 +781,8 @@ impl App {
         self.poll_ms.load(Ordering::Relaxed).saturating_mul(2).max(1000) as f32 / 1000.0
     }
 
-    fn persist_settings(&mut self) {
-        let settings = Settings {
+    fn build_persisted_settings(&self) -> Settings {
+        let mut settings = Settings {
             page: self.page.label().to_owned(),
             locale: self.locale,
             compact_mode: self.compact_mode,
@@ -792,6 +818,20 @@ impl App {
             report: self.report.clone(),
             overview: self.overview.clone(),
         };
+        if self.env_overrides.locale {
+            settings.locale = self.saved_settings.locale;
+        }
+        if self.env_overrides.compact {
+            settings.compact_mode = self.saved_settings.compact_mode;
+        }
+        if self.env_overrides.start_page {
+            settings.page = self.saved_settings.page.clone();
+        }
+        settings
+    }
+
+    fn persist_settings(&mut self) {
+        let settings = self.build_persisted_settings();
         if let Err(error) = settings.save() {
             self.message = format!("Could not save settings: {error}");
         }
@@ -2891,5 +2931,63 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn persisted_settings_without_env_overrides_match_app_state() {
+        let mut app = App::from_settings(Settings::default(), false);
+        app.page = Page::Gpu;
+        app.locale = Locale::Japanese;
+        app.compact_mode = true;
+        app.workers = 3;
+        let persisted = app.build_persisted_settings();
+        assert_eq!(persisted.locale, Locale::Japanese);
+        assert!(persisted.compact_mode);
+        assert_eq!(persisted.page, Page::Gpu.label());
+        assert_eq!(persisted.workers, 3);
+    }
+
+    #[test]
+    fn persisted_settings_keep_saved_locale_when_env_locale_overrides() {
+        let saved = Settings { locale: Locale::TraditionalChinese, ..Settings::default() };
+        let mut app = App::from_settings(saved, false);
+        app.env_overrides.locale = true;
+        app.locale = Locale::Japanese;
+        app.page = Page::Gpu;
+        app.compact_mode = true;
+        let persisted = app.build_persisted_settings();
+        assert_eq!(persisted.locale, Locale::TraditionalChinese);
+        assert!(persisted.compact_mode);
+        assert_eq!(persisted.page, Page::Gpu.label());
+    }
+
+    #[test]
+    fn persisted_settings_keep_saved_compact_when_env_compact_overrides() {
+        let saved_false = Settings { compact_mode: false, ..Settings::default() };
+        let mut app = App::from_settings(saved_false, false);
+        app.env_overrides.compact = true;
+        app.compact_mode = true;
+        assert!(!app.build_persisted_settings().compact_mode);
+
+        let saved_true = Settings { compact_mode: true, ..Settings::default() };
+        let mut app = App::from_settings(saved_true, true);
+        app.env_overrides.compact = true;
+        app.compact_mode = false;
+        assert!(app.build_persisted_settings().compact_mode);
+    }
+
+    #[test]
+    fn persisted_settings_keep_saved_page_when_env_start_page_overrides() {
+        let saved = Settings { page: "Memory".into(), ..Settings::default() };
+        let mut app = App::from_settings(saved, false);
+        app.env_overrides.start_page = true;
+        app.page = Page::Gpu;
+        assert_eq!(app.build_persisted_settings().page, "Memory");
+
+        app.page = Page::Storage;
+        assert_eq!(app.build_persisted_settings().page, "Memory");
+
+        app.env_overrides.start_page = false;
+        assert_eq!(app.build_persisted_settings().page, Page::Storage.label());
     }
 }
