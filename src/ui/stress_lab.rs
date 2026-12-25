@@ -10,7 +10,7 @@ use monitor_hub::{
     settings::Locale,
     stress::{
         self, Config, CpuWorkload, DatasetSize, DiskPattern, GpuIntensity, Kind, MemPattern, ReportContext, RunMode, Status, MAX_DELAY_START_SECS,
-        MAX_DISK_FILE_MIB, MAX_DISK_WRITE_CAP_MIB, MAX_TIMED_SECONDS, MAX_VRAM_MIB,
+        MAX_DISK_FILE_MIB, MAX_DISK_WRITE_CAP_MIB, MAX_MEMORY_MIB, MAX_TIMED_SECONDS, MAX_VRAM_MIB, MAX_WORKERS,
     },
     telemetry::Snapshot,
 };
@@ -170,6 +170,11 @@ impl App {
     }
 
     fn stress_config_panel(&mut self, ui: &mut egui::Ui, s: &Snapshot, fixed: Option<Kind>, running: bool, logical_cores: usize, safe_mem_max: usize) {
+        // Before the first telemetry sample, Snapshot::default() has no cores
+        // and no available memory. Its placeholder limits must not clamp the
+        // persisted Stress Lab configuration down to 1.
+        let cores_ready = s.ready && !s.cores.is_empty();
+        let memory_ready = s.ready && s.memory_available > 0;
         glass_card(ui, |ui| {
             ui.horizontal(|ui| {
                 section_title(ui, self.locale.text("Check settings", "測試設定", "测试设置"), None);
@@ -183,7 +188,7 @@ impl App {
                 // Kind-specific controls
                 match self.kind {
                     Kind::Cpu => {
-                        self.cpu_worker_controls(ui, logical_cores);
+                        self.cpu_worker_controls(ui, logical_cores, cores_ready);
                         ui.add_space(6.0);
                         self.cpu_workload_picker(ui, "cpu-workload");
                         ui.add_space(6.0);
@@ -195,7 +200,7 @@ impl App {
                         self.gpu_intensity_picker(ui, "gpu-intensity-lab");
                     }
                     Kind::Memory => {
-                        self.memory_size_controls(ui, s.memory_available, safe_mem_max);
+                        self.memory_size_controls(ui, s.memory_available, safe_mem_max, memory_ready);
                         ui.add_space(6.0);
                         self.mem_pattern_picker(ui, "mem-pattern-lab");
                         ui.add_space(4.0);
@@ -250,7 +255,7 @@ impl App {
                         );
                     }
                     Kind::Power => {
-                        self.cpu_worker_controls(ui, logical_cores);
+                        self.cpu_worker_controls(ui, logical_cores, cores_ready);
                         ui.add_space(6.0);
                         self.cpu_workload_picker(ui, "power-cpu-wl");
                         ui.add_space(6.0);
@@ -261,13 +266,13 @@ impl App {
                         self.gpu_intensity_picker(ui, "power-gpu-intensity");
                     }
                     Kind::Combined => {
-                        self.cpu_worker_controls(ui, logical_cores);
+                        self.cpu_worker_controls(ui, logical_cores, cores_ready);
                         ui.add_space(4.0);
                         self.cpu_workload_picker(ui, "comb-cpu-wl");
                         ui.add_space(6.0);
                         self.dataset_picker(ui, "comb-dataset");
                         ui.add_space(6.0);
-                        self.memory_size_controls(ui, s.memory_available, safe_mem_max);
+                        self.memory_size_controls(ui, s.memory_available, safe_mem_max, memory_ready);
                         ui.add_space(4.0);
                         self.mem_pattern_picker(ui, "comb-mem-pat");
                         ui.add_space(4.0);
@@ -282,7 +287,7 @@ impl App {
                         });
                         if self.combined_cpu {
                             ui.add_space(6.0);
-                            self.cpu_worker_controls(ui, logical_cores);
+                            self.cpu_worker_controls(ui, logical_cores, cores_ready);
                             ui.add_space(6.0);
                             self.cpu_workload_picker(ui, "custom-cpu-wl");
                             ui.add_space(6.0);
@@ -290,7 +295,7 @@ impl App {
                         }
                         if self.combined_memory {
                             ui.add_space(6.0);
-                            self.memory_size_controls(ui, s.memory_available, safe_mem_max);
+                            self.memory_size_controls(ui, s.memory_available, safe_mem_max, memory_ready);
                             ui.add_space(6.0);
                             self.mem_pattern_picker(ui, "custom-mem-pat");
                             ui.add_space(4.0);
@@ -521,8 +526,17 @@ impl App {
         }
     }
 
-    fn cpu_worker_controls(&mut self, ui: &mut egui::Ui, logical_cores: usize) {
-        self.workers = self.workers.clamp(1, logical_cores.max(1));
+    fn cpu_worker_controls(&mut self, ui: &mut egui::Ui, logical_cores: usize, cores_ready: bool) {
+        let max_workers = if cores_ready {
+            self.workers = self.workers.clamp(1, logical_cores.max(1));
+            logical_cores.max(1)
+        } else {
+            // Before the first telemetry sample `cores` is empty and
+            // `logical_cores` is only a placeholder of 1. Preserve the saved
+            // selection and let the slider span it until real cores arrive.
+            self.workers = self.workers.clamp(1, MAX_WORKERS);
+            logical_cores.max(self.workers).max(1)
+        };
         let half = (logical_cores / 2).max(1);
         ui.horizontal_wrapped(|ui| {
             label_dim(ui, "Threads:", 11.0, MUTED);
@@ -533,12 +547,21 @@ impl App {
             }
         });
         ui.add_space(3.0);
-        ui.add(egui::Slider::new(&mut self.workers, 1..=logical_cores.max(1)).text(format!("/ {logical_cores} workers")));
+        ui.add(egui::Slider::new(&mut self.workers, 1..=max_workers).text(format!("/ {logical_cores} workers")));
         toggle(ui, &mut self.pin_workers, self.locale.text("Pin workers to logical cores", "固定執行緒到邏輯核心", "固定线程到逻辑核心"));
     }
 
-    fn memory_size_controls(&mut self, ui: &mut egui::Ui, available_bytes: u64, safe_max: usize) {
-        self.mib = self.mib.clamp(1, safe_max.max(1));
+    fn memory_size_controls(&mut self, ui: &mut egui::Ui, available_bytes: u64, safe_max: usize, memory_ready: bool) {
+        let max_mib = if memory_ready {
+            self.mib = self.mib.clamp(1, safe_max.max(1));
+            safe_max.max(1)
+        } else {
+            // Before the first telemetry sample `memory_available` is 0 and
+            // `safe_max` collapses to 1 MiB. Preserve the saved size and let
+            // the slider span it until real memory figures arrive.
+            self.mib = self.mib.clamp(1, MAX_MEMORY_MIB);
+            safe_max.max(self.mib).max(1)
+        };
         let avail_mib = (available_bytes / (1024 * 1024)) as usize;
         ui.horizontal_wrapped(|ui| {
             label_dim(ui, self.locale.text("RAM to test", "測試用 RAM", "测试用 RAM"), 11.0, MUTED);
@@ -555,7 +578,7 @@ impl App {
         });
         ui.add_space(3.0);
         ui.add(
-            egui::Slider::new(&mut self.mib, 1..=safe_max.max(1))
+            egui::Slider::new(&mut self.mib, 1..=max_mib)
                 .logarithmic(safe_max > 512)
                 .text(format!("MiB ({} {safe_max})", self.locale.text("safe max", "安全上限", "安全上限"))),
         );

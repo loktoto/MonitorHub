@@ -2892,4 +2892,75 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn stress_lab_unready_snapshot_keeps_saved_workers_and_memory_size() {
+        let unready = Arc::new(Snapshot::default());
+        let specs = qa_specs();
+        let ctx = qa_ctx();
+        let (width, height) = (1120.0, 900.0);
+
+        // Stress Lab page, CPU panel: saved workers must survive pre-telemetry frames.
+        let mut app = qa_app(false, &unready, &specs);
+        app.page = Page::Tests;
+        app.kind = Kind::Cpu;
+        app.workers = 8;
+        for _ in 0..3 {
+            let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+            qa_assert_clean(&output, "unready stress lab CPU");
+            assert_eq!(app.workers, 8, "unready snapshot clamped saved CPU workers");
+        }
+
+        // Stress Lab page, Memory panel: saved mib must survive pre-telemetry frames.
+        let mut app = qa_app(false, &unready, &specs);
+        app.page = Page::Tests;
+        app.kind = Kind::Memory;
+        app.mib = 256;
+        for _ in 0..3 {
+            let output = qa_frame(&ctx, &mut app, width, height, vec![]);
+            qa_assert_clean(&output, "unready stress lab Memory");
+            assert_eq!(app.mib, 256, "unready snapshot clamped saved memory size");
+        }
+
+        // Embedded CPU panel on the Cpu hardware page.
+        let mut app = qa_app(false, &unready, &specs);
+        app.page = Page::Cpu;
+        app.workers = 8;
+        for _ in 0..3 {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            assert_eq!(app.workers, 8, "unready snapshot clamped embedded CPU workers");
+        }
+
+        // Embedded Memory panel on the Memory hardware page.
+        let mut app = qa_app(false, &unready, &specs);
+        app.page = Page::Memory;
+        app.mib = 256;
+        for _ in 0..3 {
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+            assert_eq!(app.mib, 256, "unready snapshot clamped embedded memory size");
+        }
+    }
+
+    #[test]
+    fn stress_lab_ready_snapshot_still_clamps_workers_and_memory_to_hardware() {
+        let mut snapshot = (*qa_snapshot()).clone();
+        snapshot.memory_available = 1 << 30;
+        snapshot.memory_total = 2 << 30;
+        let ready = Arc::new(snapshot);
+        let specs = qa_specs();
+        let ctx = qa_ctx();
+        let (width, height) = (1120.0, 900.0);
+
+        let mut app = qa_app(false, &ready, &specs);
+        app.page = Page::Tests;
+        app.kind = Kind::Cpu;
+        app.workers = 64;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert_eq!(app.workers, 16, "ready snapshot must clamp workers to the logical core count");
+
+        app.kind = Kind::Memory;
+        app.mib = 2048;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert_eq!(app.mib, 512, "ready snapshot must clamp memory size to the safe hardware maximum");
+    }
 }
