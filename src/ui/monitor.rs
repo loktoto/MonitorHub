@@ -797,7 +797,7 @@ impl App {
                     label: "System Memory",
                     key: "mem.used",
                     source: "OS",
-                    current: (s.memory_total > 0).then(|| s.memory_used as f32 * 100.0 / s.memory_total as f32),
+                    current: (s.memory_total > 0).then_some(s.memory_used as f32 * 100.0 / s.memory_total as f32),
                     min: s.memory_range.min,
                     max: s.memory_range.max,
                     average: None,
