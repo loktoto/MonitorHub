@@ -54,6 +54,31 @@ fn maybe_into<T>(detail: &mut String, value: Option<T>, text: impl FnOnce(T) -> 
     }
 }
 
+/// Storage utilization sensors embed `mount_point()` in both their provider key
+/// (`storage:space:00:<mount>`) and label (`Space (<mount>)`). Hide that local
+/// path when `redact` is enabled, matching `Volume` rows.
+fn redact_sensor_key(key: &str, redact: bool) -> String {
+    if redact {
+        if let Some(rest) = key.strip_prefix("storage:space:") {
+            if let Some(colon) = rest.find(':') {
+                return format!("storage:space:{}:redacted", &rest[..colon]);
+            }
+        }
+    }
+    key.to_owned()
+}
+
+fn redact_sensor_label(label: &str, redact: bool) -> String {
+    if redact {
+        if let Some(mount) = label.strip_prefix("Space (").and_then(|rest| rest.strip_suffix(')')) {
+            if mount.starts_with('/') || mount.starts_with('\\') || mount.as_bytes().get(1) == Some(&b':') {
+                return "Space (redacted)".to_owned();
+            }
+        }
+    }
+    label.to_owned()
+}
+
 fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'static str, Vec<Row>)> {
     let value = |text: &str| if text.trim().is_empty() { "unavailable".to_owned() } else { text.to_owned() };
     let cpu = &specs.cpu;
@@ -243,14 +268,17 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
         .map(|t| {
             let v = |n| fixed(n, 1);
             row(
-                format!("{} ({} · {})", t.label, t.source, t.key),
+                format!("{} ({} · {})", redact_sensor_label(&t.label, redact), t.source, redact_sensor_key(&t.key, redact)),
                 format!("now {} · min {} · max {} · avg {} °C", v(t.celsius), v(t.min), v(t.max), v(t.average)),
             )
         })
         .collect();
     sensors.extend(snapshot.fans.iter().map(|f| {
         let v = |n| fixed(n, 0);
-        row(format!("{} ({})", f.label, f.key), format!("now {} · min {} · max {} RPM", v(f.rpm), v(f.min), v(f.max)))
+        row(
+            format!("{} ({})", redact_sensor_label(&f.label, redact), redact_sensor_key(&f.key, redact)),
+            format!("now {} · min {} · max {} RPM", v(f.rpm), v(f.min), v(f.max)),
+        )
     }));
     sensors.extend(snapshot.metrics.iter().map(|m| {
         let fmt_val = |v: Option<f32>| -> String {
@@ -264,7 +292,7 @@ fn text_rows(specs: &SystemSpecs, snapshot: &Snapshot, redact: bool) -> Vec<(&'s
         };
         let suffix = if m.unit == "flag" || m.unit.is_empty() { String::new() } else { format!(" {}", m.unit) };
         row(
-            format!("[{}] {} ({} · {})", m.domain.label(), m.label, m.source, m.key),
+            format!("[{}] {} ({} · {})", m.domain.label(), redact_sensor_label(&m.label, redact), m.source, redact_sensor_key(&m.key, redact)),
             format!("now {} · min {} · max {}{}", fmt_val(m.value), fmt_val(m.min), fmt_val(m.max), suffix),
         )
     }));
@@ -324,7 +352,19 @@ pub fn render(specs: &SystemSpecs, snapshot: &Snapshot, format: Format, redact: 
             map.insert("app_version".into(), serde_json::json!(env!("CARGO_PKG_VERSION")));
             map.insert("unix_time".into(), serde_json::json!(stamp));
             for (heading, rows) in &sections {
-                let values: serde_json::Map<String, serde_json::Value> = rows.iter().map(|item| (item.label.clone(), serde_json::json!(item.value))).collect();
+                let mut values = serde_json::Map::new();
+                let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+                for item in rows {
+                    let count = counts.entry(item.label.as_str()).or_insert(0);
+                    *count += 1;
+                    let mut key = if *count == 1 { item.label.clone() } else { format!("{} ({})", item.label, *count) };
+                    let mut suffix = *count;
+                    while values.contains_key(&key) {
+                        suffix += 1;
+                        key = format!("{} ({})", item.label, suffix);
+                    }
+                    values.insert(key, serde_json::json!(item.value));
+                }
                 map.insert(heading.to_string(), serde_json::json!(values));
             }
             serde_json::to_vec_pretty(&serde_json::Value::Object(map)).unwrap_or_else(|_| b"{\"error\":\"serialisation failed\"}".to_vec())
@@ -420,5 +460,98 @@ mod tests {
         let plain = String::from_utf8(render(&specs, &Snapshot::default(), Format::Text, false)).unwrap();
         assert!(plain.contains("ABCD-1234"));
         assert!(plain.contains("C:\\Users"));
+    }
+
+    #[test]
+    fn json_keeps_every_row_even_when_labels_repeat() {
+        use crate::sensors::HardwareDomain;
+        use crate::telemetry::{Disk, MetricReading, Network};
+
+        let mut specs = SystemSpecs::default();
+        specs.cpu.name = "Test CPU".into();
+        for i in 0..3 {
+            specs.volumes.push(crate::specs::VolumeHealth { mount: format!("/Volumes/Disk{i}"), smart: "Healthy".into(), ..Default::default() });
+            specs.drives.push(crate::specs::DriveSpec { model: format!("Model-{i}"), ..Default::default() });
+            specs.monitors.push(crate::specs::MonitorSpec { model: format!("Display-{i}"), ..Default::default() });
+        }
+        specs.memory.modules.push(crate::specs::MemoryModule { part_number: "PART-A".into(), ..Default::default() });
+        specs.memory.modules.push(crate::specs::MemoryModule { part_number: "PART-B".into(), ..Default::default() });
+
+        let snapshot = Snapshot {
+            networks: (0..4).map(|i| Network { name: format!("en{i}"), received: 1000 + i, transmitted: 2000 + i }).collect(),
+            disks: (0..3)
+                .map(|i| Disk { mount: format!("/Volumes/Disk{i}"), total: 1000, available: 500, read: 10 + i, written: 20 + i, ..Default::default() })
+                .collect(),
+            metrics: vec![MetricReading {
+                key: "storage:space:00:/Volumes/Disk0".into(),
+                label: "Space (/Volumes/Disk0)".into(),
+                source: "OS",
+                domain: HardwareDomain::Storage,
+                device: "Disk".into(),
+                value: Some(50.0),
+                min: None,
+                max: None,
+                unit: "%",
+            }],
+            ..Default::default()
+        };
+
+        let bytes = render(&specs, &snapshot, Format::Json, false);
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+
+        assert_eq!(json["Processor"]["Name"], "Test CPU");
+        assert_eq!(json["Connectivity"].as_object().unwrap().len(), 4);
+        let iface_vals: Vec<&str> = json["Connectivity"].as_object().unwrap().values().filter_map(|v| v.as_str()).filter(|s| s.starts_with("en")).collect();
+        assert_eq!(iface_vals.len(), 4, "every network interface row must survive JSON serialization");
+
+        assert!(json["Storage"]["Volume"].as_str().unwrap().contains("/Volumes/Disk"));
+        let vol_count = json["Storage"].as_object().unwrap().keys().filter(|k| k.starts_with("Volume")).count();
+        assert_eq!(vol_count, 3);
+        let live_count = json["Storage"].as_object().unwrap().keys().filter(|k| k.starts_with("Live volume")).count();
+        assert_eq!(live_count, 3);
+        let module_count = json["Memory"].as_object().unwrap().keys().filter(|k| k.starts_with("Module")).count();
+        assert_eq!(module_count, 2);
+        let display_count = json["Displays"].as_object().unwrap().keys().filter(|k| k.starts_with("Display")).count();
+        assert_eq!(display_count, 3);
+    }
+
+    #[test]
+    fn redaction_hides_mount_paths_in_sensor_labels_and_keys_for_text_and_json() {
+        use crate::sensors::HardwareDomain;
+        use crate::telemetry::MetricReading;
+
+        let mut specs = SystemSpecs::default();
+        specs.volumes.push(crate::specs::VolumeHealth { mount: "/Users/alice/SecretMount".into(), smart: "Healthy".into(), ..Default::default() });
+        let mut snapshot = Snapshot::default();
+        for (i, mount) in ["/Users/alice/SecretMount", "C:\\Users\\alice\\SecretMount"].iter().enumerate() {
+            snapshot.metrics.push(MetricReading {
+                key: format!("storage:space:{i:02}:{mount}"),
+                label: format!("Space ({mount})"),
+                source: "OS",
+                domain: HardwareDomain::Storage,
+                device: "External".into(),
+                value: Some(42.0),
+                min: Some(40.0),
+                max: Some(45.0),
+                unit: "%",
+            });
+        }
+
+        for format in [Format::Text, Format::Json] {
+            let searchable = |bytes: &[u8]| match format {
+                Format::Text => String::from_utf8(bytes.to_vec()).unwrap(),
+                Format::Json => serde_json::from_slice::<serde_json::Value>(bytes).unwrap().to_string().replace("\\\\", "\\"),
+            };
+            let redacted = searchable(&render(&specs, &snapshot, format, true));
+            assert!(!redacted.contains("alice"), "redacted {format:?} report leaked user path: {redacted}");
+            assert!(!redacted.contains("SecretMount"), "redacted {format:?} report leaked mount point: {redacted}");
+            assert!(redacted.contains("Space (redacted)"));
+            assert!(redacted.contains("storage:space:00:redacted"));
+            assert!(redacted.contains("storage:space:01:redacted"));
+
+            let plain = searchable(&render(&specs, &snapshot, format, false));
+            assert!(plain.contains("/Users/alice/SecretMount"), "unredacted {format:?} report should keep mount paths");
+            assert!(plain.contains("C:\\Users\\alice\\SecretMount"));
+        }
     }
 }
