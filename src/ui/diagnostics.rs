@@ -386,7 +386,8 @@ fn switch_format_extension(path: &mut String, format: Format) {
         Format::Json => (".txt", ".json"),
     };
     if path.ends_with(from) {
-        *path = path.replace(from, to);
+        path.truncate(path.len() - from.len());
+        path.push_str(to);
     }
 }
 
@@ -491,5 +492,24 @@ mod tests {
             egui::Shape::Text(text) => text.galley.job.text == "Frame-time timeline",
             _ => false,
         }));
+    }
+
+    #[test]
+    fn switching_report_format_only_rewrites_trailing_extension() {
+        let mut path = "/tmp/backup.json/report.json".to_string();
+        switch_format_extension(&mut path, Format::Text);
+        assert_eq!(path, "/tmp/backup.json/report.txt");
+
+        let mut path = "/Users/a.txt.dir/report.txt".to_string();
+        switch_format_extension(&mut path, Format::Json);
+        assert_eq!(path, "/Users/a.txt.dir/report.json");
+
+        let mut path = "/tmp/report.csv".to_string();
+        switch_format_extension(&mut path, Format::Text);
+        assert_eq!(path, "/tmp/report.csv");
+
+        let mut path = "report.json".to_string();
+        switch_format_extension(&mut path, Format::Text);
+        assert_eq!(path, "report.txt");
     }
 }

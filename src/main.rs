@@ -66,6 +66,9 @@ fn parse_cli_args(args: &[std::ffi::OsString]) -> Result<CliAction, String> {
                 let Some(path) = args.get(i) else {
                     return Err("Missing output path after --export-system".into());
                 };
+                if path.to_string_lossy().starts_with('-') {
+                    return Err("Missing output path after --export-system".into());
+                }
                 export_path = Some(std::path::PathBuf::from(path));
             }
             "--json" => {
@@ -2891,5 +2894,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn cli_parser_rejects_option_like_export_paths() {
+        let os = |items: &[&str]| -> Vec<std::ffi::OsString> { items.iter().map(std::ffi::OsString::from).collect() };
+        for args in [
+            &["--export-system", "--json"][..],
+            &["--export-system", "--text"][..],
+            &["--export-system", "--no-redact"][..],
+            &["--export-system", "--bogus"][..],
+        ] {
+            assert!(parse_cli_args(&os(args)).is_err(), "expected error for {args:?}");
+        }
+        assert_eq!(
+            parse_cli_args(&os(&["--export-system", "out.json", "--json"])),
+            Ok(CliAction::ExportSystem { path: std::path::PathBuf::from("out.json"), format: Format::Json, redact: true })
+        );
     }
 }
