@@ -873,3 +873,32 @@ pub fn floating_hud(ui: &mut egui::Ui, s: &Snapshot, history: &History, gap: Dur
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Mirror the exact page fields searched by `quick_jump_palette` so this
+    /// test exercises what the palette actually ranks.
+    fn page_rank(page: Page, query: &str, locale: Locale) -> Option<u8> {
+        let localized = page.localized(locale);
+        [page.nav_label(), page.label(), page.title(), page.keywords(), localized.nav_label, localized.pill_label]
+            .into_iter()
+            .filter_map(|name| search_rank(name, query))
+            .min()
+    }
+
+    #[test]
+    fn quick_jump_matches_motherboard_and_mainboard_keywords() {
+        for query in ["motherboard", "mainboard"] {
+            let normalized = query.trim().to_lowercase();
+            for locale in Locale::ALL {
+                let rank = page_rank(Page::Motherboard, &normalized, locale);
+                assert!(matches!(rank, Some(0..=2)), "query {query:?} should be a direct keyword hit for Page::Motherboard in {locale:?}, got {rank:?}");
+            }
+            let matched: Vec<Page> = Page::ALL.into_iter().filter(|page| page_rank(*page, &normalized, Locale::English).is_some()).collect();
+            assert!(matched.contains(&Page::Motherboard), "query {query:?} did not find Page::Motherboard");
+            assert_eq!(matched, vec![Page::Motherboard], "query {query:?} unexpectedly matched other pages");
+        }
+    }
+}

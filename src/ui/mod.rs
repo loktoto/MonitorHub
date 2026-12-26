@@ -182,7 +182,7 @@ const PAGE_META: [PageMeta; 15] = [
         "儲存裝置（SMART）", "存储设备（SMART）", "儲存", "存储",
         "檢查磁碟健康、容量及讀寫效能。", "检查磁盘健康、容量及读写性能。"),
     meta!(Motherboard => "Parts & board", "Board & Displays", "Board", "Shift+1",
-        "Mainboard, chipset, BIOS/UEFI firmware, EDID displays, audio and board sensors.", "bios uefi board chipset edid monitor display chassis audio",
+        "Mainboard, chipset, BIOS/UEFI firmware, EDID displays, audio and board sensors.", "motherboard mainboard bios uefi board chipset edid monitor display chassis audio",
         "主機板與顯示器", "主板与显示器", "主機板", "主板",
         "檢視主機板、晶片組、BIOS/UEFI、顯示器、音訊及感測器。", "查看主板、芯片组、BIOS/UEFI、显示器、音频及传感器。"),
     meta!(Network => "Network / Wi-Fi", "Network & Wi-Fi", "Network", "Shift+3",
