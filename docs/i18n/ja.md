@@ -6,6 +6,6 @@ PC のハードウェアを監視し、手動で範囲を限定した動作確�
 
 ## ダウンロードと使い方
 
-[v1.1.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.1.1) は Windows、macOS、Linux（x64・ARM64）向けの6種類のポータブル版を配布しています。実行前に SHA-256 チェックサムを確認してください。 Overview で温度を確認し、Stress Lab のテストは監視しながら実行してください。配布アーカイブは未署名です。センサーの対応状況は機器に依存し、テスト合格はハードウェアの認証ではありません。
+[v1.2.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.2.0) は Windows、macOS、Linux（x64・ARM64）向けの6種類のポータブル版を配布しています。実行前に SHA-256 チェックサムを確認してください。 Overview で温度を確認し、Stress Lab のテストは監視しながら実行してください。配布アーカイブは未署名です。センサーの対応状況は機器に依存し、テスト合格はハードウェアの認証ではありません。
 
 [Releases](https://github.com/loktoto/MonitorHub/releases) · [はじめに](../../README.md#download) · [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) · [Guide](../USER_GUIDE.md) · [Compatibility](../COMPATIBILITY.md) · [Support](../support/README.md)

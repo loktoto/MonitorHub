@@ -6,6 +6,6 @@
 
 ## Download und Einstieg
 
-[v1.1.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.1.1) bietet sechs portable Pakete für Windows, macOS und Linux (x64 und ARM64). Windows x64: lade die eigenständige monitor-hub-windows-x64.exe herunter und doppelklicke sie (kein Entpacken). Prüfe vor dem Start optional die SHA-256-Prüfsumme. Öffne Overview, prüfe Temperaturen und beaufsichtige Tests in Stress Lab. Die portablen Pakete sind unsigniert. Sensoren sind hardwareabhängig; ein bestandener Test ist keine Zertifizierung.
+[v1.2.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.2.0) bietet sechs portable Pakete für Windows, macOS und Linux (x64 und ARM64). Windows x64: lade die eigenständige monitor-hub-windows-x64.exe herunter und doppelklicke sie (kein Entpacken). Prüfe vor dem Start optional die SHA-256-Prüfsumme. Öffne Overview, prüfe Temperaturen und beaufsichtige Tests in Stress Lab. Die portablen Pakete sind unsigniert. Sensoren sind hardwareabhängig; ein bestandener Test ist keine Zertifizierung.
 
 [Releases](https://github.com/loktoto/MonitorHub/releases) · [Erste Schritte](../../README.md#download) · [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) · [Guide](../USER_GUIDE.md) · [Compatibility](../COMPATIBILITY.md) · [Support](../support/README.md)

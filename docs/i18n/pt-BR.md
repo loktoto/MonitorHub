@@ -6,6 +6,6 @@ Monitore o hardware do computador e execute verificações manuais limitadas. Pa
 
 ## Download e primeiros passos
 
-[v1.1.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.1.1) oferece seis pacotes portáteis para Windows, macOS e Linux (x64 e ARM64). Verifique o checksum SHA-256 antes de executar o programa. Abra Overview, confira as temperaturas e supervisione os testes no Stress Lab. Os pacotes portáteis não são assinados. Os sensores dependem do hardware; passar em um teste não certifica o equipamento.
+[v1.2.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.2.0) oferece seis pacotes portáteis para Windows, macOS e Linux (x64 e ARM64). Verifique o checksum SHA-256 antes de executar o programa. Abra Overview, confira as temperaturas e supervisione os testes no Stress Lab. Os pacotes portáteis não são assinados. Os sensores dependem do hardware; passar em um teste não certifica o equipamento.
 
 [Releases](https://github.com/loktoto/MonitorHub/releases) · [Primeiros passos](../../README.md#download) · [Source ZIP](https://codeload.github.com/loktoto/MonitorHub/zip/refs/heads/main) · [Guide](../USER_GUIDE.md) · [Compatibility](../COMPATIBILITY.md) · [Support](../support/README.md)

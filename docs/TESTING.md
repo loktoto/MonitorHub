@@ -1,5 +1,13 @@
 # Testing and release status
 
+## Current public release: v1.2.0
+
+[Release v1.2.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.2.0) lists six native portable archives (Windows, macOS and Linux, x64/ARM64), a standalone Windows x64 executable (`monitor-hub-windows-x64.exe`, download-and-double-click), [checksums](https://github.com/loktoto/MonitorHub/releases/download/v1.2.0/SHA256SUMS.txt) and [manifest](https://github.com/loktoto/MonitorHub/releases/download/v1.2.0/release-manifest.json). The release manifest records source commit [04ceb57](https://github.com/loktoto/MonitorHub/commit/04ceb570a656e799e781669ff429b69ec13af46f). Automated lint, unit tests (148 library + 74 binary tests passed, 2 hardware-gated ignored) and six-platform package verification passed in [release workflow run 51890065234](https://github.com/loktoto/MonitorHub/actions/runs/51890065234); the standalone exe is byte-compared with the binary inside the verified Windows x64 ZIP before publishing. Packages remain unsigned and unnotarized.
+
+**macOS Intel physical-device verification on this release source:** before tagging/publishing, source commit `04ceb57` was built locally with the release profile (`lto = "fat"`) on an Intel MacBookPro15,2 (i7-8565U, macOS 15.8.3) and tested on real hardware using isolated background (`LSUIElement`) windows: native always-on-top HUD creation/open/close/resize, toolbar Show/Hide HUD buttons, clean exit with HUD open (`EXIT_CODE=0`), `Cmd`/`Ctrl`+`Shift`+1 navigation to Motherboard, Quick Jump `Motherboard` search, and 10-locale rendering. After publication, the published `macos-x64` archive was downloaded without GitHub login and its SHA-256 verified against `SHA256SUMS.txt`. Apple silicon (`macos-arm64`) packages are built and architecture-verified on native CI runners; they were not executed on this Intel Mac. Heavy stress tests and disk benchmarks are not run unattended on physical hardware; their start/completion/cancel paths are covered by headless tests.
+
+### Previous public release: v1.1.1 (historical)
+
 ## Current public release: v1.1.1
 
 [Release v1.1.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.1.1) lists six native portable archives (Windows, macOS and Linux, x64/ARM64), a standalone Windows x64 executable (`monitor-hub-windows-x64.exe`, download-and-double-click), [checksums](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/SHA256SUMS.txt) and [manifest](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/release-manifest.json). The release manifest records source commit [bd10dd7](https://github.com/loktoto/MonitorHub/commit/bd10dd709f416ab528e9fc4cc6be5ee530669cbb). Automated lint, unit tests (146 library + 52 binary tests, 3 hardware-gated ignored) and six-platform package verification passed; the standalone exe is byte-compared with the binary inside the verified Windows x64 ZIP before publishing. This is release metadata, not independent fresh physical-device validation. Packages remain unsigned and unnotarized.
@@ -7,6 +15,7 @@
 **Native Windows v1.1.1 interface evidence:** the [current main captures](SCREENSHOTS.md#current-main-build-december-2026) document Overview (full and compact), Thermals, idle Stress Lab, CPU and GPU pages on a Ryzen 7 3700X + RTX 2080 Ti desktop. The [standalone-exe UAT](images/monitor-hub/uat-standalone-exe.png) was captured from the published `monitor-hub-windows-x64.exe` downloaded into an otherwise empty folder with a fresh settings profile. They demonstrate visible interface states, not a completed stress test or full platform UAT.
 
 Earlier [v1.0.1 captures](SCREENSHOTS.md#v101-windows-x64-app-captures) on a Ryzen 7 8745HS laptop remain historical. The v1.1.0 tag was created on 2026-12-16 but never published; its changes shipped in v1.1.1.
+
 
 Use the [CI runs](https://github.com/loktoto/MonitorHub/actions/workflows/ci.yml) and [native package runs](https://github.com/loktoto/MonitorHub/actions/workflows/release-preview.yml) for the exact source revision under review. The tested V2 baseline below is historical.
 

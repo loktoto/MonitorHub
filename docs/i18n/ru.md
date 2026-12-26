@@ -6,6 +6,6 @@
 
 ## Скачивание и начало работы
 
-[v1.1.1](https://github.com/loktoto/MonitorHub/releases/tag/v1.1.1) содержит шесть переносимых архивов для Windows, macOS и Linux (x64 и ARM64). Пользователи Windows x64 могут скачать [monitor-hub-windows-x64.exe](https://github.com/loktoto/MonitorHub/releases/download/v1.1.1/monitor-hub-windows-x64.exe) и сразу запустить двойным щелчком без распаковки. Проверьте SHA-256 перед запуском, если скачиваете архив. Пакеты не подписаны. Поддержка датчиков зависит от оборудования.
+[v1.2.0](https://github.com/loktoto/MonitorHub/releases/tag/v1.2.0) содержит шесть переносимых архивов для Windows, macOS и Linux (x64 и ARM64). Пользователи Windows x64 могут скачать [monitor-hub-windows-x64.exe](https://github.com/loktoto/MonitorHub/releases/download/v1.2.0/monitor-hub-windows-x64.exe) и сразу запустить двойным щелчком без распаковки. Проверьте SHA-256 перед запуском, если скачиваете архив. Пакеты не подписаны. Поддержка датчиков зависит от оборудования.
 
 [Все релизы](https://github.com/loktoto/MonitorHub/releases) · [Начало работы](../../README.md#download) · [Руководство](../USER_GUIDE.md) · [Совместимость](../COMPATIBILITY.md)
