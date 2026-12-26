@@ -3030,6 +3030,226 @@ mod tests {
         for _ in 0..3 {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
             assert_eq!(app.mib, 256, "unready snapshot clamped embedded memory size");
+    }
+
+    fn qa_count_label(output: &egui::FullOutput, label: &str) -> usize {
+        qa_labels(output).into_iter().filter(|(text, _)| text == label).count()
+    }
+
+    fn qa_click_label_nth(ctx: &egui::Context, app: &mut App, width: f32, height: f32, label: &str, nth: usize) -> Option<egui::FullOutput> {
+        let output = qa_frame(ctx, app, width, height, vec![]);
+        let pos = qa_labels(&output)
+            .into_iter()
+            .filter(|(text, pos)| text == label && pos.x >= 0.0 && pos.y >= 0.0 && pos.x <= width && pos.y <= height)
+            .nth(nth)
+            .map(|(_, pos)| pos)?;
+        Some(qa_click_pos(ctx, app, width, height, pos))
+    }
+
+    #[test]
+    fn view_menu_density_and_sidebar_controls_toggle_layout() {
+        let (ctx, mut app) = qa_ctx_app(false);
+        let (width, height) = (1120.0, 900.0);
+        assert!(app.sidebar_open);
+        assert!(!app.pro_density);
+
+        // Toolbar Standard/Dense segmented control on Overview.
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Dense").is_some(), "Dense density segment missing");
+        assert!(app.pro_density, "Dense segment did not enable dense overview");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Standard").is_some(), "Standard density segment missing");
+        assert!(!app.pro_density, "Standard segment did not clear dense overview");
+
+        // View menu density checkbox.
+        assert!(qa_click_label(&ctx, &mut app, width, height, "View").is_some(), "View menu missing");
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Dense overview").is_some(), "Dense overview menu item missing");
+        assert!(app.pro_density, "Dense overview menu item did not enable dense overview");
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Show sidebar").is_some(), "Show sidebar menu item missing");
+        assert!(!app.sidebar_open, "Show sidebar did not close the sidebar");
+
+        // Dismiss the menu before clicking inline workspace tabs.
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![qa_key(egui::Key::Escape, egui::Modifiers::NONE)]);
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "Tools"), "inline workspace tabs did not render with the sidebar closed");
+        assert!(!qa_has_text(&out, "System Summary"), "sidebar entries still rendered with the sidebar closed");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Tools").is_some(), "inline Tools workspace tab missing");
+        assert_eq!(app.page, Page::Processes, "inline workspace tab did not navigate");
+        assert!(!app.state.lock().unwrap().running);
+
+        // Reopen the sidebar from the View menu.
+        assert!(qa_click_label(&ctx, &mut app, width, height, "View").is_some(), "View menu missing on Processes");
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Show sidebar").is_some(), "Show sidebar menu item missing after closing");
+        assert!(app.sidebar_open, "Show sidebar did not reopen the sidebar");
+        app.page = Page::Overview;
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "System Summary"), "sidebar did not return");
+        assert!(!qa_has_text(&out, "Tools"), "inline workspace tabs still rendered with the sidebar open");
+    }
+
+    #[test]
+    fn compact_and_expand_buttons_roundtrip_window_mode() {
+        let (ctx, mut app) = qa_ctx_app(false);
+        let (width, height) = (1120.0, 900.0);
+        let (compact_width, compact_height) = (416.0, 650.0);
+        assert!(!app.compact_mode);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Compact").is_some(), "Compact control missing");
+        assert!(app.compact_mode, "Compact control did not switch mode");
+        let out = qa_frame(&ctx, &mut app, compact_width, compact_height, vec![]);
+        assert!(qa_has_text(&out, "Expand"), "Expand control missing in compact mode");
+        assert!(!qa_has_text(&out, "Compact"), "Compact control still rendered in compact mode");
+        assert!(qa_click_label(&ctx, &mut app, compact_width, compact_height, "Expand").is_some(), "Expand control not clickable");
+        assert!(!app.compact_mode, "Expand did not restore expanded mode");
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "Compact"), "Compact control missing after expanding");
+        assert!(!qa_has_text(&out, "Expand"), "Expand control still rendered after expanding");
+    }
+
+    #[test]
+    fn compact_workspace_tabs_and_header_toggle_switch_pages() {
+        let (ctx, mut app) = qa_ctx_app(true);
+        let (width, height) = (416.0, 800.0);
+        app.page = Page::Overview;
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        for label in ["Monitor", "Hardware", "Stress", "Tools"] {
+            assert!(qa_has_text(&out, label), "compact workspace tab {label:?} missing");
+        }
+        for (label, expected) in [("Hardware", Page::Cpu), ("Stress", Page::Tests), ("Tools", Page::Processes), ("Monitor", Page::Overview)] {
+            assert!(qa_click_label(&ctx, &mut app, width, height, label).is_some(), "workspace tab {label:?} missing");
+            assert_eq!(app.page, expected, "workspace tab {label:?} did not open its default page");
+            let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        }
+
+        app.page = Page::Overview;
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "Thermals & Alerts"), "compact Overview header link missing");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Thermals & Alerts").is_some());
+        assert_eq!(app.page, Page::Thermal, "compact Overview header link did not open Thermals");
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "Overview"), "compact Thermals header link missing");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Overview").is_some());
+        assert_eq!(app.page, Page::Overview, "compact Thermals header link did not return to Overview");
+    }
+
+    #[test]
+    fn overview_vital_cards_and_shortcuts_navigate_to_hardware_pages() {
+        let snapshot = qa_snapshot();
+        let specs = qa_specs();
+        let expected_hot_key = snapshot
+            .temperatures
+            .iter()
+            .filter_map(|sensor| sensor.celsius.map(|celsius| (sensor.key.as_str(), celsius)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(key, _)| key.to_owned())
+            .expect("fixture has temperature readings");
+        for (compact, width, height) in [(false, 1120.0, 1000.0), (true, 416.0, 900.0)] {
+            let ctx = qa_ctx();
+            let mut app = qa_app(compact, &snapshot, &specs);
+            for (label, destination) in [
+                ("CPU LOAD", Page::Cpu),
+                ("GPU", Page::Gpu),
+                ("MEMORY", Page::Memory),
+                ("HOTTEST", Page::Thermal),
+                ("Storage", Page::Storage),
+                ("Network", Page::Network),
+            ] {
+                app.page = Page::Overview;
+                app.selected_temp_key.clear();
+                app.focus_temperature_chart = false;
+                let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+                assert!(qa_labels(&out).iter().any(|(text, _)| text == label), "Overview control {label:?} missing at {width}x{height}");
+                assert!(qa_click_label(&ctx, &mut app, width, height, label).is_some(), "could not click Overview control {label:?}");
+                assert_eq!(app.page, destination, "Overview control {label:?} did not open {destination:?}");
+                if destination == Page::Thermal {
+                    assert_eq!(app.selected_temp_key, expected_hot_key, "HOTTEST card did not select the hottest sensor");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stress_vram_power_and_custom_kind_buttons_switch_panels() {
+        let (ctx, mut app) = qa_ctx_app(false);
+        let (width, height) = (1120.0, 1700.0);
+        app.page = Page::Tests;
+        app.workers = 1;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+
+        // VRAM panel.
+        assert!(qa_click_label(&ctx, &mut app, width, height, "VRAM").is_some(), "VRAM kind button missing");
+        assert_eq!(app.kind, Kind::Vram);
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "Full VRAM sweep (most of dedicated VRAM)"), "VRAM config toggle missing");
+        assert!(!app.vram_full);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Full VRAM sweep (most of dedicated VRAM)").is_some());
+        assert!(app.vram_full, "VRAM sweep toggle did not flip");
+        assert!(!app.state.lock().unwrap().running, "VRAM config toggle started a check");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Full VRAM sweep (most of dedicated VRAM)").is_some());
+        assert!(!app.vram_full, "VRAM sweep toggle did not flip back");
+
+        // Power panel.
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Power").is_some(), "Power kind button missing");
+        assert_eq!(app.kind, Kind::Power);
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        for label in ["Pin workers to logical cores", "CPU + cache (Default)", "Medium data set (Default)", "Standard (Default)"] {
+            assert!(qa_has_text(&out, label), "Power panel control {label:?} missing");
+        }
+        assert!(!app.pin_workers);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Pin workers to logical cores").is_some());
+        assert!(app.pin_workers, "Power pin workers toggle did not flip");
+        assert!(!app.state.lock().unwrap().running, "Power config toggle started a check");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Half").is_some());
+        assert_eq!(app.workers, 8, "Power thread preset did not update workers");
+
+        // Custom panel.
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Combined+").is_some(), "Combined+ kind button missing");
+        assert_eq!(app.kind, Kind::Custom);
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "RAM"), "Custom RAM toggle missing");
+        assert!(app.combined_memory);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "RAM").is_some());
+        assert!(!app.combined_memory, "Custom RAM toggle did not flip");
+        assert!(!app.combined_gpu);
+        assert!(qa_click_label_nth(&ctx, &mut app, width, height, "GPU", 1).is_some(), "Custom GPU toggle missing");
+        assert!(app.combined_gpu, "Custom GPU toggle did not flip");
+        assert!(!app.combined_vram);
+        assert!(qa_click_label_nth(&ctx, &mut app, width, height, "VRAM", 1).is_some(), "Custom VRAM toggle missing");
+        assert!(app.combined_vram, "Custom VRAM toggle did not flip");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Full VRAM sweep (most of dedicated VRAM)").is_some());
+        assert!(app.vram_full, "Custom VRAM sweep toggle did not flip");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Stop on first error").is_some(), "Stop on first error toggle missing");
+        assert!(!app.stop_on_error, "Stop on first error did not flip");
+        assert!(!app.auto_stop_on_heat);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Thermal auto-stop").is_some(), "Thermal auto-stop toggle missing");
+        assert!(app.auto_stop_on_heat, "Thermal auto-stop did not flip");
+        assert!(!app.state.lock().unwrap().running, "Custom config toggles started a check");
+    }
+
+    #[test]
+    fn stress_panels_update_configuration_in_compact_layout() {
+        for (kind, label, check) in [
+            (Kind::Vram, "Full VRAM sweep (most of dedicated VRAM)", 0usize),
+            (Kind::Power, "Pin workers to logical cores", 1usize),
+            (Kind::Custom, "RAM", 2usize),
+        ] {
+            let (ctx, mut app) = qa_ctx_app(true);
+            let (width, height) = (416.0, 2200.0);
+            app.page = Page::Tests;
+            app.kind = kind;
+            app.vram_full = false;
+            app.pin_workers = false;
+            app.combined_memory = true;
+            let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+            assert!(qa_has_text(&out, label), "compact {kind:?} config control {label:?} missing");
+            assert!(qa_click_label(&ctx, &mut app, width, height, label).is_some(), "compact {kind:?} control {label:?} not clickable");
+            let changed = match check {
+                0 => app.vram_full,
+                1 => app.pin_workers,
+                _ => !app.combined_memory,
+            };
+            assert!(changed, "compact {kind:?} control {label:?} did not change configuration");
+            assert!(!app.state.lock().unwrap().running, "compact {kind:?} config control started a check");
         }
     }
 
@@ -3112,5 +3332,234 @@ mod tests {
 
         app.env_overrides.start_page = false;
         assert_eq!(app.build_persisted_settings().page, Page::Storage.label());
+    }
+
+    #[test]
+    fn reports_with_multiple_runs_compare_and_export_controls_work() {
+        use crate::ui::kind_label;
+
+        let (ctx, mut app) = qa_ctx_app(false);
+        let (width, height) = (1120.0, 2400.0);
+        let mut first = qa_result(Kind::Cpu);
+        first.elapsed = 0.25;
+        first.timestamp = 1_700_000_000;
+        let mut second = qa_result(Kind::Memory);
+        second.elapsed = 0.75;
+        second.timestamp = 1_700_000_060;
+        let mut third = qa_result(Kind::Disk);
+        third.elapsed = 1.5;
+        third.timestamp = 1_700_000_120;
+        let records = [first, second, third];
+        app.state.lock().unwrap().results.extend(records.iter().cloned());
+        app.page = Page::Reports;
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_contains_text(&out, "Latest check"));
+        assert!(qa_has_text(&out, "Compare Runs"), "Compare Runs panel missing for multiple records");
+        assert!(!qa_has_text(&out, "CPU compute"), "earlier run rendered before expanding Earlier checks");
+        assert_eq!(qa_count_label(&out, "Evidence & system context"), 1);
+        assert!(qa_has_text(&out, "Earlier checks (2)"), "Earlier checks header missing");
+
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Earlier checks (2)").is_some(), "Earlier checks header not clickable");
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "CPU compute"), "Earlier checks did not render the first run");
+        assert!(qa_has_text(&out, "Memory patterns"), "Earlier checks did not render the second run");
+        assert_eq!(qa_count_label(&out, "Evidence & system context"), 3);
+
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Evidence & system context").is_some(), "Evidence header missing");
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "QA fixture CPU · 8 logical cores · 16.0 GiB RAM"), "evidence system context did not render");
+        assert!(qa_has_text(&out, "OS: QA OS"), "evidence OS did not render");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Evidence & system context").is_some());
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(!qa_has_text(&out, "OS: QA OS"), "Evidence & system context did not collapse");
+
+        let labels: Vec<String> = records
+            .iter()
+            .enumerate()
+            .map(|(index, record)| format!("{} · {} · {}", index + 1, kind_label(record.kind), timestamp_text(record.timestamp)))
+            .collect();
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(!qa_has_text(&out, "1.5s"), "comparison already showed the third record's elapsed time");
+        assert!(qa_click_label_nth(&ctx, &mut app, width, height, &labels[0], 1).is_some(), "Compare Runs slot B combo missing");
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_click_label(&ctx, &mut app, width, height, &labels[2]).is_some(), "Compare Runs option for the third record missing");
+        assert_eq!(app.compare_b, 2, "Compare Runs slot B did not select the third record");
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "1.5s"), "comparison elapsed did not update for slot B");
+
+        assert!(qa_click_label_nth(&ctx, &mut app, width, height, "JSON", 0).is_some(), "session JSON segment missing");
+        assert_eq!(app.report_format, Format::Json);
+        assert_eq!(app.report, "monitor-hub-report.json");
+        assert!(qa_click_label_nth(&ctx, &mut app, width, height, "Text", 0).is_some());
+        assert_eq!(app.report_format, Format::Text);
+        assert_eq!(app.report, "monitor-hub-report.txt");
+
+        app.system_report_path = "qa-system.txt".into();
+        assert!(qa_click_label_nth(&ctx, &mut app, width, height, "JSON", 1).is_some(), "system report JSON segment missing");
+        assert_eq!(app.system_report_format, Format::Json);
+        assert_eq!(app.system_report_path, "qa-system.json");
+        assert!(qa_click_label_nth(&ctx, &mut app, width, height, "Text", 1).is_some());
+        assert_eq!(app.system_report_format, Format::Text);
+        assert_eq!(app.system_report_path, "qa-system.txt");
+        assert!(app.system_report_redact);
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Redact serials & paths").is_some(), "redact toggle missing");
+        assert!(!app.system_report_redact, "redact toggle did not flip");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Redact serials & paths").is_some());
+        assert!(app.system_report_redact, "redact toggle did not flip back");
+    }
+
+    #[test]
+    fn processes_sort_and_filter_controls_update_visible_rows() {
+        let (ctx, mut app) = qa_ctx_app(false);
+        let (width, height) = (1120.0, 1200.0);
+        app.page = Page::Processes;
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_contains_text(&out, "200 matching process(es)"));
+        assert!(qa_has_text(&out, "qa-process-16"), "highest CPU process not on top");
+        assert!(!qa_has_text(&out, "qa-process-199"), "memory-heavy process unexpectedly visible in CPU sort");
+
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Sort: Memory").is_some(), "Sort: Memory control missing");
+        assert!(app.process_sort_memory, "Sort: Memory did not switch sort mode");
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "qa-process-199"), "highest memory process not visible after memory sort");
+        assert!(!qa_has_text(&out, "qa-process-16"), "CPU-heavy process still visible after memory sort");
+
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Sort: CPU").is_some());
+        assert!(!app.process_sort_memory);
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "qa-process-16"));
+        assert!(!qa_has_text(&out, "qa-process-199"));
+
+        let field =
+            qa_labels(&out).into_iter().find(|(text, _)| text.starts_with("Filter by process name")).map(|(_, pos)| pos).expect("process filter hint missing");
+        let _ = qa_click_pos(&ctx, &mut app, width, height, field);
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(ctx.wants_keyboard_input(), "process filter did not take keyboard focus");
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![egui::Event::Text("qa-process-199".into())]);
+        assert_eq!(app.process_query, "qa-process-199");
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_contains_text(&out, "1 matching process(es)"));
+        assert!(qa_has_text(&out, "qa-process-199"));
+        assert!(!qa_has_text(&out, "qa-process-16"));
+
+        app.process_query = "199".into();
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_contains_text(&out, "1 matching process(es)"));
+        assert!(qa_has_text(&out, "qa-process-199"));
+        app.process_query = "no-such-process".into();
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_contains_text(&out, "0 matching process(es)"));
+        assert!(qa_has_text(&out, "No matching processes reported."));
+    }
+
+    #[test]
+    fn thermal_acknowledge_and_reset_alert_buttons_clear_alert_state() {
+        let specs = qa_specs();
+        let mut hot = (*qa_snapshot()).clone();
+        for sensor in &mut hot.temperatures {
+            sensor.celsius = Some(100.0);
+        }
+        hot.updated_at = Some(Instant::now() - Duration::from_secs(2));
+        let hot = Arc::new(hot);
+        let ctx = qa_ctx();
+        let mut app = qa_app(false, &hot, &specs);
+        let (width, height) = (1120.0, 2800.0);
+        app.page = Page::Thermal;
+        app.alert_celsius = 80.0;
+        app.alert_hold_secs = 1;
+        app.alert_sensor_key.clear();
+        app.poll_ms.store(5_000, Ordering::Relaxed);
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(app.alert.active_since().is_none());
+
+        let mut later = (*hot).clone();
+        later.updated_at = Some(Instant::now());
+        *app.snapshot.lock().unwrap() = Arc::new(later);
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(app.alert.active_since().is_some(), "sustained heat did not activate the advisory alert");
+        assert!(app.message.contains("WARNING"), "alert message missing: {:?}", app.message);
+        assert!(qa_has_text(&out, "Acknowledge"), "Acknowledge button missing while alert is active");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Acknowledge").is_some(), "Acknowledge button not clickable");
+        assert!(app.alert.active_since().is_none(), "Acknowledge did not clear the active alert");
+        assert!(app.alert.peak_celsius().is_none(), "Acknowledge did not clear alert peak");
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(!qa_has_text(&out, "Acknowledge"), "Acknowledge still rendered after clearing");
+        assert!(qa_has_text(&out, "Reset alert"), "Reset alert button missing after acknowledging");
+
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(app.alert.peak_celsius().is_some(), "hot sample did not record a session peak");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Reset alert").is_some(), "Reset alert not clickable");
+        assert!(app.alert.peak_celsius().is_none(), "Reset alert did not clear the session peak");
+        assert!(app.alert.active_since().is_none());
+    }
+
+    #[test]
+    fn frame_and_smart_clear_buttons_reset_loaded_state() {
+        let (ctx, mut app) = qa_ctx_app(false);
+        let (width, height) = (1120.0, 2400.0);
+        app.page = Page::Frames;
+        app.frame_summary = Some(FrameSummary {
+            application: "QA Capture".into(),
+            process_id: "42".into(),
+            swap_chain: "0x1".into(),
+            column: "DisplayedTime".into(),
+            valid: 2,
+            skipped: 1,
+            average_fps: 60.0,
+            one_percent_low_fps: 30.0,
+            p99_ms: 20.0,
+            average_cpu_ms: Some(2.0),
+            average_gpu_ms: Some(1.0),
+            rows_per_point: 1,
+            timeline: vec![[1.0, 10.0], [2.0, 20.0]],
+        });
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_contains_text(&out, "QA Capture · PID 42 · swap chain 0x1"));
+        assert!(qa_has_text(&out, "Clear"), "Clear button missing for loaded frame summary");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Clear").is_some());
+        assert!(app.frame_summary.is_none(), "Clear kept the frame summary");
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(!qa_has_text(&out, "Clear"), "Clear button still rendered without a summary");
+        assert!(!qa_contains_text(&out, "QA Capture"));
+
+        let dir = qa_temp_dir("smart-clear");
+        let smart = dir.join("smart.json");
+        std::fs::write(
+            &smart,
+            r#"{"json_format_version":[1,0],"smartctl":{"exit_status":0},"model_name":"QA SSD","smart_status":{"passed":true},"temperature":{"current":41},"nvme_smart_health_information_log":{"percentage_used":8,"media_errors":0}}"#,
+        )
+        .unwrap();
+        app.page = Page::Storage;
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Import report from file").is_some(), "SMART import section missing");
+        app.smart_path = smart.to_string_lossy().into_owned();
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Open report").is_some());
+        assert!(app.smart_report.is_some(), "valid SMART JSON was not imported");
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "Clear SMART report"), "Clear SMART report button missing after import");
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Clear SMART report").is_some());
+        assert!(app.smart_report.is_none(), "Clear SMART report kept the report");
+        assert!(app.smart_source.is_empty());
+        assert!(app.smart_message.is_empty());
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(!qa_has_text(&out, "Clear SMART report"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn network_stop_button_sets_cancel_flag_while_check_running() {
+        let (ctx, mut app) = qa_ctx_app(false);
+        let (width, height) = (1120.0, 900.0);
+        app.page = Page::Network;
+        {
+            let mut state = app.network_check.lock().unwrap();
+            state.running = true;
+            state.attempted = 1;
+        }
+        app.network_cancel.store(false, Ordering::Relaxed);
+        let out = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert!(qa_has_text(&out, "Stop"), "Stop button missing while network check is running");
+        assert!(qa_has_text(&out, "Checking… 1 attempts"));
+        assert!(qa_click_label(&ctx, &mut app, width, height, "Stop").is_some(), "Stop button not clickable");
+        assert!(app.network_cancel.load(Ordering::Relaxed), "Stop did not request network check cancellation");
     }
 }
