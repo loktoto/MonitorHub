@@ -939,9 +939,15 @@ impl App {
         // use the focus state recorded at the end of the previous frame.
         let typing = self.text_focus_last_frame;
         // A modifier can be released before this frame processes the keypress.
+        // With Shift held, winit's logical key is the shifted symbol (Cmd/Ctrl+Shift+1
+        // arrives as "!" / Key::Exclamationmark on macOS), so match the physical key too.
         let shortcut_modifiers = |input: &egui::InputState, shortcut| {
             input.events.iter().find_map(|event| match event {
-                egui::Event::Key { key, pressed: true, modifiers, .. } if *key == shortcut && (modifiers.command || modifiers.ctrl) => Some(*modifiers),
+                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. }
+                    if (*key == shortcut || *physical_key == Some(shortcut)) && (modifiers.command || modifiers.ctrl) =>
+                {
+                    Some(*modifiers)
+                }
                 _ => None,
             })
         };
@@ -2028,6 +2034,32 @@ mod tests {
         assert_eq!(press(egui::Key::Num1, egui::Modifiers::NONE).1, Page::Tests);
         assert!(press(egui::Key::K, egui::Modifiers::COMMAND).0);
         assert!(!press(egui::Key::K, egui::Modifiers::CTRL).0);
+    }
+
+    #[test]
+    fn shifted_digit_page_shortcuts_match_the_physical_key() {
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        let mut app = qa_app(false, &qa_snapshot(), &qa_specs());
+        let key_event = |key, physical_key, modifiers| egui::Event::Key { key, physical_key: Some(physical_key), pressed: true, repeat: false, modifiers };
+        let press = |app: &mut App, event| {
+            app.page = Page::Overview;
+            let _ = qa_frame(&ctx, app, 1120.0, 720.0, vec![event]);
+            app.page
+        };
+
+        // With Shift held, winit derives the logical key from charactersIgnoringModifiers,
+        // so Cmd/Ctrl+Shift+1 arrives as "!" (Key::Exclamationmark) with physical_key Num1.
+        let shifted_one = egui::Modifiers::SHIFT;
+        for modifiers in [egui::Modifiers::COMMAND | shifted_one, egui::Modifiers::CTRL | shifted_one] {
+            assert_eq!(press(&mut app, key_event(egui::Key::Exclamationmark, egui::Key::Num1, modifiers)), Page::Motherboard, "modifiers {modifiers:?}");
+        }
+
+        // Exclamationmark without Cmd/Ctrl must not trigger the shortcut.
+        assert_eq!(press(&mut app, key_event(egui::Key::Exclamationmark, egui::Key::Num1, shifted_one)), Page::Overview);
+
+        // The logical Num1 form with Cmd+Shift keeps working.
+        assert_eq!(press(&mut app, key_event(egui::Key::Num1, egui::Key::Num1, egui::Modifiers::COMMAND | shifted_one)), Page::Motherboard);
     }
 
     #[test]
