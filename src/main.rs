@@ -2080,32 +2080,6 @@ mod tests {
     }
 
     #[test]
-    fn shifted_digit_page_shortcuts_match_the_physical_key() {
-        let ctx = egui::Context::default();
-        install_theme(&ctx);
-        let mut app = qa_app(false, &qa_snapshot(), &qa_specs());
-        let key_event = |key, physical_key, modifiers| egui::Event::Key { key, physical_key: Some(physical_key), pressed: true, repeat: false, modifiers };
-        let press = |app: &mut App, event| {
-            app.page = Page::Overview;
-            let _ = qa_frame(&ctx, app, 1120.0, 720.0, vec![event]);
-            app.page
-        };
-
-        // With Shift held, winit derives the logical key from charactersIgnoringModifiers,
-        // so Cmd/Ctrl+Shift+1 arrives as "!" (Key::Exclamationmark) with physical_key Num1.
-        let shifted_one = egui::Modifiers::SHIFT;
-        for modifiers in [egui::Modifiers::COMMAND | shifted_one, egui::Modifiers::CTRL | shifted_one] {
-            assert_eq!(press(&mut app, key_event(egui::Key::Exclamationmark, egui::Key::Num1, modifiers)), Page::Motherboard, "modifiers {modifiers:?}");
-        }
-
-        // Exclamationmark without Cmd/Ctrl must not trigger the shortcut.
-        assert_eq!(press(&mut app, key_event(egui::Key::Exclamationmark, egui::Key::Num1, shifted_one)), Page::Overview);
-
-        // The logical Num1 form with Cmd+Shift keeps working.
-        assert_eq!(press(&mut app, key_event(egui::Key::Num1, egui::Key::Num1, egui::Modifiers::COMMAND | shifted_one)), Page::Motherboard);
-    }
-
-    #[test]
     fn view_language_changes_navigation_in_both_layouts() {
         let (ctx, mut app) = qa_ctx_app(false);
         let (width, height) = (1120.0, 720.0);
@@ -2969,6 +2943,32 @@ mod tests {
     }
 
     #[test]
+    fn shifted_digit_page_shortcuts_match_the_physical_key() {
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        let mut app = qa_app(false, &qa_snapshot(), &qa_specs());
+        let key_event = |key, physical_key, modifiers| egui::Event::Key { key, physical_key: Some(physical_key), pressed: true, repeat: false, modifiers };
+        let press = |app: &mut App, event| {
+            app.page = Page::Overview;
+            let _ = qa_frame(&ctx, app, 1120.0, 720.0, vec![event]);
+            app.page
+        };
+
+        // With Shift held, winit derives the logical key from charactersIgnoringModifiers,
+        // so Cmd/Ctrl+Shift+1 arrives as "!" (Key::Exclamationmark) with physical_key Num1.
+        let shifted_one = egui::Modifiers::SHIFT;
+        for modifiers in [egui::Modifiers::COMMAND | shifted_one, egui::Modifiers::CTRL | shifted_one] {
+            assert_eq!(press(&mut app, key_event(egui::Key::Exclamationmark, egui::Key::Num1, modifiers)), Page::Motherboard, "modifiers {modifiers:?}");
+        }
+
+        // Exclamationmark without Cmd/Ctrl must not trigger the shortcut.
+        assert_eq!(press(&mut app, key_event(egui::Key::Exclamationmark, egui::Key::Num1, shifted_one)), Page::Overview);
+
+        // The logical Num1 form with Cmd+Shift keeps working.
+        assert_eq!(press(&mut app, key_event(egui::Key::Num1, egui::Key::Num1, egui::Modifiers::COMMAND | shifted_one)), Page::Motherboard);
+    }
+
+    #[test]
     fn cli_parser_rejects_option_like_export_paths() {
         let os = |items: &[&str]| -> Vec<std::ffi::OsString> { items.iter().map(std::ffi::OsString::from).collect() };
         for args in [
@@ -3030,6 +3030,88 @@ mod tests {
         for _ in 0..3 {
             let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
             assert_eq!(app.mib, 256, "unready snapshot clamped embedded memory size");
+        }
+    }
+
+    #[test]
+    fn stress_lab_ready_snapshot_still_clamps_workers_and_memory_to_hardware() {
+        let mut snapshot = (*qa_snapshot()).clone();
+        snapshot.memory_available = 1 << 30;
+        snapshot.memory_total = 2 << 30;
+        let ready = Arc::new(snapshot);
+        let specs = qa_specs();
+        let ctx = qa_ctx();
+        let (width, height) = (1120.0, 900.0);
+
+        let mut app = qa_app(false, &ready, &specs);
+        app.page = Page::Tests;
+        app.kind = Kind::Cpu;
+        app.workers = 64;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert_eq!(app.workers, 16, "ready snapshot must clamp workers to the logical core count");
+
+        app.kind = Kind::Memory;
+        app.mib = 2048;
+        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
+        assert_eq!(app.mib, 512, "ready snapshot must clamp memory size to the safe hardware maximum");
+    }
+
+    #[test]
+    fn persisted_settings_without_env_overrides_match_app_state() {
+        let mut app = App::from_settings(Settings::default(), false);
+        app.page = Page::Gpu;
+        app.locale = Locale::Japanese;
+        app.compact_mode = true;
+        app.workers = 3;
+        let persisted = app.build_persisted_settings();
+        assert_eq!(persisted.locale, Locale::Japanese);
+        assert!(persisted.compact_mode);
+        assert_eq!(persisted.page, Page::Gpu.label());
+        assert_eq!(persisted.workers, 3);
+    }
+
+    #[test]
+    fn persisted_settings_keep_saved_locale_when_env_locale_overrides() {
+        let saved = Settings { locale: Locale::TraditionalChinese, ..Settings::default() };
+        let mut app = App::from_settings(saved, false);
+        app.env_overrides.locale = true;
+        app.locale = Locale::Japanese;
+        app.page = Page::Gpu;
+        app.compact_mode = true;
+        let persisted = app.build_persisted_settings();
+        assert_eq!(persisted.locale, Locale::TraditionalChinese);
+        assert!(persisted.compact_mode);
+        assert_eq!(persisted.page, Page::Gpu.label());
+    }
+
+    #[test]
+    fn persisted_settings_keep_saved_compact_when_env_compact_overrides() {
+        let saved_false = Settings { compact_mode: false, ..Settings::default() };
+        let mut app = App::from_settings(saved_false, false);
+        app.env_overrides.compact = true;
+        app.compact_mode = true;
+        assert!(!app.build_persisted_settings().compact_mode);
+
+        let saved_true = Settings { compact_mode: true, ..Settings::default() };
+        let mut app = App::from_settings(saved_true, true);
+        app.env_overrides.compact = true;
+        app.compact_mode = false;
+        assert!(app.build_persisted_settings().compact_mode);
+    }
+
+    #[test]
+    fn persisted_settings_keep_saved_page_when_env_start_page_overrides() {
+        let saved = Settings { page: "Memory".into(), ..Settings::default() };
+        let mut app = App::from_settings(saved, false);
+        app.env_overrides.start_page = true;
+        app.page = Page::Gpu;
+        assert_eq!(app.build_persisted_settings().page, "Memory");
+
+        app.page = Page::Storage;
+        assert_eq!(app.build_persisted_settings().page, "Memory");
+
+        app.env_overrides.start_page = false;
+        assert_eq!(app.build_persisted_settings().page, Page::Storage.label());
     }
 
     fn qa_count_label(output: &egui::FullOutput, label: &str) -> usize {
@@ -3251,87 +3333,6 @@ mod tests {
             assert!(changed, "compact {kind:?} control {label:?} did not change configuration");
             assert!(!app.state.lock().unwrap().running, "compact {kind:?} config control started a check");
         }
-    }
-
-    #[test]
-    fn stress_lab_ready_snapshot_still_clamps_workers_and_memory_to_hardware() {
-        let mut snapshot = (*qa_snapshot()).clone();
-        snapshot.memory_available = 1 << 30;
-        snapshot.memory_total = 2 << 30;
-        let ready = Arc::new(snapshot);
-        let specs = qa_specs();
-        let ctx = qa_ctx();
-        let (width, height) = (1120.0, 900.0);
-
-        let mut app = qa_app(false, &ready, &specs);
-        app.page = Page::Tests;
-        app.kind = Kind::Cpu;
-        app.workers = 64;
-        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert_eq!(app.workers, 16, "ready snapshot must clamp workers to the logical core count");
-
-        app.kind = Kind::Memory;
-        app.mib = 2048;
-        let _ = qa_frame(&ctx, &mut app, width, height, vec![]);
-        assert_eq!(app.mib, 512, "ready snapshot must clamp memory size to the safe hardware maximum");
-    }
-
-    #[test]
-    fn persisted_settings_without_env_overrides_match_app_state() {
-        let mut app = App::from_settings(Settings::default(), false);
-        app.page = Page::Gpu;
-        app.locale = Locale::Japanese;
-        app.compact_mode = true;
-        app.workers = 3;
-        let persisted = app.build_persisted_settings();
-        assert_eq!(persisted.locale, Locale::Japanese);
-        assert!(persisted.compact_mode);
-        assert_eq!(persisted.page, Page::Gpu.label());
-        assert_eq!(persisted.workers, 3);
-    }
-
-    #[test]
-    fn persisted_settings_keep_saved_locale_when_env_locale_overrides() {
-        let saved = Settings { locale: Locale::TraditionalChinese, ..Settings::default() };
-        let mut app = App::from_settings(saved, false);
-        app.env_overrides.locale = true;
-        app.locale = Locale::Japanese;
-        app.page = Page::Gpu;
-        app.compact_mode = true;
-        let persisted = app.build_persisted_settings();
-        assert_eq!(persisted.locale, Locale::TraditionalChinese);
-        assert!(persisted.compact_mode);
-        assert_eq!(persisted.page, Page::Gpu.label());
-    }
-
-    #[test]
-    fn persisted_settings_keep_saved_compact_when_env_compact_overrides() {
-        let saved_false = Settings { compact_mode: false, ..Settings::default() };
-        let mut app = App::from_settings(saved_false, false);
-        app.env_overrides.compact = true;
-        app.compact_mode = true;
-        assert!(!app.build_persisted_settings().compact_mode);
-
-        let saved_true = Settings { compact_mode: true, ..Settings::default() };
-        let mut app = App::from_settings(saved_true, true);
-        app.env_overrides.compact = true;
-        app.compact_mode = false;
-        assert!(app.build_persisted_settings().compact_mode);
-    }
-
-    #[test]
-    fn persisted_settings_keep_saved_page_when_env_start_page_overrides() {
-        let saved = Settings { page: "Memory".into(), ..Settings::default() };
-        let mut app = App::from_settings(saved, false);
-        app.env_overrides.start_page = true;
-        app.page = Page::Gpu;
-        assert_eq!(app.build_persisted_settings().page, "Memory");
-
-        app.page = Page::Storage;
-        assert_eq!(app.build_persisted_settings().page, "Memory");
-
-        app.env_overrides.start_page = false;
-        assert_eq!(app.build_persisted_settings().page, Page::Storage.label());
     }
 
     #[test]
